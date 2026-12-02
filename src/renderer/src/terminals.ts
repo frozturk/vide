@@ -89,6 +89,7 @@ export function createTerminal(agentId: string, kindId?: string): void {
     // Keep trackpad scrolling at xterm's baseline speed.
     scrollSensitivity: 1,
     macOptionClickForcesSelection: true,
+    linkHandler: { activate: (event, uri) => openLink(agentId, uri, event) },
     theme: {
       background: '#09090b',
       foreground: '#d4d4d8',
