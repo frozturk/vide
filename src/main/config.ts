@@ -31,6 +31,12 @@ const defaults: Config = {
       color: '#3186ff'
     },
     {
+      id: 'freehand',
+      name: 'FreeHand',
+      command: 'freehand',
+      color: '#d43dd0'
+    },
+    {
       id: 'shell',
       name: 'Shell',
       command: '',

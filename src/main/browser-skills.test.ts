@@ -13,10 +13,10 @@ function home(): string {
 }
 afterEach(() => homes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })))
 
-it('installs a standalone CLI for both agent skill locations and updates managed files', () => {
+it('installs a standalone CLI for every agent skill location and updates managed files', () => {
   const dir = home()
   installBrowserSkills(resolve('.'), dir)
-  for (const root of ['.agents', '.claude']) {
+  for (const root of ['.agents', '.claude', '.freehand']) {
     const skill = join(dir, root, 'skills/vide-browser')
     expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain('name: vide-browser')
     const cli = join(skill, 'scripts/browser.mjs')

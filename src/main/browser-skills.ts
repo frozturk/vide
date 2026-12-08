@@ -8,7 +8,7 @@ const MARKER = '<!-- vide-managed-browser-skill v1 -->'
 export function installBrowserSkills(appPath: string, home = homedir()): void {
   const skill = readFileSync(join(appPath, 'skills/vide-browser/SKILL.md'), 'utf8') + `\n${MARKER}\n`
   const cli = readFileSync(join(appPath, 'scripts/browser.mjs'), 'utf8')
-  for (const root of ['.agents', '.claude']) {
+  for (const root of ['.agents', '.claude', '.freehand']) {
     const target = join(home, root, 'skills', 'vide-browser')
     try {
       if (existsSync(target)) {
