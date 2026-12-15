@@ -42,7 +42,7 @@ const scope = location.pathname.match(/^\/i\/[\w-]+\//)?.[0] ?? ''
 let viewed: string | null | undefined
 
 function reportView(): void {
-  const id = document.visibilityState === 'visible' ? useStore.getState().selectedId : null
+  const id = document.visibilityState === 'visible' && !useStore.getState().chatScope ? useStore.getState().selectedId : null
   if (id === viewed) return
   viewed = id
   window.vide.ptyView(id)
@@ -60,9 +60,18 @@ async function connectWeb(): Promise<void> {
     useStore.setState({ connection: 'online' })
     viewed = undefined
     reportView()
-    if (reconnected) void actions.reattachAll()
+    if (reconnected) {
+      void actions.reattachAll()
+      void refreshChatPending()
+    }
   })
   await ready
+}
+
+async function refreshChatPending(): Promise<void> {
+  const previous = useStore.getState().chatPending
+  const chatPending = await window.vide.chatPending().catch(() => null)
+  if (chatPending && useStore.getState().chatPending === previous) useStore.setState({ chatPending })
 }
 
 async function bootstrap(): Promise<void> {
@@ -89,6 +98,11 @@ async function bootstrap(): Promise<void> {
   window.vide.onPtyState(({ agentId, state, activity }) => actions.applyAgentState(agentId, state, activity))
   window.vide.onPtyReply(({ agentId, text, at }) => useStore.setState((s) => ({ replies: { ...s.replies, [agentId]: { text, at } } })))
 
+  window.vide.onChatChanged(({ scope, pending }) => {
+    const s = useStore.getState()
+    if ((s.chatPending[scope] ?? 0) !== pending) useStore.setState({ chatPending: { ...s.chatPending, [scope]: pending } })
+  })
+  const chatReady = refreshChatPending()
   window.vide.onStateChanged(() => void actions.syncState())
   window.vide.onConfigChanged(() => void actions.reloadConfigFromServer())
 
@@ -134,11 +148,27 @@ async function bootstrap(): Promise<void> {
   } else if (persisted.workspaces[0]) {
     actions.selectWorkspace(persisted.workspaces[0].id, 'click')
   }
+  const requested = location.hash.match(/^#chat=([\w-]+)$/)?.[1]
+  if (useStore.getState().isWeb && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', ({ data }) => {
+      if (data?.type === 'open-chat' && (data.scope === 'all' || useStore.getState().projects.some((p) => p.id === data.scope))) actions.openChat(data.scope)
+    })
+  }
+  if (useStore.getState().isWeb && (requested || useStore.getState().compact)) {
+    await chatReady
+    const pending = useStore.getState().chatPending
+    const previous = localStorage.getItem(scope + 'chatScope')
+    const last = persisted.projects.find((p) => p.id === previous)
+    const target = requested === 'all' || persisted.projects.some((p) => p.id === requested) ? requested : undefined
+    actions.openChat(target ?? Object.keys(pending).find((key) => pending[key]) ?? last?.id ?? 'all')
+    if (requested) history.replaceState(null, '', location.pathname + location.search)
+  }
   requestAnimationFrame(() => useStore.setState({ booting: false }))
   await restoring
   void window.vide.sessionSave(useStore.getState().agents.map((a) => ({ id: a.id, workspaceId: a.workspaceId, kindId: a.kindId, cwd: a.cwd, createdAt: a.createdAt })))
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)
   useStore.subscribe((state, prev) => {
+    if (state.chatScope && state.chatScope !== prev.chatScope) localStorage.setItem(scope + 'chatScope', state.chatScope)
     if (state.selectedId !== prev.selectedId && state.selectedId) {
       localStorage.setItem(`${scope}lastSelectedId`, state.selectedId)
     }

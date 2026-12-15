@@ -69,6 +69,10 @@ the web UI and desktop. Release Vide and redeploy the relay together.
 
 ## Using the web client
 
+Phones open [Vide Chat](chat.md) first. Choose a project at the top or use
+**All projects** to coordinate agents across repositories. Tap **Terminals**
+to switch back to the terminal view.
+
 - On mobile, use the workspace drawer and the key bar for Escape, Tab, sticky Ctrl, arrows, Ctrl+C, and paste. Add the page to your home screen for full-screen use.
 - To hide Claude Code’s input box behind the mobile composer, set `"hideClaudeInputBox": true` in [config.json](workspaces.md#configuration). This is experimental and off by default.
 - Browsers reserve shortcuts such as `⌘T`, `⌘W`, and `⌘N`. Use the command palette or on-screen controls instead.

@@ -53,13 +53,24 @@ export function panelKeyboardRelease(): void {
   }, 80)
 }
 
+export function openChat(scope = 'all'): void {
+  clearTimers()
+  useStore.setState({ lastChat: scope, chatScope: scope, drawerOpen: false, panel: 'closed', searchOpen: false, overlay: 'none', ctrlArmed: false })
+}
+
+export function closeChat(): void {
+  useStore.setState({ chatScope: null })
+  const id = useStore.getState().selectedId
+  if (id) activateVisual(id)
+}
+
 export function selectAgent(id: string, via: 'keyboard' | 'click'): void {
   const s = useStore.getState()
   const agent = s.agents.find((a) => a.id === id)
   if (!agent) return
   const unread = { ...s.unread }
   delete unread[id]
-  useStore.setState({ selectedId: id, selectedWorkspaceId: agent.workspaceId, unread, drawerOpen: false })
+  useStore.setState({ chatScope: null, selectedId: id, selectedWorkspaceId: agent.workspaceId, unread, drawerOpen: false })
   if (via === 'keyboard') panelKeyboardShow()
   activateVisual(id)
 }
@@ -69,7 +80,7 @@ export function selectWorkspace(id: string, via: 'keyboard' | 'click'): void {
   if (!s.workspaces.some((w) => w.id === id)) return
   const agents = workspaceTerminals(s.agents, id)
   const selected = agents.find((a) => a.id === s.selectedId) ?? agents[0] ?? null
-  useStore.setState({ selectedWorkspaceId: id, selectedId: selected?.id ?? null, drawerOpen: false })
+  useStore.setState({ chatScope: null, selectedWorkspaceId: id, selectedId: selected?.id ?? null, drawerOpen: false })
   if (via === 'keyboard') panelKeyboardShow()
   if (selected) activateVisual(selected.id)
 }
@@ -105,7 +116,7 @@ export function applyAgentState(agentId: string, state: AgentStatus, activity: s
   const s = useStore.getState()
   const prev = s.statuses[agentId] ?? 'idle'
   if (prev === 'exited' || (prev === state && s.activities[agentId] === activity)) return
-  const finished = prev === 'busy' && state === 'idle' && agentId !== s.selectedId && !s.suppressUnread
+  const finished = prev === 'busy' && state === 'idle' && (!!s.chatScope || agentId !== s.selectedId) && !s.suppressUnread
   const bumped = prev !== state && agentId !== s.selectedId
   useStore.setState({
     statuses: { ...s.statuses, [agentId]: state },
@@ -146,6 +157,7 @@ function addAgent(agent: Agent, select = true): void {
   delete unread[agent.id]
   useStore.setState({
     agents,
+    chatScope: null,
     selectedId: agent.id,
     selectedWorkspaceId: agent.workspaceId,
     statuses: { ...s.statuses, [agent.id]: 'idle' },
@@ -250,6 +262,7 @@ export function syncState(): Promise<void> {
       await restoreAgent(saved, false).catch((err) => console.error('agent sync failed', saved, err))
     }
     const s = useStore.getState()
+    if (s.chatScope && s.chatScope !== 'all' && !s.projects.some((p) => p.id === s.chatScope)) openChat()
     if (s.selectedWorkspaceId && !s.workspaces.some((w) => w.id === s.selectedWorkspaceId)) {
       const next = s.workspaces[0]
       if (next) selectWorkspace(next.id, 'click')

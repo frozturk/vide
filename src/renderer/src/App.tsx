@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react'
 import { useStore } from './store'
+import { Chat, ChatBar } from './components/Chat'
 import { TopBar } from './components/TopBar'
 import { RAIL_WIDTH } from '../../shared/layout'
-import { TerminalPane } from './components/TerminalPane'
+import { EmptyState, TerminalPane } from './components/TerminalPane'
 import { AgentStrip } from './components/AgentStrip'
 import { SpawnDialog } from './components/SpawnDialog'
 import { CloseDialog } from './components/CloseDialog'
@@ -16,21 +17,26 @@ import { Composer } from './components/Composer'
 const DiffOverlay = lazy(() => import('./components/DiffOverlay').then((m) => ({ default: m.DiffOverlay })))
 
 export default function App(): React.JSX.Element {
+  const chat = useStore((s) => s.chatScope)
   const booting = useStore((s) => s.booting)
   const diffOpen = useStore((s) => s.overlay === 'diff')
   const pinned = useStore((s) => s.panelPinned)
   const panelWidth = useStore((s) => s.panelWidth)
   const compact = useStore((s) => s.compact)
+  const mobileWelcome = useStore((s) => s.isWeb && s.compact && !s.agents.length && s.chatScope === 'all')
   const dock = useStore((s) => (s.compact && s.isWeb ? s.selectedId : null))
   const reconnecting = useStore((s) => s.connection === 'reconnecting')
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-950 text-zinc-200">
-      <TopBar />
-      <div style={{ position: 'absolute', inset: compact ? `var(--toolbar-h) 0 ${dock ? 'var(--dock-h)' : '0px'} 0` : `var(--toolbar-h) 0 0 ${pinned ? RAIL_WIDTH + panelWidth : RAIL_WIDTH}px`, transition: 'left 150ms' }}>
+      {chat ? <ChatBar scope={chat} /> : <TopBar />}
+      <div hidden={!!chat} style={{ position: 'absolute', inset: compact ? `var(--toolbar-h) 0 ${dock ? 'var(--dock-h)' : '0px'} 0` : `var(--toolbar-h) 0 0 ${pinned ? RAIL_WIDTH + panelWidth : RAIL_WIDTH}px`, transition: 'left 150ms' }}>
         <TerminalPane />
       </div>
-      {dock && (
+      {chat && <div className="absolute inset-x-0" style={{ top: 'var(--toolbar-h)', bottom: 'var(--kb-h)', left: compact ? 0 : RAIL_WIDTH + (pinned ? panelWidth : 0) }}>
+        <Chat key={chat} scope={chat}>{mobileWelcome && <EmptyState />}</Chat>
+      </div>}
+      {!chat && dock && (
         <div className="dock fixed inset-x-0 z-30 bg-gradient-to-t from-zinc-950 from-60% to-transparent">
           <Composer key={dock} agentId={dock} />
           <KeyBar />

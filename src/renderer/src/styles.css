@@ -127,3 +127,15 @@ html.web body {
 .hide-diff-nums .diff-line-hunk-action > * {
   display: none !important;
 }
+
+.chat-text > * + * { margin-top: .75rem }
+.chat-text :is(h1,h2,h3,h4,strong) { font-weight: 600; color: #fafafa }
+.chat-text :is(h1,h2) { font-size: 1.1em }
+.chat-text ul { list-style: disc; padding-inline-start: 1.3rem }
+.chat-text ol { list-style: decimal; padding-inline-start: 1.3rem }
+.chat-text li + li { margin-top: .3em }
+.chat-text pre, .chat-patch { overflow: auto; max-height: 22rem; background: #101013; border: 1px solid #27272a; border-radius: .7rem; padding: .8rem; font-size: .82rem }
+.chat-text :not(pre) > code { padding: .12em .25em; background: #27272a; border-radius: 4px; font-size: .9em }
+.chat-text table { display: block; overflow: auto; font-size: .9em }
+.chat-text :is(th,td) { border: 1px solid #3f3f46; padding: .4em .65em; text-align: left }
+.chat-text blockquote { border-left: 2px solid #52525b; padding-left: 1rem; color: #a1a1aa }

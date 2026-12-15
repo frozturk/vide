@@ -14,7 +14,9 @@ import type { WebInfo } from '../shared/types'
 import { registerClient, unregisterClient } from './clients'
 import { getConfig } from './config'
 import { detachClient } from './pty'
-import { isDevelopmentRuntime } from './runtime'
+import { isDevelopmentRuntime, runtimeStateFile } from './runtime'
+import { ChatPush } from './chatPush'
+import type { ChatUpdate } from '../shared/chat'
 import { formatCode, PairingStore, type StoredDevice } from './pairing'
 import { relayBase, relayConnected, relayIdentity, startRelay, stopRelay } from './relay'
 
@@ -99,6 +101,15 @@ function deviceOf(req: IncomingMessage): string | null {
 }
 
 const socketDevices = new Map<WebSocket, string>()
+
+let alerts: ChatPush | undefined
+function push(): ChatPush {
+  return alerts ??= new ChatPush(join(app.getPath('userData'), runtimeStateFile('push')), pairing())
+}
+
+export function notifyChat({ scope, alert }: ChatUpdate): void {
+  if (alert) void push().send(scope, alert).catch(() => console.warn('[vide/push] Alerts unavailable'))
+}
 
 let server: Server | null = null
 let wss: WebSocketServer | null = null
@@ -367,7 +378,11 @@ function attachSocket(ws: WebSocket, deviceId: string): void {
     if (msg.t !== 'invoke') return
     if (dispatch.blocked.has(msg.ch)) return reply({ t: 'result', id: msg.id, ok: false, error: `${msg.ch} is only available in the desktop app` })
     try {
-      reply({ t: 'result', id: msg.id, ok: true, value: await dispatch.invoke(msg.ch, msg.arg, clientId) })
+      // Only a paired web socket may manage its own subscription.
+      const value = msg.ch === 'chat:pushInfo' ? push().info(deviceId)
+        : msg.ch === 'chat:pushSet' ? push().set(deviceId, msg.arg)
+        : await dispatch.invoke(msg.ch, msg.arg, clientId)
+      reply({ t: 'result', id: msg.id, ok: true, value })
     } catch (err) {
       reply({ t: 'result', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) })
     }

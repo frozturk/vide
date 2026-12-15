@@ -4,7 +4,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import type { MenuItemConstructorOptions } from 'electron'
 import { getConfig } from './config'
-import { DESKTOP_ONLY, runHandler, senders, wireIpc } from './ipc'
+import { DESKTOP_ONLY, runHandler, senders, startChats, stopChats, wireIpc } from './ipc'
 import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, nativeBinary, resumeConversations } from './pty'
 import { installAgentHooks } from './agentHooks'
 import { DESKTOP, registerClient } from './clients'
@@ -40,6 +40,7 @@ let confirmedQuit = false
 
 function prepareToQuit(): void {
   confirmedQuit = true
+  stopChats()
   beginShutdown()
   detachAll()
 }
@@ -74,6 +75,7 @@ async function createWindow(): Promise<void> {
   const stopBrowserControl = await startBrowserControl(browser)
   win.once('closed', () => { stopBrowserControl(); browser.stop() })
   const handlers = wireIpc(win)
+  startChats()
   startWebServer({
     invoke: (channel, arg, clientId) => runHandler(handlers, channel, arg, clientId),
     send: (channel, arg, clientId) => senders[channel]?.(arg, clientId),

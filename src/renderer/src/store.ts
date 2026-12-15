@@ -16,6 +16,9 @@ export interface VideStore {
   browserTabs: BrowserTab[]
   browserOpen: boolean
   browserFraction: number
+  chatScope: string | null
+  lastChat: string
+  chatPending: Record<string, number>
   booting: boolean
   config: Config | null
   projects: Project[]
@@ -55,6 +58,9 @@ export const useStore = create<VideStore>(() => ({
   browserTabs: [],
   browserOpen: false,
   browserFraction: Math.max(0.25, Math.min(0.85, Number(localStorage.getItem('browserFraction')) || 0.55)),
+  chatScope: null,
+  lastChat: 'all',
+  chatPending: {},
   booting: true,
   config: null,
   projects: [],
@@ -90,7 +96,7 @@ export const useStore = create<VideStore>(() => ({
 // Every selection path (workspace navigation, terminal removal, direct clicks)
 // must acknowledge the terminal it opens, while preserving other unread agents.
 useStore.subscribe((state) => {
-  if (!state.selectedId || !state.unread[state.selectedId]) return
+  if (state.chatScope || !state.selectedId || !state.unread[state.selectedId]) return
   const unread = { ...state.unread }
   delete unread[state.selectedId]
   useStore.setState({ unread })

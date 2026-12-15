@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto'
 import type { PairedDevice } from '../shared/types'
+import type { PushSubscription } from 'web-push'
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
 const CODE_LENGTH = 10
@@ -7,6 +8,7 @@ export const CODE_TTL_MS = 5 * 60 * 1000
 
 export interface StoredDevice extends PairedDevice {
   secretHash: string
+  alerts?: { publicKey: string; subscription: PushSubscription }
 }
 
 export interface PairingCode {
@@ -93,6 +95,17 @@ export class PairingStore {
 
   list(): PairedDevice[] {
     return this.devices.map(({ id, name, createdAt, lastSeenAt }) => ({ id, name, createdAt, lastSeenAt }))
+  }
+
+  subscriptions(publicKey: string): { id: string; subscription: PushSubscription }[] {
+    return this.devices.flatMap(({ id, alerts }) => alerts?.publicKey === publicKey ? [{ id, subscription: alerts.subscription }] : [])
+  }
+
+  setAlerts(id: string, alerts?: StoredDevice['alerts']): void {
+    if (!this.devices.some((device) => device.id === id)) throw new Error('Device unavailable')
+    const next = this.devices.map((device) => device.id === id ? { ...device, alerts } : device)
+    this.persist(next)
+    this.devices = next
   }
 
   revoke(id?: string): void {

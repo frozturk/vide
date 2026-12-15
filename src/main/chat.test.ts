@@ -1,0 +1,355 @@
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { PersistedState } from '../shared/types'
+import { ChatService } from './chat'
+import type { ChatTurn } from './chatProvider'
+import type { Workers } from './chatTools'
+
+let dir: string
+let service: ChatService
+let state: PersistedState
+let workers: Workers
+const changed = vi.fn()
+const run = vi.fn<(turn: ChatTurn) => Promise<void>>()
+const create = () => new ChatService(join(dir, 'history'), join(dir, 'scratch'), workers, changed, { name: 'Test', run, models: async () => [] })
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'vide-chat-'))
+  run.mockReset()
+  changed.mockReset()
+  state = {
+    version: 2,
+    projects: ['one', 'two'].map((id) => ({ id, name: id, rootPath: join(dir, id), createdAt: 0, lastOpenedAt: 0 })),
+    workspaces: ['one', 'two'].map((id) => ({ id, name: 'Main', path: join(dir, id), kind: 'main', projectId: id, createdAt: 0 })),
+    agents: ['one', 'two'].map((id) => ({ id, kindId: 'codex', workspaceId: id, cwd: join(dir, id) }))
+  }
+  workers = {
+    state: async () => state,
+    kinds: () => [{ id: 'codex', name: 'Codex', color: '', command: 'codex --no-daemon {prompt}' }],
+    describe: () => ({ state: 'idle' }),
+    start: vi.fn(async () => ({ workspace: state.workspaces[0], agent: state.agents[0] })),
+    send: vi.fn(async () => {})
+  }
+  service = create()
+})
+
+afterEach(() => {
+  service.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+it('lazily starts independent chats, merges streamed text and restores the correct thread on disk', async () => {
+  expect((await service.get('all')).messages).toEqual([])
+  expect(run).not.toHaveBeenCalled()
+  run.mockImplementation(async (turn) => {
+    turn.started('thread-' + turn.cwd)
+    turn.message('id', 'Hi', true)
+    turn.message('id', '!', true)
+    turn.message('id', 'Hi!', false)
+  })
+  await service.send('all', 'global')
+  await service.send('one', 'project')
+  service = create()
+  await service.send('one', 'follow-up')
+  expect(run.mock.calls.map(([t]) => [t.cwd, t.threadId])).toEqual([
+    [join(dir, 'scratch'), undefined], [join(dir, 'one'), undefined], [join(dir, 'one'), 'thread-' + join(dir, 'one')]
+  ])
+  expect((await service.get('all')).messages.map((m) => m.text)).toEqual(['global', 'Hi!'])
+  expect((await service.get('one')).messages.map((m) => m.text)).toEqual(['project', 'Hi!', 'follow-up', 'Hi!'])
+  await service.reset('one')
+  expect((await create().get('one')).messages).toEqual([])
+  await expect(service.get('../one')).rejects.toThrow()
+})
+
+function pendingTurn(): Promise<ChatTurn> {
+  return new Promise((resolve) => {
+    run.mockImplementationOnce((turn) => {
+      resolve(turn)
+      return new Promise((done) => turn.signal.addEventListener('abort', () => done()))
+    })
+  })
+}
+
+it('limits the tools to the selected project, even with valid IDs from another project', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'status')
+  const { call } = await started
+  expect(await call('vide_list', {})).toMatchObject({ projects: [{ id: 'one' }], workspaces: [{ id: 'one' }] })
+  await expect(call('vide_diff', { workspaceId: 'two' })).rejects.toThrow()
+  await expect(call('vide_send', { agentId: 'two', prompt: 'follow-up' })).rejects.toThrow()
+  await expect(call('vide_start', { projectId: 'two', kindId: 'codex', name: 'fix', prompt: 'fix' })).rejects.toThrow()
+  await expect(call('vide_send', { agentId: 'one', prompt: 'hello\rnext' })).rejects.toThrow()
+  await expect(call('vide_start', { projectId: 'one', kindId: 'shell', name: 'fix', prompt: 'fix' })).rejects.toThrow()
+  expect((await service.get('one')).approvals).toEqual([])
+  expect(workers.start).not.toHaveBeenCalled()
+  expect(workers.send).not.toHaveBeenCalled()
+  service.stop('one')
+})
+
+it('waits for one explicit decision and rejects duplicate or stale approvals', async () => {
+  const started = pendingTurn()
+  await service.send('all', 'start task', { native: false })
+  const { call } = await started
+  const task = call('vide_start', { projectId: 'two', kindId: 'codex', name: 'fix', prompt: 'fix the sidebar' })
+  await vi.waitFor(() => expect(service.pending().all).toBe(1))
+  const card = (await service.get('all')).approvals[0]
+  expect(card.text).toBe('fix the sidebar')
+  expect(workers.start).not.toHaveBeenCalled()
+  await expect(service.decide('two', card.id, true)).rejects.toThrow()
+  await service.decide('all', card.id, true)
+  await task
+  await expect(service.decide('all', card.id, true)).rejects.toThrow()
+  expect(workers.start).toHaveBeenCalledTimes(1)
+  const followup = call('vide_send', { agentId: 'one', prompt: 'check it' })
+  await vi.waitFor(() => expect(service.pending().all).toBe(1))
+  const id = (await service.get('all')).approvals[0].id
+  state.agents = []
+  await service.decide('all', id, true)
+  await expect(followup).rejects.toThrow('Agent changed')
+  expect(workers.send).not.toHaveBeenCalled()
+  service.stop('all')
+})
+
+it('supports decline and stop while waiting and never replays requests on restart', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'send task')
+  await expect(service.send('one', 'another')).rejects.toThrow('already')
+  const { call } = await started
+  const send = () => call('vide_send', { agentId: 'one', prompt: 'check this' })
+  const first = send()
+  await service.decide('one', (await service.get('one')).approvals[0].id, false)
+  await expect(first).rejects.toThrow('declined')
+  const next = send()
+  expect((await service.get('one')).approvals).toHaveLength(1)
+  const recovered = await create().get('one')
+  expect(recovered).toMatchObject({ approvals: [], running: false })
+  expect(recovered.messages.at(-1)?.text).toMatch(/Interrupted/)
+  service.stop('one')
+  await expect(next).rejects.toThrow()
+  expect((await service.get('one')).running).toBe(false)
+  expect(workers.send).not.toHaveBeenCalled()
+})
+
+it('allows a follow-up to a tracked worker only after approval', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'check')
+  const { call } = await started
+  const send = call('vide_send', { agentId: 'one', prompt: 'run tests' })
+  const { approvals } = await service.get('one')
+  expect(workers.send).not.toHaveBeenCalled()
+  await service.decide('one', approvals[0].id, true)
+  await send
+  expect(workers.send).toHaveBeenCalledWith(state.agents[0], 'run tests')
+  service.stop('one')
+})
+
+it('waits for the whole group, ignores stale replies and summarizes once without allowing more work', async () => {
+  const started = pendingTurn()
+  await service.send('all', 'compare these tasks', { native: false })
+  const { call } = await started
+  workers.describe = () => ({ state: 'idle', reply: 'old', replyAt: 8 })
+  for (const id of ['one', 'two']) {
+    const sent = call('vide_send', { agentId: id, prompt: 'Check the build' })
+    await vi.waitFor(() => expect(service.pending().all).toBe(1))
+    await service.decide('all', (await service.get('all')).approvals[0].id, true)
+    await sent
+  }
+  service.stop('all')
+  await service.tick()
+  expect((await service.get('all')).jobs.map((j) => j.status)).toEqual(['starting', 'starting'])
+  workers.describe = (a) => a.id === 'one' ? { state: 'waiting' } : { state: 'idle', reply: 'built', replyAt: 9 }
+  await service.tick()
+  expect(run).toHaveBeenCalledTimes(1)
+  expect((await service.get('all')).jobs.map((j) => j.status)).toEqual(['waiting', 'finished'])
+  const summary = pendingTurn()
+  workers.describe = () => ({ state: 'idle', reply: 'done', replyAt: 10 })
+  await service.tick()
+  const turn = await summary
+  expect(turn.mcp).toBe(false)
+  expect(turn.approve).toBeUndefined()
+  expect(turn.prompt).toContain('built')
+  expect(turn.prompt).toContain('done')
+  await expect(turn.call('vide_start', {})).rejects.toThrow('read-only')
+  await expect(turn.call('vide_send', {})).rejects.toThrow('read-only')
+  service.stop('all')
+  await service.tick()
+  await create().tick()
+  expect(run).toHaveBeenCalledTimes(2)
+})
+
+it('routes worker questions separately from the coordinator and restores a native thread on follow-up', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'start task', { native: true, summarize: false })
+  const { call } = await started
+  const worker = pendingTurn()
+  const task = call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix it' })
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  await service.decide('one', (await service.get('one')).approvals[0].id, true)
+  await task
+  const turn = await worker
+  expect(turn.worker).toBe(true)
+  expect(turn.cwd).toEqual(state.workspaces[0].path)
+  turn.started('worker-thread')
+  const ask = turn.call('vide_ask', { question: 'Which?', choices: ['A', 'B'] })
+  service.stop('one')
+  const snapshot = await service.get('one')
+  expect(snapshot.jobs[0].status).toBe('waiting')
+  const decision = snapshot.approvals[0]
+  expect(decision.question?.options?.[0].label).toBe('A')
+  await expect(service.decide('one', decision.id, true)).rejects.toThrow()
+  await service.decide('one', decision.id, 'B')
+  await expect(ask).resolves.toBe('B')
+  service.stop('one', 'one')
+  await vi.waitFor(async () => expect((await service.get('one')).jobs[0].status).toBe('stopped'))
+  const next = pendingTurn()
+  await service.send('one', 'continue')
+  const followup = (await next).call('vide_send', { agentId: 'one', prompt: 'finish' })
+  const resumed = pendingTurn()
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  await service.decide('one', (await service.get('one')).approvals[0].id, true)
+  await followup
+  expect((await resumed).threadId).toBe('worker-thread')
+  expect(workers.send).not.toHaveBeenCalled()
+  service.stop('one', 'one')
+  service.stop('one')
+})
+
+it('validates attachments and keeps only file names in the local transcript', async () => {
+  await expect(service.send('all', 'file', {}, [{ type: 'image', data: 'file:///test', name: 'bad' }])).rejects.toThrow('attachment')
+  await expect(service.send('all', 'file', {}, [{ type: 'text', data: 'a'.repeat(65000), name: 'large' }])).rejects.toThrow()
+  const file = { type: 'text' as const, data: 'contents', name: 'test.txt' }
+  await service.send('all', 'explain', { model: 'example-model', effort: 'low' }, [file])
+  expect(run.mock.calls[0][0].attachments).toEqual([file])
+  const snap = await create().get('all')
+  expect(snap.settings.model).toBe('example-model')
+  expect(snap.messages[0].attachments).toEqual(['test.txt'])
+  expect(JSON.stringify(snap)).not.toContain('contents')
+})
+
+it('does not relaunch interrupted chat workers and exposes progress to All projects', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'start task')
+  const { call } = await started
+  const worker = pendingTurn()
+  const task = call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix it' })
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  await service.decide('one', (await service.get('one')).approvals[0].id, true)
+  await task
+  const turn = await worker
+  turn.started('test')
+  const global = pendingTurn()
+  await service.send('all', 'progress')
+  const other = await global
+  const result = await other.call('vide_list', {}) as { workspaces: { agents: { external: boolean }[] }[] }
+  expect(result.workspaces[0].agents.some((a) => a.external)).toBe(true)
+  const fresh = create()
+  await fresh.restore()
+  await fresh.tick()
+  expect((await fresh.get('one')).jobs[0].status).toBe('stopped')
+  expect(workers.start).toHaveBeenCalledTimes(1)
+  expect(run).toHaveBeenCalledTimes(3)
+  fresh.close()
+  service.stop('one', 'one')
+  service.stop('one')
+  service.stop('all')
+})
+
+it('delivers follow-ups in order, preserves settings and never persists queued file bodies', async () => {
+  let finish!: () => void
+  run.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  await service.send('one', 'start')
+  const file = { type: 'text' as const, data: 'file body', name: 'file.txt' }
+  await service.send('one', 'second', { model: 'next' }, [file], 'queue')
+  await service.send('one', 'remove', {}, [], 'queue')
+  await service.send('one', 'third', {}, [], 'queue')
+  const snap = await service.get('one')
+  expect(snap.queue.map((q) => q.text)).toEqual(['second', 'remove', 'third'])
+  expect(JSON.stringify(snap)).not.toContain('file body')
+  expect((await create().get('one')).queue).toEqual([])
+  await service.queueAction('one', snap.queue[1].id, 'remove')
+  finish()
+  await vi.waitFor(() => expect(run.mock.calls.map(([t]) => t.prompt)).toEqual(['start', 'second', 'third']))
+  expect(run.mock.calls[1][0]).toMatchObject({ settings: { model: 'next' }, attachments: [file] })
+})
+
+it('steers once, queues rejected corrections and pauses the queue on stop', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'start')
+  const turn = await started
+  const steer = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  turn.onSteerReady!(steer)
+  await service.send('one', 'now', {}, [], 'steer')
+  await service.send('one', 'later', {}, [], 'steer')
+  expect((await service.get('one')).messages.map((m) => m.text)).toEqual(['start', 'now'])
+  service.stop('one')
+  const snap = await service.get('one')
+  expect(snap.queue.map((q) => q.text)).toEqual(['later'])
+  expect(run).toHaveBeenCalledTimes(1)
+  await service.queueAction('one', snap.queue[0].id, 'send')
+  expect(run.mock.calls[1][0].prompt).toBe('later')
+})
+
+it('continues the same Codex thread on a worker card and back in the terminal', async () => {
+  workers.transfer = vi.fn(async (agent, _scope, id) => {
+    state.agents = id ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
+    return { threadId: 'original', task: 'previous task', reply: 'previous response' }
+  })
+  await expect(service.switchMode('two', 'one', 'chat')).rejects.toThrow()
+  expect(workers.transfer).not.toHaveBeenCalled()
+  await service.switchMode('one', 'one', 'chat')
+  const snap = await service.get('one')
+  expect(snap.jobs[0]).toMatchObject({ native: true, resumable: true, task: 'previous task', reply: 'previous response' })
+  expect(snap.jobs[0]).not.toHaveProperty('threadId')
+  const started = pendingTurn()
+  await service.workerSend('one', 'one', 'continue')
+  const turn = await started
+  expect(turn).toMatchObject({ worker: true, threadId: 'original', prompt: 'continue' })
+  await expect(service.switchMode('one', 'one', 'terminal')).rejects.toThrow()
+  service.stop('one', 'one')
+  await vi.waitFor(async () => expect((await service.get('one')).jobs[0].status).toBe('stopped'))
+  await service.switchMode('one', 'one', 'terminal')
+  expect(workers.transfer).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'one' }), 'one', 'original')
+  expect((await service.get('one')).jobs[0].native).toBe(false)
+  expect(workers.send).not.toHaveBeenCalled()
+})
+
+it('cross-checks scoped workspaces, labels tentative matches and includes local navigation targets', async () => {
+  const started = pendingTurn()
+  const ref = { provider: 'tracker', id: 'APP-3', title: 'Fix the sidebar', url: 'https://tracker.test/APP-3' }
+  state.workspaces[0].branch = 'feature/app-3'
+  state.workspaces[1].references = [ref]
+  await service.send('one', 'List issues')
+  const turn = await started
+  expect(turn.instructions).toContain('always cross-check vide_list')
+  const query = () => turn.call('vide_list', { references: [ref] }) as Promise<{ workspaces: unknown[] }>
+  expect((await query()).workspaces).toMatchObject([{
+    workspaceLink: '#workspace/one', diffLink: '#diff/one', references: [],
+    matches: [{ id: 'APP-3', match: 'possible' }], agents: [{ link: '#agent/one' }]
+  }])
+  expect(state.workspaces[0].references).toBeUndefined()
+  state.workspaces[0].references = [ref]
+  expect((await query()).workspaces).toMatchObject([{ references: [ref], matches: [{ match: 'linked' }] }])
+  service.stop('one')
+})
+
+it('shows task references and duplicate links before creating the workspace', async () => {
+  const started = pendingTurn()
+  const ref = { provider: 'tracker', id: 'APP-3', title: 'Fix the sidebar', url: 'https://tracker.test/APP-3' }
+  state.workspaces[0].references = [ref]
+  await service.send('one', 'Try an alternative', { native: false })
+  const { call } = await started
+  const req = { projectId: 'one', kindId: 'codex', name: 'app-3', prompt: 'Try a different fix', references: [ref] }
+  await expect(call('vide_start', { ...req, references: [{ ...ref, url: 'file:///example' }] })).rejects.toThrow()
+  const task = call('vide_start', req)
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  const card = (await service.get('one')).approvals[0]
+  expect(card.text).toContain('Already linked to Main')
+  expect(card.text).toContain(ref.url)
+  expect(workers.start).not.toHaveBeenCalled()
+  await service.decide('one', card.id, true)
+  await task
+  expect(workers.start).toHaveBeenCalledWith(expect.objectContaining({ references: [ref] }), req.prompt, undefined)
+  service.stop('one')
+})

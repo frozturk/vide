@@ -1,9 +1,9 @@
 import { statSync } from 'fs'
 import { basename, isAbsolute, join } from 'path'
 import { app } from 'electron'
-import { shellArgv } from './platform'
+import { defaultShell, shellArgv } from './platform'
 import type { AgentKind, SessionAgent } from '../shared/types'
-import { conversationId, forgetConversation, resumeCommand, resumeEnv } from './resume'
+import { conversationId, forgetConversation, rememberConversation, resumeCommand, resumeEnv } from './resume'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
 import { DESKTOP, post } from './clients'
@@ -57,6 +57,7 @@ let shuttingDown = false
 const ptys = new Map<string, Map<string, Entry>>()
 const views = new Map<string, string | null>()
 const applied = new Map<string, Size>()
+const transfers = new Map<string, { edited: boolean; closing: boolean }>()
 
 export function beginShutdown(): void {
   shuttingDown = true
@@ -80,9 +81,21 @@ export function sessionName(agentId: string, kindId?: string, cwd?: string): str
   return `${prefix}${short}`
 }
 
-async function launch(name: string, cwd: string, shell: string, command: string, capture: Record<string, string>): Promise<void> {
+async function launch(name: string, cwd: string, shell: string, command: string, capture: Record<string, string>, prompt?: string): Promise<void> {
   const env = { ...sessionEnv(buildEnv()), ...capture }
-  await request(litemuxInfo(), { op: 'spawn', name, cwd, argv: shellArgv(shell, command), env, cols: 80, rows: 24 })
+  let argv = shellArgv(shell, command)
+  if (prompt) {
+    // Only Vide's built-in interactive commands can receive a chat task.
+    // Keep the text out of shell syntax, including multiline prompts.
+    if (command !== 'claude' && command !== 'codex --no-daemon') throw new Error('Unsupported worker command')
+    if (process.platform === 'win32') {
+      env.VIDE_INITIAL_TASK = prompt
+      argv = shellArgv(defaultShell(), command + ' -- $env:VIDE_INITIAL_TASK')
+    } else {
+      argv = [...command.split(' '), '--', prompt]
+    }
+  }
+  await request(litemuxInfo(), { op: 'spawn', name, cwd, argv, env, cols: 80, rows: 24 })
 }
 
 export function canResume(agentId: string, kind: AgentKind): boolean {
@@ -128,12 +141,15 @@ export async function spawnPty(
   shell: string,
   command: string,
   cwd: string,
-  kindId?: string
+  kindId?: string,
+  prompt?: string
 ): Promise<void> {
   const name = sessionName(agentId, kindId, cwd)
   await ensureServer(nativeBinary('litemux'), litemuxInfo())
-  await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId ?? '', command))
-  await attachInternal(clientId, agentId, name, kindId)
+  await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId ?? '', command), prompt)
+  // Chat launches broadcast state:changed. Each client will attach then,
+  // replaying scrollback after its tab is known.
+  if (!prompt) await attachInternal(clientId, agentId, name, kindId)
 }
 
 async function attachInternal(clientId: string, agentId: string, name: string, kindId?: string): Promise<void> {
@@ -152,7 +168,7 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
   })
   p.onExit(({ exitCode }) => {
     entry.exited = true
-    if (shuttingDown || !entry.alive) return
+    if (shuttingDown || !entry.alive || transfers.get(agentId)?.closing) return
     if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
     const resumable = exitCode !== 0 && Boolean(conversationId(litemuxInfo(), agentId))
     post(clientId, 'pty:exit', { agentId, exitCode, resumable })
@@ -179,6 +195,9 @@ function litemuxSessions(): Promise<LitemuxSession[]> {
 }
 
 export function writePty(clientId: string, agentId: string, data: string): void {
+  const transfer = transfers.get(agentId)
+  if (transfer?.closing) return
+  if (transfer) transfer.edited = true
   const e = entryOf(clientId, agentId)
   if (!e || !e.alive || e.exited) return
   e.p.write(data)
@@ -234,13 +253,54 @@ export async function killPty(agentId: string): Promise<void> {
   const clients = ptys.get(agentId)
   const name = clients?.values().next().value?.sessionName ?? sessionName(agentId)
   await request(litemuxInfo(), { op: 'kill', name }).catch(() => {})
+  clearPty(agentId)
+}
+
+function clearPty(agentId: string): void {
+  const clients = ptys.get(agentId)
   forgetConversation(litemuxInfo(), agentId)
+  lastStates.delete(agentId)
+  lastTitles.delete(agentId)
   lastReplies.delete(agentId)
   applied.delete(agentId)
   if (clients) {
     for (const e of clients.values()) detachEntry(e)
     ptys.delete(agentId)
   }
+}
+
+export async function takeIdleCodex(agent: SessionAgent, inspect: (cwd: string, id: string) => Promise<{ task?: string; reply?: string }>) {
+  const info = litemuxInfo()
+  const threadId = conversationId(info, agent.id)
+  const name = sessionName(agent.id, agent.kindId, agent.cwd)
+  if (transfers.has(agent.id)) throw new Error('Switch already in progress')
+  const transfer = { edited: false, closing: false }
+  transfers.set(agent.id, transfer)
+  try {
+    const current = (await listSessions(info)).find((s) => s.name === name)
+    if (agent.kindId !== 'codex' || !threadId || current?.state !== 'idle') throw new Error('Switching requires an idle Codex session with recovery hooks.')
+    const preview = await inspect(agent.cwd, threadId)
+    // A user on another device can start work while Codex reads its history.
+    const latest = (await listSessions(info)).find((s) => s.name === name)
+    if (transfer.edited || latest?.state !== 'idle' || latest.pid !== current.pid || latest.replyAt !== current.replyAt ||
+        conversationId(info, agent.id) !== threadId) throw new Error('Codex session changed or busy')
+    transfer.closing = true
+    await request(info, { op: 'kill', name })
+    clearPty(agent.id)
+    return { threadId, ...preview }
+  } finally { transfers.delete(agent.id) }
+}
+
+export async function resumeCodexPty(agent: SessionAgent, threadId: string, shell: string): Promise<void> {
+  const info = litemuxInfo()
+  const name = sessionName(agent.id, agent.kindId, agent.cwd)
+  const kind = { id: 'codex', command: 'codex --no-daemon' }
+  await ensureServer(nativeBinary('litemux'), info)
+  if (agent.kindId !== kind.id || (await listSessions(info)).some((s) => s.name === name)) throw new Error('Terminal unavailable or already open')
+  rememberConversation(info, agent.id, threadId)
+  const command = resumeCommand(info, agent.id, kind)!
+  try { await launch(name, agent.cwd, shell, command, resumeEnv(info, agent.id, kind.id, kind.command)) }
+  catch (error) { forgetConversation(info, agent.id); throw error }
 }
 
 export function detachClient(clientId: string): void {
@@ -317,4 +377,24 @@ async function pollTitles(): Promise<void> {
     lastTitles.set(agentId, title)
     for (const e of clients.values()) post(e.clientId, 'pty:title', { agentId, title })
   }
+}
+
+export function describeWorker(agent: SessionAgent) {
+  const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exited)
+  const status = live ? parseState(lastStates.get(agent.id) ?? '', agent.kindId) : null
+  return { state: status?.state ?? (live ? 'unknown' : 'offline'), activity: status?.activity, reply: lastReplies.get(agent.id)?.text, replyAt: lastReplies.get(agent.id)?.at }
+}
+
+export async function sendWorkerMessage(agent: SessionAgent, text: string): Promise<void> {
+  const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exited)
+  const sessions = await listSessions(litemuxInfo())
+  const session = sessions.find((s) => s.name === entry?.sessionName)
+  if (!entry || !entry.alive || entry.exited || entry.kindId !== agent.kindId ||
+      session?.state !== 'idle' || !conversationId(litemuxInfo(), agent.id)) {
+    throw new Error('No idle, tracked conversation. Open the terminal to continue.')
+  }
+  entry.p.write('\x1b[200~' + text + '\x1b[201~')
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  if (!entry.alive || entry.exited) throw new Error('Terminal disconnected before submission')
+  entry.p.write('\r')
 }

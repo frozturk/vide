@@ -43,10 +43,19 @@ export interface Project {
   lastOpenedAt: number
 }
 
+export interface TaskReference {
+  provider: string
+  id: string
+  url: string
+  title: string
+}
+
 export interface Workspace {
   id: string
   projectId: string
   name: string
+  chatOwner?: string
+  references?: TaskReference[]
   kind: 'main' | 'worktree'
   path: string
   branch?: string
@@ -125,6 +134,7 @@ export interface WorkspaceCreateRequest {
   name: string
   kindId: string
   baseBranch?: string
+  references?: TaskReference[]
 }
 
 export interface WorkspaceAdoptRequest {
@@ -219,6 +229,20 @@ export interface BrowserSnapshot { tabs: BrowserTab[]; active: Record<string, st
 export interface BrowserLayout { workspaceId: string | null; visible: boolean; x: number; y: number; width: number; height: number }
 
 export interface VideApi {
+  chatModels(): Promise<import('./chat').ChatModel[]>
+  chatPushInfo(): Promise<{ publicKey: string; enabled: boolean }>
+  chatPushSet(subscription: { endpoint?: string; keys?: Record<string, string> } | null): Promise<void>
+  chatPending(): Promise<Record<string, number>>
+  chatGet(scope: string): Promise<import('./chat').ChatSnapshot>
+  chatSend(scope: string, text: string, settings?: import('./chat').ChatSettings, attachments?: import('./chat').Attachment[], mode?: 'queue' | 'steer'): Promise<void>
+  chatQueue(scope: string, id: string, action: 'remove' | 'steer' | 'send'): Promise<void>
+  chatStop(scope: string, agentId?: string): Promise<void>
+  chatSwitch(scope: string, agentId: string, destination: 'chat' | 'terminal'): Promise<string>
+  chatWorkerSend(scope: string, agentId: string, text: string): Promise<void>
+  chatReset(scope: string): Promise<void>
+  chatDecide(scope: string, id: string, allow: boolean | string): Promise<void>
+  onChatChanged(cb: (update: import('./chat').ChatUpdate) => void): () => void
+
   browserSnapshot(): Promise<BrowserSnapshot>
   browserOpen(workspaceId: string, url?: string): Promise<BrowserTab>
   browserSelect(workspaceId: string, tabId: string): Promise<void>

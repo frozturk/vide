@@ -2,6 +2,7 @@ import type { BrowserShortcut } from '../../shared/browser-shortcuts'
 import type { ChordId } from '../../shared/chords'
 import { isMacPlatform, keyInput, matchAppBrowserShortcut, matchAppChord } from '../../shared/platform-shortcuts'
 import {
+  closeChat,
   closeDialog,
   closeOverlay,
   closePalette,
@@ -30,6 +31,8 @@ export function dispatch(chord: ChordId | BrowserShortcut): void {
     window.dispatchEvent(new CustomEvent('vide:browser-shortcut', { detail: chord }))
     return
   }
+  if (s.chatScope && chord === 'close') return closeChat()
+  if (s.chatScope && ['browser', 'diff', 'find'].includes(chord)) return
   if (chord.startsWith('jump-')) {
     const idx = Number(chord.slice(5)) - 1
     const workspace = workspaceNavigation(s.projects, s.workspaces, s.agents)[idx]
@@ -101,6 +104,8 @@ export function installKeyboard(): void {
           e.preventDefault()
           e.stopPropagation()
           closeOverlay()
+        } else if (s.chatScope && !s.drawerOpen && !s.settingsOpen) {
+          closeChat()
         }
         return
       }

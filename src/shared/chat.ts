@@ -1,0 +1,77 @@
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'notice'
+  text: string
+  workspaceId?: string
+  agentId?: string
+  attachments?: string[]
+  detail?: string
+  patches?: { path: string; patch: string }[]
+  retry?: boolean
+}
+
+export interface ChatApproval {
+  id: string
+  title: string
+  question?: ChatQuestion
+  agentId?: string
+  text: string
+}
+
+export interface ChatSnapshot {
+  queue: { id: string; text: string; files: string[]; delivering: boolean }[]
+  canSteer: boolean
+  scope: string
+  messages: ChatMessage[]
+  jobs: Job[]
+  settings: ChatSettings
+  provider: string
+  running: boolean
+  approvals: ChatApproval[]
+}
+
+export interface ChatUpdate {
+  alert?: 'input' | 'finished' | 'failed'
+  scope: string
+  running: boolean
+  pending: number
+  streaming?: ChatMessage
+}
+
+export interface Attachment {
+  name: string
+  type: 'text' | 'image'
+  data: string
+}
+
+export interface ChatSettings {
+  model?: string
+  effort?: string
+  native?: boolean
+  summarize?: boolean
+}
+
+export interface ChatModel {
+  id: string
+  name: string
+  efforts: string[]
+}
+
+export interface ChatQuestion {
+  question: string
+  options?: { label: string; description?: string }[]
+}
+
+export interface Job {
+  resumable?: boolean
+  agentId: string
+  workspaceId: string
+  name: string
+  kindId: string
+  task: string
+  status: 'idle' | 'starting' | 'busy' | 'waiting' | 'finished' | 'failed' | 'stopped' | 'unconfirmed'
+  native: boolean
+  reply?: string
+  activity?: string
+}
+
+export const ATTACHMENT_LIMIT = 3_000_000

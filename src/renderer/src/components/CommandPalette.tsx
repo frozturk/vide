@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import {
   closePalette,
+  openChat,
   openSearch,
   openAddTerminalDialog,
   openNewWorkspaceDialog,
@@ -56,6 +57,7 @@ export function CommandPalette(): React.JSX.Element | null {
 }
 
 function CommandPaletteInner(): React.JSX.Element {
+  const chatting = useStore((s) => !!s.chatScope)
   const agents = useStore((s) => s.agents)
   const statuses = useStore((s) => s.statuses)
   const titles = useStore((s) => s.titles)
@@ -74,6 +76,8 @@ function CommandPaletteInner(): React.JSX.Element {
       const project = projects.find((p) => p.id === w.projectId)
       return { id: `workspace:${w.id}`, label: `${project?.name ?? 'Project'} / ${w.kind === 'main' ? 'Main' : w.name}`, hint: w.branch ?? w.path, action: () => selectWorkspace(w.id, 'click') }
     })
+    all.unshift({ id: 'chat', label: 'Vide Chat', hint: 'All projects', action: () => openChat() })
+    for (const project of projects) all.push({ id: 'chat:' + project.id, label: 'Chat · ' + project.name, hint: project.rootPath, action: () => openChat(project.id) })
     all.push(...agents.map((a) => {
       const kind = config?.agentKinds.find((k) => k.id === a.kindId)
       return {
@@ -107,8 +111,12 @@ function CommandPaletteInner(): React.JSX.Element {
         action: () => void spawnInDir(d.path)
       })
     }
+    if (chatting) {
+      const terminalActions = new Set(['cmd:add-terminal', 'cmd:delete-workspace', 'cmd:remove-project', 'cmd:diff', 'cmd:find', 'cmd:next-terminal'])
+      return all.filter((item) => !terminalActions.has(item.id))
+    }
     return all
-  }, [agents, statuses, titles, config, recentDirs, workspaces, projects])
+  }, [chatting, agents, statuses, titles, config, recentDirs, workspaces, projects])
 
   const filtered = useMemo(() => {
     if (!query.trim()) return items

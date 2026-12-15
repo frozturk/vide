@@ -226,6 +226,20 @@ export async function removeWorktree(opts: {
   return { branchKept: !!opts.branch }
 }
 
+// Read the current checkouts in one call per repository. Listing for chat
+// must not prune or adopt worktrees.
+export async function checkoutBranches(cwd: string): Promise<Map<string, string>> {
+  const out = await git(cwd, ['worktree', 'list', '--porcelain', '-z'])
+  const branches = new Map<string, string>()
+  for (const block of out.split('\0\0')) {
+    const [path, ...fields] = block.split('\0')
+    if (!path.startsWith('worktree ')) continue
+    const branch = fields.find((s) => s.startsWith('branch refs/heads/'))
+    branches.set(resolve(path.slice('worktree '.length)), branch?.slice('branch refs/heads/'.length) ?? '')
+  }
+  return branches
+}
+
 export async function orphanWorktrees(cwd: string, livePaths: string[]): Promise<OrphanWorktree[]> {
   const root = await mainRepoRoot(cwd).catch(() => null)
   if (!root) return []
@@ -276,14 +290,15 @@ export function getDiff(
   cwd: string,
   ref?: string,
   full = false,
-  allChanges = false
+  allChanges = false,
+  baseSha?: string
 ): Promise<DiffResult> {
-  const key = `${cwd}\0${ref ?? ''}\0${full ? 'full' : ''}\0${allChanges ? 'all' : ''}`
+  const key = `${cwd}\0${ref ?? ''}\0${full ? 'full' : ''}\0${allChanges ? 'all' : ''}\0${baseSha ?? ''}`
   const existing = inflight.get(key)
   if (existing) return existing
   const context = full ? FULL_CONTEXT : CONTEXT
   const p = (
-    ref ? computeCommitDiff(cwd, ref, context) : computeDiff(cwd, context, allChanges)
+    ref ? computeCommitDiff(cwd, ref, context) : computeDiff(cwd, context, allChanges, baseSha)
   ).finally(() => inflight.delete(key))
   inflight.set(key, p)
   return p
@@ -376,10 +391,11 @@ async function forkPoint(root: string): Promise<string | null> {
   }
 }
 
-async function computeDiff(cwd: string, context: number, allChanges: boolean): Promise<DiffResult> {
+async function computeDiff(cwd: string, context: number, allChanges: boolean, baseSha?: string): Promise<DiffResult> {
   const root = await repoRoot(cwd)
   if (!root) return { kind: 'no-repo' }
-  const fork = allChanges ? await forkPoint(root) : null
+  const savedBase = baseSha && /^[a-f0-9]{40,64}$/.test(baseSha) ? baseSha : undefined
+  const fork = allChanges ? savedBase ?? await forkPoint(root) : null
   const base = fork ?? ((await headSha(root)) ? 'HEAD' : EMPTY_TREE)
   const statusOut = await git(root, [
     '-c',

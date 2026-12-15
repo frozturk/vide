@@ -82,11 +82,13 @@ describe('folder projects', () => {
     git('checkout', 'main')
     git('tag', 'feature/base') // A same-named tag must not override the chosen branch.
     const { project } = await invoke('project:add', { path: root })
+    const references = [{ provider: 'tasks', id: 'APP-8', title: 'Track work', url: 'https://example.test/APP-8' }]
     const result = await invoke(channel, {
       projectId: project.id, cwd: root, name: 'feature', worktreeName: 'feature',
-      kindId: 'shell', baseBranch
+      kindId: 'shell', baseBranch, ...(channel === 'workspace:create' ? { references } : {})
     })
     const workspace = channel === 'workspace:create' ? result.workspace : result
+    if (channel === 'workspace:create') expect(mocks.state.workspaces.find((w) => w.id === workspace.id)?.references).toEqual(references)
     expect(workspace.baseSha).toBe(baseSha)
     expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace.path ?? workspace.cwd, encoding: 'utf8' }).trim()).toBe(baseSha)
     expect(git('branch', '--show-current')).toBe('main')
