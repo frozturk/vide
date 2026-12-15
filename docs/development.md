@@ -1,0 +1,62 @@
+[← Vide](../README.md)
+
+# Development
+
+Vide uses Electron, electron-vite, React 19, TypeScript, Tailwind CSS v4,
+Zustand, xterm.js, and `@git-diff-view/react`. The terminal server
+[litemux](https://github.com/frozturk/litemux) and the [session hook](../session-hook)
+are written in Rust.
+
+## Local setup
+
+Follow [Build from source](../README.md#build-from-source) to clone the repo,
+install dependencies, and start the app. If you cloned without submodules,
+run `git submodule update --init --recursive` first. If Electron’s binary
+download failed during installation, retry with `node node_modules/electron/install.js`.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Build both Rust binaries and start Electron with hot reload |
+| `npm run build:litemux` | Build both native binaries without starting Vide |
+| `npm run test:litemux` | Run the litemux Rust tests |
+| `npm run typecheck` | Check the main process and renderer |
+| `npm test` | Run the Vitest suite |
+| `npm run build` then `npm start` | Preview the compiled app |
+| `npm run package` | Package for the current platform in `dist/` |
+
+Build the native binaries before running integration tests.
+The [build workflow](../.github/workflows/build.yml) runs checks and packaging
+on macOS and Windows.
+
+## Runtime state
+
+Vide starts litemux on demand and connects over `127.0.0.1` using a token from
+the litemux connection file in Electron’s user data directory. Each terminal
+has a session name of the form `vide-<kind>-<dir>-<shortid>`. Vide reaps
+orphaned sessions on startup.
+
+| Resource | `npm run dev` | Production |
+| --- | --- | --- |
+| Session prefix | `vide-dev-` | `vide-` |
+| Terminal connection | `litemux.dev.json` | `litemux.json` |
+| Workspace state | `state.dev.json` | `state.json` |
+| Browser control | `browser-control.dev.json` | `browser-control.json` |
+| Default web port | `7879` | `7878` |
+
+Development and production keep their terminal sessions and browser partitions
+separate. Both use the same [agent configuration and hook locations](workspaces.md#configuration).
+
+## Releases
+
+Update the version in `package.json` and the lockfile, then commit the change.
+Tag that commit with the matching version and push the tag.
+
+```sh
+version=$(node -p "require('./package.json').version")
+git tag "v$version"
+git push origin "v$version"
+```
+
+CI builds and publishes the Windows installer and Apple Silicon disk image
+in a GitHub release. When changing the web protocol, coordinate the
+[relay deployment](web-access.md#protocol-compatibility) with the app release.
