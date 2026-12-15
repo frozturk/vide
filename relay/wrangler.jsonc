@@ -5,7 +5,13 @@
   "compatibility_date": "2026-10-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none" },
   "durable_objects": {
-    "bindings": [{ "name": "INSTANCE", "class_name": "Instance" }]
+    "bindings": [
+      { "name": "INSTANCE", "class_name": "Instance" },
+      { "name": "REGISTRY", "class_name": "Registry" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Instance"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Instance"] },
+    { "tag": "v2", "new_sqlite_classes": ["Registry"] }
+  ]
 }

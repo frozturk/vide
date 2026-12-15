@@ -88,7 +88,6 @@ export function connectRelay(identity: RelayIdentity, status: (state: 'online' |
     if (!alive) return socket.terminate()
     alive = false
     socket.send('ping')
-    send({ t: 'check' })
   }, 25000)
 
   const connect = () => {

@@ -274,7 +274,7 @@ function RemoteAccess(): React.JSX.Element {
           </label>)}
         </>}
         <div className="mt-4 flex justify-between text-xs">
-          <button className="text-sky-400" onClick={() => void window.vide.openExternal(info.base + '/manage')}>Manage enrolled devices</button>
+          <button className="text-sky-400" onClick={() => void window.vide.openExternal(info.base + '/admin')}>Relay admin</button>
           <button className="text-red-400" disabled={busy} onClick={() => {
             if (confirm('Disconnect this computer and remove its enrollment?')) void run(() => window.vide.webLeave())
           }}>Disconnect</button>

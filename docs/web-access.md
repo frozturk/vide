@@ -8,18 +8,18 @@ host computer awake with Vide running while you use it remotely.
 
 ## Enroll a desktop
 
-1. Set up the [Cloudflare relay](#cloudflare-relay) or get its HTTPS address and group token from the operator.
+1. Set up the [Cloudflare relay](#cloudflare-relay) or get its HTTPS address and enrollment key from the operator.
 2. In Vide, open **Settings → Remote access**, enter the relay URL and choose **Enroll**.
-3. Check the address in the browser that opens. Enter the eight-character code shown in Vide and the group token. Each code works once and expires after five minutes or five incorrect attempts.
-4. Return to Vide. When the status reads **Connected**, other devices in the group appear in Settings. Access starts off for every device.
+3. Check the address in the browser that opens. Enter the eight-character code shown in Vide and the enrollment key. Each code works once and expires after five minutes or five incorrect attempts.
+4. Return to Vide. When the status reads **Connected**, other devices in the network appear in Settings. Access starts off for every device.
 
-If you used an older version of Vide, upgrade the relay and desktop together,
-rotate any previously shared tokens and enroll each device again. Old pairings
-and grants do not carry over.
+Upgrading from a relay configured with `RELAY_TOKENS` starts with an empty registry.
+Create a new network, enroll each device again and review access on each host.
+Old keys, enrollments and grants do not carry over.
 
 ## Connect another desktop
 
-Enroll both computers in the same group. On the computer hosting the sessions,
+Enroll both computers in the same network. On the computer hosting the sessions,
 open **Settings → Remote access**. Verify the other computer’s device ID against
 the ID shown in its settings, then enable **Allow** for that device.
 
@@ -32,7 +32,7 @@ processes and browser panes stay on their respective computers.
 ## On a phone or another computer
 
 1. Open the relay URL in your browser. For home screen use, add the relay home page first and launch it from there. A standalone app may have its own cookies.
-2. Enter a device name and the group token. Each browser profile enrolls as a viewer and shares no sessions of its own.
+2. Enter a device name and the enrollment key. Each browser profile enrolls as a viewer and shares no sessions of its own.
 3. On the host, compare the ID on the phone with the device in **Settings → Remote access**. Enable **Allow** for that device.
 4. Tap **Open** next to the computer on the relay home page.
 
@@ -42,14 +42,14 @@ An approved device can control the host’s terminals and chats, including
 running commands. Grant access only to devices you trust. Switching access off
 disconnects that device from this host. Commands already started can keep running.
 
-- To leave the group, choose **Disconnect** in desktop Settings or **Remove this device** on the relay home page.
-- To remove a lost device from the whole group, open **Manage devices** at `/manage`, enter the group token, verify the device ID and confirm revocation.
-- Anyone with the group token can enroll devices and remove members. If it leaks, replace it in the Worker secret. A new token creates a different group, so enroll the remaining devices and grant access again.
+- To leave the network, choose **Disconnect** in desktop Settings or **Remove this device** on the relay home page.
+- To remove a lost device, ask the relay administrator to open the network at `/admin`, verify the device ID and choose **Remove**. This disconnects it from every computer in that network.
+- If an enrollment key leaks, revoke it and review enrolled devices. Key revocation stops new enrollments. Remove unwanted devices separately.
 
 The desktop encrypts its own device credential with Electron’s OS-backed
 [`safeStorage`](https://www.electronjs.org/docs/latest/api/safe-storage).
 Enrollment requires a supported key store. A viewer uses a Secure, HttpOnly,
-SameSite=Strict cookie. Vide does not save the group token after enrollment.
+SameSite=Strict cookie. Vide does not save the enrollment key after enrollment.
 Someone controlling an unlocked device could still use its active session.
 
 ## Cloudflare relay
@@ -60,21 +60,29 @@ and domain you trust.
 
 1. Install the [project dependencies](../README.md#build-from-source) in the repository root.
 2. Create the gitignored file `relay/.env` with `RELAY_DOMAIN=vide.example.com`, replacing the example with your domain.
-3. From `relay/`, install dependencies and set the Worker secret `RELAY_TOKENS` to a JSON array. Use a unique random token of at least 32 characters without whitespace for each group. Missing, invalid or empty configuration disables enrollment.
+3. From `relay/`, install dependencies and set the Worker secret `ADMIN_TOKEN` to a random value of at least 32 characters without whitespace. Keep it in a password manager. This one token controls all networks.
 4. Deploy the relay. The build bundles the web UI from this checkout.
 
 ```sh
 cd relay
 npm install
-npx wrangler secret put RELAY_TOKENS
+npx wrangler secret put ADMIN_TOKEN
 npm run deploy
 ```
 
-Replace both placeholders before entering the array at the secret prompt.
+### Manage networks
 
-```json
-["<personal-group-token>", "<work-group-token>"]
-```
+1. Open `https://vide.example.com/admin` on your own relay domain and unlock it with `ADMIN_TOKEN`. The page keeps the token in memory and locks after ten minutes of inactivity.
+2. Enter a network name and select **Create network**. Devices can discover other members of their own network.
+3. Enter a descriptive key name and select **Generate key**. Store the key before dismissing it. Only its hash is persisted. Give the enrollment key to anyone who should be able to join that network. Enrolling grants no control over a host.
+4. To rotate a key, issue a replacement for the same network and revoke the old key. Existing devices keep their credentials and permissions even when no active enrollment keys remain.
+5. Use **Delete network** to disconnect its devices and remove all keys and memberships. Confirm by typing the network name. Other networks are unaffected.
+
+The registry uses one SQLite-backed Durable Object for network names and
+enrollment key hashes. Each network has its own Durable Object for device
+membership and live connections. Session traffic bypasses the registry.
+The Worker ignores the previous `RELAY_TOKENS` secret. Rotating `ADMIN_TOKEN`
+does not change network IDs or device credentials.
 
 ### Protocol compatibility
 

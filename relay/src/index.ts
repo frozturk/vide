@@ -1,41 +1,35 @@
 import { DurableObject } from 'cloudflare:workers'
-import { groups, allows } from './groups'
+import { Registry, digest, random, secret } from './registry'
+export { Registry }
 
 interface Env {
   INSTANCE: DurableObjectNamespace<Instance>
   ASSETS: Fetcher
-  RELAY_TOKENS?: string
+  REGISTRY: DurableObjectNamespace<Registry>
+  ADMIN_TOKEN?: string
 }
 
 type Role = 'desktop' | 'viewer'
 interface Device { id: string; name: string; role: Role; hash: string }
 interface Pending { device: Device; code: string; expires: number; attempts: number }
 interface Host { id: string; name: string; session: string; allowed: string[]; protocol: string }
-const ID = /^[\w-]{32}$/
+const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 const HASH = /^[a-f0-9]{64}$/
 const COOKIE = '__Host-vide_client'
 const TTL = 300_000
 const cleanName = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 64) : ''
-const random = () => crypto.randomUUID().replaceAll('-', '')
-const secret = () => random() + random()
 const deny = (status = 401) => new Response('Access denied', { status })
 const noContent = () => new Response(null, { status: 204 })
 const json = (body: unknown) => Response.json(body)
 const safe = ({ id, name, role }: Device) => ({ id, name, role })
-const device = (env: Env, id: string) => env.INSTANCE.getByName('device:' + id)
-const network = (env: Env, key: string) => env.INSTANCE.getByName('network:' + key)
+const device = (env: Env, id: string) => env.INSTANCE.getByName('v2:device:' + id)
+const network = (env: Env, id: string) => env.INSTANCE.getByName('v2:network:' + id)
+const registry = (env: Env) => env.REGISTRY.getByName('registry')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-async function digest(value: string) {
-  const data = await crypto.subtle.digest('SHA-256', encoder.encode(value))
-  return Array.from(new Uint8Array(data), b => b.toString(16).padStart(2, '0')).join('')
-}
 function same(a: string, b: string) {
   return a.length === b.length && crypto.subtle.timingSafeEqual(encoder.encode(a), encoder.encode(b))
-}
-async function policy(env: Env) {
-  return Promise.all(groups(env.RELAY_TOKENS).map(async rule => ({ ...rule, key: await digest(rule.token) })))
 }
 
 // A device object tracks a short-lived activation and then only the routing
@@ -53,7 +47,7 @@ export class Instance extends DurableObject<Env> {
 
   async alarm() { await this.ctx.storage.delete('pending') }
 
-  async activate(code: string, key: string) {
+  async activate(code: string, networkId: string) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const p = await this.ctx.storage.get<Pending>('pending')
       if (!p || p.expires <= Date.now() || p.attempts >= 5) return false
@@ -61,16 +55,17 @@ export class Instance extends DurableObject<Env> {
         await this.ctx.storage.put('pending', { ...p, attempts: p.attempts + 1 })
         return false
       }
-      await network(this.env, key).add(p.device)
-      await this.ctx.storage.put('network', key)
+      if (!await network(this.env, networkId).add(p.device)) return false
+      await this.ctx.storage.put('network', networkId)
       await this.ctx.storage.delete('pending')
       return true
     })
   }
 
-  async registerViewer(d: Device, key: string) {
-    await network(this.env, key).add(d)
-    await this.ctx.storage.put('network', key)
+  async registerViewer(d: Device, networkId: string) {
+    if (!await network(this.env, networkId).add(d)) return false
+    await this.ctx.storage.put('network', networkId)
+    return true
   }
 
   async location() {
@@ -92,8 +87,19 @@ export class Instance extends DurableObject<Env> {
   }
 
   async add(d: Device) {
+    if (await this.ctx.storage.get('retired')) return false
     await this.ctx.storage.put('member:' + d.id, d)
     await this.publish()
+    return true
+  }
+
+  async retire() {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      for (const ws of this.ctx.getWebSockets()) ws.close(4001, 'network removed')
+      await this.ctx.storage.deleteAll()
+      // Reject any enrollment already in flight when the network was removed.
+      await this.ctx.storage.put('retired', true)
+    })
   }
 
   async members() {
@@ -178,15 +184,6 @@ export class Instance extends DurableObject<Env> {
     if (ws?.deserializeAttachment()?.session === host.session) return ws
   }
 
-  private async check(id: string) {
-    const key = await device(this.env, id).location()
-    const rule = (await policy(this.env).catch(() => [])).find(r => same(r.key, key))
-    if (!rule || !allows(rule, id)) {
-      this.disconnect(id, 4001)
-      await this.publish()
-    }
-  }
-
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void | Promise<void> {
     const info = ws.deserializeAttachment()
     if (!info || ws.readyState !== WebSocket.OPEN) return
@@ -213,9 +210,8 @@ export class Instance extends DurableObject<Env> {
     let msg
     try { msg = JSON.parse(message) } catch { return }
     if (!msg) return
-    if (msg.t === 'check') return this.check(h.id)
     if (msg.t === 'access' && Array.isArray(msg.ids)) {
-      h.allowed = msg.ids.filter((id: unknown) => typeof id === 'string' && ID.test(id))
+      h.allowed = msg.ids.filter(isId)
       ws.serializeAttachment(h)
       for (const client of this.ctx.getWebSockets('target:' + h.id)) {
         if (!h.allowed.includes(client.deserializeAttachment().viewer)) client.close(4001, 'access revoked')
@@ -255,11 +251,49 @@ function cookie(value: string) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${value ? 31536000 : 0}`
 }
 
+async function administer(env: Env, data: Record<string, unknown>, authorization: string | null) {
+  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32 || /\s/.test(env.ADMIN_TOKEN)) {
+    return new Response('Administrator access is not configured', { status: 503 })
+  }
+  if (!authorization?.startsWith('Bearer ') ||
+      !same(await digest(authorization.slice(7)), await digest(env.ADMIN_TOKEN))) return deny()
+
+  const store = registry(env)
+  const { action, networkId, keyId, deviceId } = data
+  const name = cleanName(data.name)
+  if (action === 'list') return json(await store.list())
+  if (action === 'create' && name) return json({ id: await store.create(name) })
+  if (!isId(networkId)) return deny(400)
+  const details = await store.details(networkId)
+  if (!details) return deny(404)
+  const group = network(env, networkId)
+  if (action === 'details') return json({ ...details, devices: await group.members() })
+  if (action === 'rename' && name) return await store.rename(networkId, name) ? noContent() : deny(404)
+  if (action === 'issue' && name) {
+    const key = await store.issue(networkId, name)
+    return key ? json({ key }) : deny(404)
+  }
+  if (action === 'revokeKey' && isId(keyId)) {
+    return await store.revokeKey(networkId, keyId) ? noContent() : deny(404)
+  }
+  if (action === 'revokeDevice' && isId(deviceId)) {
+    await group.revoke(deviceId)
+    return noContent()
+  }
+  if (action === 'delete' && data.confirm === details.name) {
+    await group.retire()
+    await store.remove(networkId)
+    return noContent()
+  }
+  return deny(400)
+}
+
 async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url)
   const path = url.pathname
   if (url.protocol !== 'https:') return deny(403)
-  if (path === '/' || path === '/activate' || path === '/manage') return env.ASSETS.fetch(new URL('/index.html', url))
+  if (path === '/' || path === '/activate') return env.ASSETS.fetch(new URL('/index.html', url))
+  if (path === '/admin' || path === '/manage') return env.ASSETS.fetch(new URL('/admin.html', url))
   const app = path.match(/^\/i\/([a-f0-9]{32})\/(.*)$/)
   if (app && app[2] && !['ws', 'ping'].includes(app[2])) {
     if (req.method !== 'GET') return deny(405)
@@ -268,8 +302,6 @@ async function route(req: Request, env: Env): Promise<Response> {
 
   const browser = req.headers.get('origin') === url.origin
   const post = req.method === 'POST'
-  const rules = await policy(env).catch(() => [])
-  if (!rules.length) return new Response('Relay tokens not configured', { status: 503 })
   if (post && path !== '/api/leave') {
     if (!req.headers.get('content-type')?.startsWith('application/json') ||
         (!browser && path !== '/api/start')) return deny(403)
@@ -277,7 +309,9 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (raw.length > 4096) return deny(413)
     let data
     try { data = JSON.parse(raw) } catch { return deny(400) }
-    const name = cleanName(data?.name)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return deny(400)
+    if (path === '/api/admin') return administer(env, data, req.headers.get('authorization'))
+    const name = cleanName(data.name)
     if (path === '/api/start') {
       if (!name || typeof data?.hash !== 'string' || !HASH.test(data.hash)) return deny(400)
       const id = random()
@@ -286,26 +320,18 @@ async function route(req: Request, env: Env): Promise<Response> {
         code: await digest(code), expires: Date.now() + TTL, attempts: 0 })
       return json({ id, code })
     }
-    if (typeof data?.token !== 'string') return deny()
-    const candidate = await digest(data.token)
-    const rule = rules.find(r => same(r.key, candidate))
-    if (!rule) return deny()
-    const group = network(env, rule.key)
-    if (path === '/api/manage') return json(await group.members())
-    if (path === '/api/revoke' && ID.test(data.id)) {
-      await group.revoke(data.id)
-      return noContent()
-    }
-    if (path === '/api/activate' && ID.test(data.id) && typeof data.code === 'string') {
-      if (!allows(rule, data.id)) return deny(403)
-      return await device(env, data.id).activate(await digest(data.code.trim().toUpperCase()), rule.key) ? noContent() : deny()
+    if (path !== '/api/activate' && path !== '/api/join') return deny(404)
+    if (typeof data.token !== 'string' || !HASH.test(data.token)) return deny()
+    const networkId = await registry(env).resolve(await digest(data.token))
+    if (!networkId) return deny()
+    if (path === '/api/activate' && isId(data.id) && typeof data.code === 'string') {
+      return await device(env, data.id).activate(await digest(data.code.trim().toUpperCase()), networkId) ? noContent() : deny()
     }
     if (path === '/api/join' && name) {
       const id = random()
-      if (!allows(rule, id)) return deny(403)
       const credential = secret()
       const d: Device = { id, name, role: 'viewer', hash: await digest(credential) }
-      await device(env, id).registerViewer(d, rule.key)
+      if (!await device(env, id).registerViewer(d, networkId)) return deny()
       return new Response(null, { status: 204, headers: { 'Set-Cookie': cookie(id + '.' + credential) } })
     }
     return deny(400)
@@ -324,7 +350,6 @@ async function route(req: Request, env: Env): Promise<Response> {
     ? await owner.resolveEnrollment(hash, post) : await owner.location()
   if (group === null) return deny()
   if (!group) return auth && post ? noContent() : auth && path === '/api/status' ? new Response(null, { status: 202 }) : locked()
-  if (!rules.some(rule => same(rule.key, group) && allows(rule, id))) return locked()
   if (!app && !['/host', '/api/leave', '/api/status', '/api/devices'].includes(path)) return deny(404)
   const headers = new Headers({ 'x-vide-device': id, 'x-vide-hash': hash })
   if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') headers.set('upgrade', 'websocket')
