@@ -323,6 +323,26 @@ directory. Without `--tab`, commands target the last listed tab. `help` lists al
 commands. The CLI is a repository script and can be invoked by its absolute path
 from another project; no global installation is required.
 
+Use `run` for one or more browser actions. Pass one quoted command per argument
+or pipe commands on stdin. Use the versioned refs from the latest snapshot
+of that tab. For example, if the search field is `@s12e1`, run the following.
+
+```sh
+node scripts/browser.mjs snapshot --tab TAB_ID
+node scripts/browser.mjs run --tab TAB_ID <<'EOF'
+fill @s12e1 "hello world"
+press Enter
+wait Results
+EOF
+```
+
+A run checks the instructions before acting and returns one final snapshot.
+Individual clicks, edits, key presses, scrolls, hovers, uploads and waits also
+return a snapshot. Every snapshot replaces the previous refs. Pass
+`--since SNAPSHOT_ID` to request a smaller update when the controls are
+unchanged. Stop at decisions and page transitions. If a step fails, inspect
+the page before retrying because earlier actions are not rolled back.
+
 The `cdp` command returns an endpoint and authentication headers. A Playwright
 client can attach to the existing page:
 

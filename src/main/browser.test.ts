@@ -170,3 +170,94 @@ describe('browser recovery', () => {
     await expect(browser.open('workspace')).rejects.toThrow('shutting down')
   })
 })
+
+describe('agent steps', () => {
+  async function fixture() {
+    const { id } = await browser.open('workspace')
+    const wc = mocks.views[0].contents
+    wc.isLoadingMainFrame = () => false
+    const node = { nodeId: '1', backendDOMNodeId: 7, role: { value: 'button' }, name: { value: 'Save' } }
+    let attached = false
+    const send = vi.fn(async (method: string, _params?: any) => {
+      if (method === 'Accessibility.getFullAXTree' || method === 'Accessibility.getPartialAXTree') return { nodes: [node] }
+      if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } }
+      if (method === 'Runtime.evaluate') return { result: {} }
+      return {}
+    })
+    const client = wc.debugger = Object.assign(new EventEmitter(), {
+      isAttached: () => attached,
+      attach: vi.fn(() => { attached = true }),
+      detach: vi.fn(() => { attached = false; wc.debugger.emit('detach') }),
+      sendCommand: send
+    })
+    const command = (action: string, value?: string) => browser.command('workspace', id, action, value) as Promise<string>
+    const first = await command('snapshot')
+    const ref = first.match(/\[(@\w+)\]/)![1]
+    return { id, wc, client, send, command, node, ref }
+  }
+
+  it('executes a sequence in order with one automatic snapshot and a warm debugger', async () => {
+    const { command, client, ref, send } = await fixture()
+    expect(await command('run', `click ${ref}\ntype "two words"\npress Enter\nwait Done`)).toContain('button "Save"')
+    expect(client.attach).toHaveBeenCalledOnce()
+    const methods = send.mock.calls.map(([method]) => method)
+    expect(methods.filter((m) => m === 'Target.setAutoAttach')).toHaveLength(1)
+    expect(methods.filter((m) => m === 'Accessibility.getFullAXTree')).toHaveLength(2)
+    expect(methods.filter((m) => m.startsWith('Input.'))).toEqual([
+      'Input.dispatchMouseEvent', 'Input.dispatchMouseEvent', 'Input.dispatchMouseEvent',
+      'Input.insertText', 'Input.dispatchKeyEvent', 'Input.dispatchKeyEvent'
+    ])
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(client.detach).toHaveBeenCalledOnce()
+    await command('snapshot')
+    expect(client.attach).toHaveBeenCalledTimes(2)
+  })
+
+  it('prevents another snapshot from redirecting a click and rechecks a reused DOM node', async () => {
+    const { command, node, ref, send } = await fixture()
+    node.name.value = 'Cancel'
+    const second = await command('snapshot')
+    await expect(command('click', ref)).rejects.toThrow('Stale')
+    await expect(command('click', '@e1')).rejects.toThrow('Stale')
+    node.name.value = 'Delete'
+    await expect(command('click', second.match(/\[(@\w+)\]/)![1])).rejects.toThrow('Element changed')
+    expect(send.mock.calls.some(([m]) => m.startsWith('Input.'))).toBe(false)
+  })
+
+  it('preflights syntax and stops after the first runtime failure', async () => {
+    const { command, node, ref, send } = await fixture()
+    await expect(command('run', 'type hello\npress Hyper+x')).rejects.toThrow('modifier')
+    await expect(command('run', 'type hello\nclick @s0e9')).rejects.toThrow('Stale')
+    await expect(command('run', 'type hello\nrun press Enter')).rejects.toThrow('Unsupported')
+    node.role.value = 'link'
+    await expect(command('run', `type hello\nclick ${ref}\npress Enter`)).rejects.toThrow('Step 2 (click) failed after 1 completed')
+    expect(send.mock.calls.filter(([m]) => m.startsWith('Input.'))).toEqual([['Input.insertText', { text: 'hello' }, undefined]])
+  })
+
+  it('does not interleave automation or continue typing across navigation', async () => {
+    const { command, wc, id, ref, send } = await fixture()
+    wc.executeJavaScript.mockImplementationOnce(async () => { wc.emit('did-navigate'); return true })
+    const running = command('run', 'wait Ready\ntype hello')
+    expect(() => browser.acquireDebugger('workspace', id)).toThrow('in progress')
+    await expect(command('snapshot')).rejects.toThrow('in progress')
+    await expect(running).rejects.toThrow('Page navigated')
+    await expect(command('click', ref)).rejects.toThrow('Stale')
+    expect(send.mock.calls.some(([m]) => m.startsWith('Input.'))).toBe(false)
+  })
+
+  it('yields the idle debugger to Playwright without detaching an external client', async () => {
+    const { command, client, id } = await fixture()
+    const lease = browser.acquireDebugger('workspace', id)
+    expect(client.isAttached()).toBe(false)
+    client.attach()
+    await expect(command('snapshot')).rejects.toThrow('already has a debugger')
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(client.isAttached()).toBe(true)
+    client.detach()
+    lease.release()
+    await command('snapshot')
+    browser.close('workspace', id)
+    expect(client.isAttached()).toBe(false)
+    expect(client.listenerCount('message')).toBe(0)
+  })
+})

@@ -30,21 +30,21 @@ function fake(): { send: CdpSend; cdp: Cdp; calls: [string, any][] } {
 
 describe('browser agent commands', () => {
   it('outlines the page with refs for interactive elements only', async () => {
-    const { text, refs } = await snapshot(fake().cdp)
-    expect(text).toBe([
+    const { id, text, refs } = await snapshot(fake().cdp)
+    expect(text.replaceAll(id, 's1')).toBe([
       'main',
       '  heading 1 "Sign in"',
-      '  [@e1] textbox "Email" value="me@example.com"',
-      '  [@e2] button "Continue" disabled',
+      '  [@s1e1] textbox "Email" value="me@example.com"',
+      '  [@s1e2] button "Continue" disabled',
       '  text "Forgot password?"',
-      '[@e3] link "Help"',
+      '[@s1e3] link "Help"',
       'iframe "https://pay.test/"',
-      '  [@e4] textbox "Card number"'
+      '  [@s1e4] textbox "Card number"'
     ].join('\n'))
-    expect(refOf(refs, '@e2')).toEqual({ node: 60, frame: undefined })
-    expect(refOf(refs, 'e3')).toEqual({ node: 80, frame: undefined })
-    expect(refOf(refs, '@e4')).toEqual({ node: 7, frame: 'frame-1' })
-    expect(() => refOf(refs, '@e9')).toThrow('run snapshot')
+    expect(refOf(refs, `@${id}e2`)).toMatchObject({ node: 60, frame: undefined })
+    expect(refOf(refs, `${id}e3`)).toMatchObject({ node: 80, frame: undefined })
+    expect(refOf(refs, `@${id}e4`)).toMatchObject({ node: 7, frame: 'frame-1' })
+    expect(() => refOf(refs, `@${id}e9`)).toThrow('run snapshot')
   })
 
   it('sends named keys, characters and modifier chords', async () => {
@@ -63,8 +63,8 @@ describe('browser agent commands', () => {
   it('rejects unknown scroll directions and missing upload files', async () => {
     const { cdp } = fake()
     await expect(scroll(cdp, 'sideways', 600)).rejects.toThrow('scroll up|down')
-    await expect(upload(cdp, { node: 1 }, ['/no/such/file.png'])).rejects.toThrow('File not found')
-    await expect(upload(cdp, { node: 1 }, ['relative.png'])).rejects.toThrow('File not found')
+    await expect(upload(cdp, { node: 1, role: 'button', name: '' }, ['/no/such/file.png'])).rejects.toThrow('File not found')
+    await expect(upload(cdp, { node: 1, role: 'button', name: '' }, ['relative.png'])).rejects.toThrow('File not found')
   })
 
   it('uploads through the file chooser a clicked element opens', async () => {
@@ -72,13 +72,14 @@ describe('browser agent commands', () => {
     let listener: CdpListener = () => {}
     const send: CdpSend = async (method, params) => {
       calls.push([method, params])
+      if (method === 'Accessibility.getPartialAXTree') return { nodes: [{ backendDOMNodeId: 5, role: { value: 'button' } }] }
       if (method === 'DOM.setFileInputFiles' && params?.backendNodeId === 5) throw new Error('Node is not a file input element')
       if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } }
       if (method === 'Input.dispatchMouseEvent' && params?.type === 'mouseReleased') listener('Page.fileChooserOpened', { backendNodeId: 9 })
       return {}
     }
     const cdp: Cdp = { send, frames: async () => new Map(), on: (l) => { listener = l; return () => { listener = () => {} } } }
-    expect(await upload(cdp, { node: 5 }, [process.execPath])).toEqual({ uploaded: 1 })
+    expect(await upload(cdp, { node: 5, role: 'button', name: '' }, [process.execPath])).toEqual({ uploaded: 1 })
     expect(calls.filter(([m]) => m === 'DOM.setFileInputFiles').at(-1)?.[1]).toEqual({ files: [process.execPath], backendNodeId: 9 })
     expect(calls.filter(([m]) => m === 'Page.setInterceptFileChooserDialog').map(([, p]) => p.enabled)).toEqual([true, false])
   })

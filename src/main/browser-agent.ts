@@ -1,11 +1,15 @@
 import { existsSync } from 'fs'
 import { isAbsolute } from 'path'
+import { randomInt } from 'crypto'
 
 export type CdpSend = (method: string, params?: Record<string, unknown>, session?: string) => Promise<any>
 export type Frames = Map<string, { session: string; url: string }>
 export type CdpListener = (method: string, params: any, session?: string) => void
 export type Cdp = { send: CdpSend; frames: () => Promise<Frames>; on: (listener: CdpListener) => () => void }
-export type Ref = { node: number; frame?: string }
+export type Ref = { node: number; frame?: string; role: string; name: string }
+export type PageOutline = { id: string; text: string; refs: Map<string, Ref> }
+// Unique across tabs, including tabs restored from disk after an app restart.
+let sequence = randomInt(2 ** 40)
 
 type AXNode = {
   nodeId: string
@@ -36,14 +40,14 @@ function property(node: AXNode, name: string): unknown {
 
 function walk(node: AXNode, byId: Map<string, AXNode>, depth: number, out: Entry[]): void {
   const role = node.role?.value ?? ''
-  const name = (node.name?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+  const name = accessibleName(node)
   const children = (d: number): void => { for (const id of node.childIds ?? []) { const child = byId.get(id); if (child) walk(child, byId, d, out) } }
   if (node.ignored || !role || role === 'none' || role === 'generic' || role === 'presentation') return children(depth)
   if (INTERACTIVE.has(role) && node.backendDOMNodeId) {
     const value = property(node, 'value')
     const checked = property(node, 'checked')
     const detail = [typeof value === 'string' && value && role !== 'button' ? `value="${value.slice(0, 60)}"` : '', checked === 'true' || checked === true ? 'checked' : '', property(node, 'expanded') === true ? 'expanded' : '', property(node, 'disabled') === true ? 'disabled' : ''].filter(Boolean).join(' ')
-    out.push({ depth, role, name: name || '(unlabeled)', node: node.backendDOMNodeId, detail })
+    out.push({ depth, role, name, node: node.backendDOMNodeId, detail })
     return
   }
   if (role === 'heading' && name) { out.push({ depth, role: `heading${property(node, 'level') ? ` ${property(node, 'level')}` : ''}`, name }); return }
@@ -52,8 +56,16 @@ function walk(node: AXNode, byId: Map<string, AXNode>, depth: number, out: Entry
   children(depth)
 }
 
+function accessibleName(node: AXNode): string {
+  return (node.name?.value ?? '').replace(/\s+/g, ' ').trim()
+}
+
+const labelFunction = 'function () { return this.isConnected ? (this.getAttribute("aria-label") || this.textContent || "").replace(/\\s+/g, " ").trim() : null }'
+
 async function clickables(send: CdpSend, known: Set<number>): Promise<Entry[]> {
+  const objectGroup = 'vide-clickables'
   const { result } = await send('Runtime.evaluate', {
+    objectGroup,
     expression: `(() => {
       const skip = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'OPTION'])
       const found = []
@@ -71,17 +83,20 @@ async function clickables(send: CdpSend, known: Set<number>): Promise<Entry[]> {
     })()`
   })
   if (!result?.objectId) return []
-  const { result: items } = await send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true })
-  const out: Entry[] = []
-  for (const item of items as { name: string; value?: { objectId?: string } }[]) {
-    if (!/^\d+$/.test(item.name) || !item.value?.objectId) continue
-    const { node } = await send('DOM.describeNode', { objectId: item.value.objectId })
-    if (known.has(node.backendNodeId)) continue
-    const label = await send('Runtime.callFunctionOn', { objectId: item.value.objectId, functionDeclaration: 'function () { return (this.getAttribute("aria-label") || this.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 80) }', returnByValue: true })
-    out.push({ depth: 0, role: 'clickable', name: label.result.value, node: node.backendNodeId })
+  try {
+    const { result: items } = await send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true })
+    const entries = await Promise.all(items.map(async (item: { name: string; value?: { objectId?: string } }): Promise<Entry[]> => {
+      const objectId = item.value?.objectId
+      if (!/^\d+$/.test(item.name) || !objectId) return []
+      const { node } = await send('DOM.describeNode', { objectId })
+      if (known.has(node.backendNodeId)) return []
+      const label = await send('Runtime.callFunctionOn', { objectId, functionDeclaration: labelFunction, returnByValue: true })
+      return label.result.value ? [{ depth: 0, role: 'clickable', name: label.result.value, node: node.backendNodeId }] : []
+    }))
+    return entries.flat()
+  } finally {
+    await send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => {})
   }
-  await send('Runtime.releaseObject', { objectId: result.objectId })
-  return out
 }
 
 async function tree(send: CdpSend, session: string | undefined, depth: number): Promise<Entry[]> {
@@ -93,33 +108,35 @@ async function tree(send: CdpSend, session: string | undefined, depth: number): 
   return entries
 }
 
-export async function snapshot(cdp: Cdp): Promise<{ text: string; refs: Map<string, Ref> }> {
+export async function snapshot(cdp: Cdp): Promise<PageOutline> {
   const entries = await tree(cdp.send, undefined, 0)
   entries.push(...await clickables(cdp.send, new Set(entries.flatMap((e) => e.node ? [e.node] : []))).catch(() => []))
   for (const [frame, { session, url }] of await cdp.frames()) {
     const inner = await tree(cdp.send, session, 1).catch(() => [])
     if (inner.length) entries.push({ depth: 0, role: 'iframe', name: url }, ...inner.map((e) => ({ ...e, frame })))
   }
+  const id = 's' + (++sequence).toString(36)
   const refs = new Map<string, Ref>()
   const lines = entries.slice(0, MAX_LINES).map((e) => {
     const indent = '  '.repeat(e.depth)
-    if (!e.node) return `${indent}${e.role}${e.name ? ` "${e.name}"` : ''}`
-    const ref = `@e${refs.size + 1}`
-    refs.set(ref, { node: e.node, frame: e.frame })
-    return `${indent}[${ref}] ${e.role} "${e.name}"${e.detail ? ` ${e.detail}` : ''}`
+    const name = e.name.slice(0, 120)
+    if (!e.node) return `${indent}${e.role}${name ? ` "${name}"` : ''}`
+    const ref = `@${id}e${refs.size + 1}`
+    refs.set(ref, { node: e.node, frame: e.frame, role: e.role, name: e.name })
+    return `${indent}[${ref}] ${e.role} "${name || '(unlabeled)'}"${e.detail ? ` ${e.detail}` : ''}`
   })
   if (entries.length > MAX_LINES) lines.push(`… ${entries.length - MAX_LINES} more lines omitted`)
-  return { text: lines.join('\n'), refs }
+  return { id, text: lines.join('\n'), refs }
 }
 
 export function refOf(refs: Map<string, Ref> | undefined, ref: string): Ref {
   const found = refs?.get(ref.startsWith('@') ? ref : `@${ref}`)
-  if (!found) throw new Error(`Unknown ref ${ref}; run snapshot first`)
+  if (!found) throw new Error(`Stale or unknown ref ${ref}; run snapshot again for fresh refs`)
   return found
 }
 
 export function isRef(value: string): boolean {
-  return /^@?e\d+$/.test(value)
+  return /^@?s[a-z0-9]+e\d+$/.test(value)
 }
 
 async function stale<T>(run: Promise<T>): Promise<T> {
@@ -129,15 +146,31 @@ async function stale<T>(run: Promise<T>): Promise<T> {
   }
 }
 
-async function session(cdp: Cdp, ref: Ref): Promise<string | undefined> {
-  if (!ref.frame) return undefined
-  const frame = (await cdp.frames()).get(ref.frame)
-  if (!frame) throw new Error('The iframe for this ref is gone; run snapshot again for fresh refs')
-  return frame.session
+// A virtualized list can reuse a live DOM node for a different control.
+// Check the label and role, but allow scrolling, layout shifts and field edits.
+async function checkedSession(cdp: Cdp, ref: Ref): Promise<string | undefined> {
+  const target = ref.frame ? (await cdp.frames()).get(ref.frame)?.session : undefined
+  if (ref.frame && !target) throw new Error('The iframe for this ref is gone; run snapshot again for fresh refs')
+  const backendNodeId = ref.node
+  if (ref.role === 'clickable') {
+    const { object } = await stale(cdp.send('DOM.resolveNode', { backendNodeId }, target))
+    const objectId = object.objectId
+    try {
+      const { result } = await cdp.send('Runtime.callFunctionOn', { objectId, functionDeclaration: labelFunction, returnByValue: true }, target)
+      if (result.value === ref.name) return target
+    } finally {
+      await cdp.send('Runtime.releaseObject', { objectId }, target).catch(() => {})
+    }
+  } else {
+    const { nodes } = await stale(cdp.send('Accessibility.getPartialAXTree', { backendNodeId, fetchRelatives: false }, target))
+    const node = (nodes as AXNode[]).find((n) => n.backendDOMNodeId === backendNodeId)
+    if (node && !node.ignored && node.role?.value === ref.role && accessibleName(node) === ref.name) return target
+  }
+  throw new Error('Element changed; run snapshot again for fresh refs')
 }
 
 async function center(cdp: Cdp, ref: Ref): Promise<{ x: number; y: number; session?: string }> {
-  const target = await session(cdp, ref)
+  const target = await checkedSession(cdp, ref)
   let dx = 0
   let dy = 0
   if (ref.frame) {
@@ -167,14 +200,17 @@ export async function hover(cdp: Cdp, ref: Ref): Promise<{ x: number; y: number 
   return { x: Math.round(x), y: Math.round(y) }
 }
 
-export async function scroll(cdp: Cdp, direction: string, amount: number): Promise<{ scrollX: number; scrollY: number }> {
+export async function scroll(cdp: Cdp, direction: string, amount: number): Promise<void> {
   const delta = { up: [0, -amount], down: [0, amount], left: [-amount, 0], right: [amount, 0] }[direction]
-  if (!delta || !(amount > 0)) throw new Error('Use scroll up|down|left|right [PIXELS] or scroll REF')
+  if (!Array.isArray(delta) || !Number.isFinite(amount) || !(amount > 0)) throw new Error('Use scroll up|down|left|right [PIXELS] or scroll REF')
   const { cssLayoutViewport: view } = await cdp.send('Page.getLayoutMetrics')
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: view.clientWidth / 2, y: view.clientHeight / 2, deltaX: delta[0], deltaY: delta[1] })
-  await new Promise((resolve) => setTimeout(resolve, 150))
-  const { result } = await cdp.send('Runtime.evaluate', { expression: '[scrollX, scrollY]', returnByValue: true })
-  return { scrollX: Math.round(result.value[0]), scrollY: Math.round(result.value[1]) }
+  // Give the compositor a paint before reading the page. A hidden tab may
+  // not receive animation frames.
+  await cdp.send('Runtime.evaluate', {
+    expression: 'new Promise(done => { setTimeout(done, 150); requestAnimationFrame(() => requestAnimationFrame(() => done())) })',
+    awaitPromise: true, returnByValue: true
+  })
 }
 
 export async function scrollTo(cdp: Cdp, ref: Ref): Promise<{ x: number; y: number }> {
@@ -183,7 +219,7 @@ export async function scrollTo(cdp: Cdp, ref: Ref): Promise<{ x: number; y: numb
 }
 
 export async function fill(cdp: Cdp, ref: Ref, value: string): Promise<void> {
-  const target = await session(cdp, ref)
+  const target = await checkedSession(cdp, ref)
   const { object } = await stale(cdp.send('DOM.resolveNode', { backendNodeId: ref.node }, target))
   const { result } = await cdp.send('Runtime.callFunctionOn', {
     objectId: object.objectId,
@@ -204,8 +240,8 @@ export async function fill(cdp: Cdp, ref: Ref, value: string): Promise<void> {
       else { const range = document.createRange(); range.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(range) }
       return 'focused'
     }`
-  }, target)
-  await cdp.send('Runtime.releaseObject', { objectId: object.objectId }, target)
+  }, target).finally(() => cdp.send('Runtime.releaseObject', { objectId: object.objectId }, target).catch(() => {}))
+  if (!result) throw new Error('Field is no longer available; run snapshot again')
   if (result.value === 'selected') return
   if (result.value !== 'focused') throw new Error(result.value)
   if (value) await cdp.send('Input.insertText', { text: value }, target)
@@ -215,7 +251,7 @@ export async function fill(cdp: Cdp, ref: Ref, value: string): Promise<void> {
 export async function upload(cdp: Cdp, ref: Ref, files: string[]): Promise<{ uploaded: number }> {
   if (!files.length) throw new Error('upload requires at least one file')
   for (const file of files) if (!isAbsolute(file) || !existsSync(file)) throw new Error(`File not found: ${file}`)
-  const target = await session(cdp, ref)
+  const target = await checkedSession(cdp, ref)
   try {
     await stale(cdp.send('DOM.setFileInputFiles', { files, backendNodeId: ref.node }, target))
   } catch (error) {
@@ -249,7 +285,7 @@ async function chooser(cdp: Cdp, ref: Ref, target?: string): Promise<number> {
   }
 }
 
-export async function press(send: CdpSend, combo: string, session?: string): Promise<void> {
+export function keyEvent(combo: string) {
   const parts = combo.split('+')
   const key = parts.pop() ?? ''
   const modifiers = parts.reduce((sum, part) => {
@@ -262,6 +298,11 @@ export async function press(send: CdpSend, combo: string, session?: string): Pro
   const [code, keyCode, text] = named ?? [/^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : '', key.toUpperCase().charCodeAt(0), key]
   const name = named ? (key === 'Space' ? ' ' : key) : key
   const typed = modifiers & ~8 ? undefined : text
+  return { name, code, keyCode, modifiers, typed }
+}
+
+export async function press(send: CdpSend, combo: string, session?: string): Promise<void> {
+  const { name, code, keyCode, modifiers, typed } = keyEvent(combo)
   await send('Input.dispatchKeyEvent', { type: typed ? 'keyDown' : 'rawKeyDown', key: name, code, windowsVirtualKeyCode: keyCode, modifiers, ...(typed ? { text: typed, unmodifiedText: typed } : {}) }, session)
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers }, session)
 }
