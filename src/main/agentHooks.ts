@@ -7,7 +7,6 @@ type HookValue = 'idle' | 'busy' | 'waiting' | 'tool' | 'reply'
 type HookEvent = { event: string; matcher?: string; value: HookValue }
 
 const COMMON_EVENTS: HookEvent[] = [
-  { event: 'SessionStart', value: 'idle' },
   { event: 'UserPromptSubmit', value: 'busy' },
   { event: 'PreToolUse', value: 'tool' },
   { event: 'PostToolUse', value: 'busy' },
@@ -15,22 +14,33 @@ const COMMON_EVENTS: HookEvent[] = [
   { event: 'Stop', value: 'reply' }
 ]
 
-const CODEX_EVENTS: HookEvent[] = [...COMMON_EVENTS, { event: 'Interrupt', value: 'idle' }]
+export const CODEX_EVENTS: HookEvent[] = [
+  // Codex also fires SessionStart after compaction, even in the middle of a turn.
+  { event: 'SessionStart', matcher: '^(startup|resume|clear|fork)$', value: 'idle' },
+  ...COMMON_EVENTS,
+  // A denied or cancelled tool can skip PostToolUse before the model resumes.
+  { event: 'PreModelRequest', value: 'busy' },
+  { event: 'Interrupt', value: 'idle' }
+]
 
 const CLAUDE_EVENTS: HookEvent[] = [
+  { event: 'SessionStart', value: 'idle' },
   ...COMMON_EVENTS,
   { event: 'StopFailure', value: 'idle' },
   { event: 'Notification', matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input', value: 'waiting' }
 ]
 
-export function stateAfterInput(raw: string | undefined, data: string): string | null {
+export function stateAfterInput(raw: string | undefined, data: string, kindId?: string): string | null {
   if (!raw) return null
   if (raw === 'waiting' && data.includes('\r')) return 'busy'
-  if (data === '\x1b' && (raw === 'waiting' || raw.startsWith('busy'))) return 'idle'
+  // Escape can just close a Codex menu. Interrupt reports actual cancellations.
+  if (kindId !== 'codex' && data === '\x1b' && (raw === 'waiting' || raw.startsWith('busy'))) return 'idle'
   return null
 }
 
-export function parseState(raw: string): { state: AgentStatus; activity: string | null } | null {
+export function parseState(raw: string, kindId?: string): { state: AgentStatus; activity: string | null } | null {
+  // Only the synchronous tool waits for an answer. Its PostToolUse resumes work.
+  if (kindId === 'codex' && raw === 'busy:request_user_input') return { state: 'waiting', activity: null }
   if (raw === 'idle' || raw === 'waiting') return { state: raw, activity: null }
   if (raw === 'busy') return { state: 'busy', activity: 'Thinking' }
   if (raw.startsWith('busy:')) return { state: 'busy', activity: raw.slice(5) || 'Thinking' }

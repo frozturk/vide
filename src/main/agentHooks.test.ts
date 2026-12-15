@@ -3,11 +3,40 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { hookEntry, mergeHooks, parseState, replyText, stateAfterInput } from './agentHooks'
+import { CODEX_EVENTS, hookEntry, mergeHooks, parseState, replyText, stateAfterInput } from './agentHooks'
 
 const events = [{ event: 'Stop', value: 'idle' as const }, { event: 'Notification', matcher: 'permission_prompt', value: 'waiting' as const }]
 
 describe('agent hooks', () => {
+  it('replaces the old Codex idle hook without resetting a turn during compaction', () => {
+    const old = mergeHooks({}, [{ event: 'SessionStart', value: 'idle' }], '/old/litemux', 'codex')
+    const updated = mergeHooks(old, CODEX_EVENTS, '/bin/litemux', 'codex')
+    const starts = updated.hooks!.SessionStart
+    expect(starts).toHaveLength(1)
+    const matcher = new RegExp(starts[0].matcher!)
+    for (const source of ['startup', 'resume', 'clear', 'fork']) expect(source).toMatch(matcher)
+    expect('compact').not.toMatch(matcher)
+    expect(mergeHooks(updated, CODEX_EVENTS, '/bin/litemux', 'codex')).toEqual(updated)
+  })
+
+  it('keeps blocking Codex questions waiting until the tool returns', () => {
+    const question = 'busy:request_user_input'
+    expect(parseState(question, 'codex')).toEqual({ state: 'waiting', activity: null })
+    expect(stateAfterInput(question, '\r', 'codex')).toBeNull()
+    expect(parseState('busy:request_user_input_async', 'codex')?.state).toBe('busy')
+    expect(parseState(question, 'claude')?.state).toBe('busy')
+    expect(CODEX_EVENTS).toContainEqual({ event: 'PostToolUse', value: 'busy' })
+  })
+
+  it('uses Codex turn events when a menu closes or a denied tool skips PostToolUse', () => {
+    for (const raw of ['busy', 'busy:Bash', 'busy:request_user_input', 'waiting']) {
+      expect(stateAfterInput(raw, '\x1b', 'codex')).toBeNull()
+    }
+    expect(CODEX_EVENTS).toContainEqual({ event: 'Interrupt', value: 'idle' })
+    expect(CODEX_EVENTS).toContainEqual({ event: 'PreModelRequest', value: 'busy' })
+    expect(CODEX_EVENTS.some(({ event }) => event === 'PostModelRequest')).toBe(false)
+  })
+
   it('adds vide hooks next to user hooks and keeps other settings', () => {
     const user = { type: 'command', command: 'say done' }
     const merged = mergeHooks({ model: 'opus', hooks: { Stop: [{ hooks: [user] }] } }, events, '/bin/litemux', 'claude')
