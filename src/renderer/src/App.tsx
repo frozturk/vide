@@ -7,6 +7,7 @@ import { EmptyState, TerminalPane } from './components/TerminalPane'
 import { AgentStrip } from './components/AgentStrip'
 import { SpawnDialog } from './components/SpawnDialog'
 import { CloseDialog } from './components/CloseDialog'
+import { ScriptDialog } from './components/ScriptDialog'
 import { SettingsOverlay } from './components/SettingsOverlay'
 import { CommandPalette } from './components/CommandPalette'
 import { Spinner } from './components/Spinner'
@@ -53,6 +54,7 @@ export default function App(): React.JSX.Element {
       {diffOpen && <Suspense fallback={null}><DiffOverlay /></Suspense>}
       <SpawnDialog />
       <CloseDialog />
+      <ScriptDialog />
       <SettingsOverlay />
       <CommandPalette />
       {booting && (

@@ -12,6 +12,7 @@ import { PROTOCOL } from '../shared/protocol'
 import { encodePtyFrame } from '../shared/ptyFrame'
 import type { WebInfo } from '../shared/types'
 import { registerClient, unregisterClient } from './clients'
+import { cancelScripts } from './lifecycle'
 import { getConfig } from './config'
 import { detachClient } from './pty'
 import { isDevelopmentRuntime, runtimeStateFile } from './runtime'
@@ -392,6 +393,7 @@ function attachSocket(ws: WebSocket, deviceId: string): void {
     socketDevices.delete(ws)
     pairing().touch(deviceId)
     clearInterval(heartbeat)
+    cancelScripts(clientId)
     unregisterClient(clientId)
     detachClient(clientId)
   })

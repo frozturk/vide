@@ -60,9 +60,9 @@ export class ChatJobs {
         return job?.native ? { state: active(job) ? job.status : 'idle', activity: job.activity, task, reply: job.reply, outcome: job.status }
           : { ...this.workers.describe(agent), task }
       },
-      start: async (req, prompt) => {
+      start: async (req, prompt, _owner, chat) => {
         const managed = req.kindId === 'codex' && !!settings.native
-        const result = await this.workers.start(req, prompt, managed ? this.scope : undefined)
+        const result = await this.workers.start(req, prompt, managed ? this.scope : undefined, chat)
         if (result.agent) this.track(group, result.agent, result.workspace, prompt, settings, managed, 0)
         return result
       },

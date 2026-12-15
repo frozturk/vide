@@ -109,6 +109,9 @@ a follow-up. **Approve** runs the action once. **Decline** cancels that
 request. Paired browsers and the desktop share these decisions.
 
 New tasks start in a fresh Git worktree based on Main's current commit.
+If the project defines a [setup command](workspaces.md#project-lifecycle-scripts),
+Vide asks for script approval separately and waits for setup to succeed.
+You can review failed output and retry in the same worktree.
 By default, new Codex workers run in chat. Open their cards to see results,
 answer questions or stop a worker. Type in the worker card to send a
 follow-up straight to that worker. Workers can edit their own checkout.

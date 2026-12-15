@@ -1,7 +1,7 @@
-import { appendFile, copyFile, mkdir, readFile, rm, stat } from 'fs/promises'
+import { appendFile, mkdir, readFile, rm, stat } from 'fs/promises'
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
-import { basename, dirname, join, resolve, sep } from 'path'
+import { dirname, join, resolve, sep } from 'path'
 import { promisify } from 'util'
 import type {
   DiffFile,
@@ -19,8 +19,6 @@ const MAX_UNTRACKED = 200
 const MAX_FILE_SIZE = 1024 * 1024
 const MAX_COMMITS = 10
 const CONTEXT = 3
-const ENV_PATHSPECS = ['.env*', '*/.env*']
-const MAX_ENV_FILES = 50
 const FULL_CONTEXT = 100000
 
 async function git(cwd: string, args: string[]): Promise<string> {
@@ -102,40 +100,6 @@ export async function listWorktreeBranches(cwd: string): Promise<WorktreeBranch[
   })
 }
 
-async function copyEnvFiles(from: string, to: string): Promise<void> {
-  const seen = new Set<string>()
-  for (const ignored of [[], ['--ignored']]) {
-    let out: string
-    try {
-      out = await git(from, [
-        'ls-files',
-        '-z',
-        '--others',
-        '--exclude-standard',
-        ...ignored,
-        '--',
-        ...ENV_PATHSPECS
-      ])
-    } catch {
-      continue
-    }
-    for (const rel of out.split('\0')) {
-      if (!rel || seen.has(rel)) continue
-      const parts = rel.split('/')
-      if (parts[0] === '.vide' || parts.includes('node_modules')) continue
-      if (!basename(rel).startsWith('.env')) continue
-      seen.add(rel)
-      if (seen.size > MAX_ENV_FILES) return
-      try {
-        await mkdir(dirname(join(to, rel)), { recursive: true })
-        await copyFile(join(from, rel), join(to, rel))
-      } catch {
-        /* best effort */
-      }
-    }
-  }
-}
-
 export async function createWorktree(
   agentCwd: string,
   kindId: string,
@@ -183,7 +147,6 @@ export async function createWorktree(
     }
   }
   if (!created) throw new Error(`Could not find an available workspace name for ${requested}`)
-  await copyEnvFiles(root, path)
   return { path, branch, baseSha: sha, name: slug }
 }
 

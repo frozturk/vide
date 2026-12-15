@@ -25,9 +25,46 @@ By default, the starting point is Main’s current commit. To choose another,
 pick a local branch or a fetched `origin` branch, listed by latest commit date.
 Run `git fetch origin` first if you need newer remote commits.
 
-Uncommitted edits in Main stay there. Vide also tries to copy local `.env*`
-files, including ignored ones, into the new checkout. Worktrees share machine
-resources, so use different ports when starting multiple development servers.
+Uncommitted edits, ignored files and untracked files stay in Main.
+Worktrees share machine resources, so use different ports when starting
+multiple development servers.
+
+### Project lifecycle scripts
+
+To prepare new worktrees or clean up before deletion, create
+`.vide/config.json` in Main. Both commands are optional. For example,
+this project uses a POSIX shell and needs a local development file.
+
+```json
+{
+  "scripts": {
+    "setup": "cp \"$VIDE_ROOT_PATH/.env.local\" .env.local && pnpm install",
+    "teardown": "pnpm run cleanup"
+  }
+}
+```
+
+Vide reads the commands from Main, including uncommitted changes to that
+file. Each command runs in the worktree using your configured shell,
+with `VIDE_ROOT_PATH` pointing to Main and `VIDE_WORKSPACE_PATH` pointing
+to the checkout. Use non-interactive commands that finish within ten minutes.
+
+- **Setup** runs once after creation, before the first worker or terminal
+  starts. Opening an existing worktree skips setup.
+- **Teardown** runs before Vide stops terminals and removes a worktree.
+  Closing a terminal alone skips teardown.
+
+Review the command in chat or on the device that initiated the operation.
+Choose **Run once**, or trust the command for this project until Vide quits.
+Changing the command or shell requires approval again. Only trust projects
+and branches you know, since the same command can run different code in
+different checkouts.
+
+On failure, the approval card shows the end of the output. **Retry** runs
+the command again in the same folder. Cancelling leaves the worktree in
+place. Failed setup prevents launch and failed teardown prevents deletion.
+Script output is visible to devices sharing the chat while the retry is
+pending. Vide omits it from chat history and the coordinator's tool result.
 
 ### Reviewing and closing
 

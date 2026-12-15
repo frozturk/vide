@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,28 @@ function git(cwd: string, ...args: string[]): void {
 }
 
 describe('workspace worktrees', () => {
+  it('uses the committed checkout without copying ignored or untracked files from Main', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-checkout-'))
+    try {
+      git(root, 'init', '-b', 'main')
+      git(root, 'config', 'user.email', 'vide@example.test')
+      git(root, 'config', 'user.name', 'Vide Test')
+      writeFileSync(join(root, '.gitignore'), '.env\n')
+      writeFileSync(join(root, '.env.example'), 'committed')
+      git(root, 'add', '-f', '.gitignore', '.env.example')
+      git(root, 'commit', '-m', 'base')
+      mkdirSync(join(root, 'app'))
+      writeFileSync(join(root, '.env.example'), 'modified')
+      writeFileSync(join(root, '.env'), 'ignored')
+      writeFileSync(join(root, 'app', '.env.local'), 'local')
+      const { path } = await createWorktree(root, 'workspace', 'clean')
+      expect(readFileSync(join(path, '.env.example'), 'utf8')).toBe('committed')
+      expect(existsSync(join(path, '.env'))).toBe(false)
+      expect(existsSync(join(path, 'app', '.env.local'))).toBe(false)
+      expect(readFileSync(join(root, '.env'), 'utf8')).toBe('ignored')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
   it('only shares repository identity for supported origin URLs', async () => {
     const root = mkdtempSync(join(tmpdir(), 'vide-origin-'))
     try {

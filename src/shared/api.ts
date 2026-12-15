@@ -6,6 +6,8 @@ export type Subscribe = (channel: string, cb: (payload: any) => void) => () => v
 
 export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
   return {
+    onScriptPrompt: (cb) => on('script:prompt', cb),
+    scriptDecide: (id, value) => invoke('script:decide', { id, value }),
     chatModels: () => invoke('chat:models'),
     chatPushInfo: () => invoke('chat:pushInfo'),
     chatPushSet: (subscription) => invoke('chat:pushSet', subscription),
