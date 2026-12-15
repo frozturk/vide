@@ -194,8 +194,19 @@ export function attachTerminal(agentId: string, container: HTMLElement): void {
   })
   ro.observe(container)
   // Display scaling can resize the character grid without resizing its host.
-  const screen = e.term.element?.querySelector('.xterm-screen')
-  if (screen) ro.observe(screen)
+  const screen = e.term.element?.querySelector<HTMLElement>('.xterm-screen')
+  if (screen) {
+    ro.observe(screen)
+    // xterm activates links on the screen, then reports clicks to the PTY
+    // from its parent. A mouse-aware CLI may open the same link externally.
+    screen.addEventListener('mousedown', (event) => {
+      if (event.button !== 0 || e.term.modes.mouseTrackingMode === 'none' || !screen.classList.contains('xterm-cursor-pointer')) return
+      if (isMacPlatform(navigator.platform) ? event.altKey : event.shiftKey) return
+      event.stopPropagation()
+      event.preventDefault()
+      e.term.focus()
+    })
+  }
   e.observer = ro
 }
 
