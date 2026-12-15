@@ -1,0 +1,69 @@
+import { randomUUID } from 'crypto'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { expect, it, vi } from 'vitest'
+import { listSessions, request } from './litemux'
+import { attachPty, detachAll, killPty, nativeBinary, resumeConversations, sessionName, spawnPty } from './pty'
+import { conversationId } from './resume'
+import { runtimeStateFile } from './runtime'
+
+const mock = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({ app: { getPath: () => mock.dir, getAppPath: () => process.cwd(), isPackaged: false } }))
+
+const available = process.platform !== 'win32' && existsSync(nativeBinary('litemux')) && existsSync(nativeBinary('session-hook'))
+it.runIf(available)('reattaches live sessions and cold-starts distinct conversations in their original tabs', async () => {
+  const dir = mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide cold-start-')))
+  const info = runtimeStateFile(join(dir, 'litemux'))
+  const shell = join(dir, 'shell')
+  const log = join(dir, 'launches')
+  const kind = { id: 'codex', name: 'Codex', command: 'codex --no-daemon {prompt}', color: '' }
+  const tabs = [randomUUID(), randomUUID()].map((id) => ({ id, kindId: 'codex', cwd: dir }))
+  const ids = tabs.map(() => randomUUID())
+  const names = tabs.map((tab) => sessionName(tab.id, tab.kindId, tab.cwd))
+  const wait = { timeout: 5000 }
+  // An isolated shell stands in for Codex. Exercise the real litemux process,
+  // hook, storage and shell arguments without using an account or shell profile.
+  writeFileSync(shell, `#!/bin/sh
+echo "$LITEMUX_SESSION $2" >> launches
+if [ "$2" = "codex --no-daemon" ]; then
+  "./vide-session-hook" codex < "$LITEMUX_SESSION.json"
+fi
+exec /bin/cat
+`, { mode: 0o755 })
+  const stop = async () => {
+    detachAll()
+    for (const name of names) await request(info, { op: 'kill', name }).catch(() => {})
+    await vi.waitFor(() => expect(existsSync(info)).toBe(false), wait)
+  }
+  try {
+    symlinkSync(nativeBinary('session-hook'), join(dir, 'vide-session-hook'))
+    for (const [i, tab] of tabs.entries()) {
+      writeFileSync(join(dir, names[i] + '.json'), JSON.stringify({ session_id: ids[i] }))
+      await spawnPty('desktop', tab.id, shell, 'codex --no-daemon', dir, tab.kindId)
+    }
+    await vi.waitFor(() => expect(tabs.map((tab) => conversationId(info, tab.id))).toEqual(ids), wait)
+    detachAll()
+    const before = await listSessions(info)
+    await resumeConversations(tabs, [kind], shell)
+    expect(await listSessions(info)).toEqual(before)
+    await stop()
+    await resumeConversations([{ ...tabs[0], cwd: join(dir, 'missing') }], [kind], shell)
+    expect(existsSync(info)).toBe(false)
+    expect(conversationId(info, tabs[0].id)).toBe(ids[0])
+    await resumeConversations(tabs, [kind], shell)
+    await vi.waitFor(() => {
+      const launches = readFileSync(log, 'utf8').trim().split('\n')
+      expect(launches).toHaveLength(4)
+      expect(launches.slice(2).sort()).toEqual(names.map((name, i) => `${name} codex --no-daemon resume ${ids[i]}`).sort())
+    }, wait)
+    for (const tab of tabs) {
+      expect(await attachPty('desktop', tab.id, tab.kindId, dir)).toBe(true)
+      await killPty(tab.id)
+      expect(conversationId(info, tab.id)).toBeNull()
+    }
+  } finally {
+    await stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 30000)

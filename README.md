@@ -22,6 +22,11 @@ terminal held by [litemux](https://github.com/frozturk/litemux), a small
 background server, so it survives app restarts. Reopen vide and your agents
 are right where you left them.
 
+**Resume after shutdown** — Reopen Vide after a reboot and your open Claude
+Code and Codex conversations resume in their original tabs and folders.
+This requires the default launch commands and working Vide hooks. A reboot
+ends running processes, so check the last turn before continuing.
+
 **Projects and workspaces** — Open any folder and work directly in
 its permanent Main workspace. Git repositories also support isolated workspaces for parallel work.
 Each workspace can contain multiple agent and shell terminals.
@@ -34,7 +39,8 @@ terminal never removes its workspace.
 **Live status detection**: Claude Code and Codex report `busy`, `waiting`,
 and `idle` through their own hooks, the same way on every screen. At startup
 vide merges entries into `~/.claude/settings.json` and
-`~/.codex/hooks.json` that run `litemux hook <event>`. They do nothing outside
+`~/.codex/hooks.json` that run `litemux hook <event>` for status and
+`vide-session-hook` for conversation recovery. They do nothing outside
 vide terminals and leave your own hooks untouched. Agents without hooks (shells,
 OpenCode, Antigravity, FreeHand) show as idle. Pulsing dots and unread indicators in the agent strip
 show which terminal needs you.
@@ -112,7 +118,7 @@ closing terminals stay in sync.
 
 - macOS or Windows 10/11
 - [Node.js](https://nodejs.org) and a [Rust](https://rustup.rs) toolchain to
-  build litemux
+  build litemux and the session hook
 - At least one agent CLI installed — e.g. `claude`, `codex`, `opencode`, `agy`, or `freehand`
 
 The shell is `$SHELL` (zsh by default) on macOS and Windows PowerShell on
@@ -215,6 +221,18 @@ cannot attach to or overwrite production terminals. When you quit vide with
 agents still running, the sessions keep running in the background; on next
 launch, vide reattaches and restores each screen with its scrollback.
 Orphaned sessions are reaped on startup.
+
+If the terminal is gone, Vide uses `claude --resume <id>` or
+`codex --no-daemon resume <id>` to reopen the conversation. The session hook
+saves only the provider's conversation ID for each tab in Vide's data folder
+on session start and prompt submission. The CLI keeps the conversation history.
+Use a new Vide tab after upgrading so the hook knows where to save its ID.
+In Codex, trust the new hook in `/hooks` when prompted.
+
+Close a tab to exclude it from recovery. If Vide can't restart a saved
+conversation, it keeps the tab for another attempt on the next launch.
+Shells, custom commands, other agents, and tabs without an ID only reattach
+while their original terminal is still running.
 
 ## How projects and workspaces work
 

@@ -1,11 +1,11 @@
-import { BrowserWindow, Menu, app, dialog, shell } from 'electron'
+import { BrowserWindow, Menu, app, dialog, powerMonitor, shell } from 'electron'
 import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import type { MenuItemConstructorOptions } from 'electron'
 import { getConfig } from './config'
 import { DESKTOP_ONLY, runHandler, senders, wireIpc } from './ipc'
-import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, litemuxBin } from './pty'
+import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, nativeBinary, resumeConversations } from './pty'
 import { installAgentHooks } from './agentHooks'
 import { DESKTOP, registerClient } from './clients'
 import { startWebServer, stopWebServer } from './web'
@@ -38,9 +38,18 @@ function buildMenu(): Menu {
 
 let confirmedQuit = false
 
+function prepareToQuit(): void {
+  confirmedQuit = true
+  beginShutdown()
+  detachAll()
+}
+
 async function createWindow(): Promise<void> {
   const cfg = getConfig()
-  await probePath(cfg.shell ?? defaultShell())
+  const shellPath = cfg.shell ?? defaultShell()
+  await probePath(shellPath)
+  await resumeConversations((await loadState()).agents, cfg.agentKinds, shellPath)
+    .catch((error) => console.error('[vide/resume] Could not reach litemux', error))
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -75,6 +84,7 @@ async function createWindow(): Promise<void> {
     return { action: 'deny' }
   })
   let confirming = false
+  win.on('session-end', prepareToQuit)
   win.on('close', (e) => {
     const n = liveCount()
     if (confirmedQuit || n === 0) return
@@ -92,9 +102,7 @@ async function createWindow(): Promise<void> {
       .then(({ response }) => {
         confirming = false
         if (response === 0) {
-          confirmedQuit = true
-          beginShutdown()
-          detachAll()
+          prepareToQuit()
           win.close()
         }
       })
@@ -112,7 +120,8 @@ app.whenReady().then(async () => {
   if (!app.isPackaged && app.dock && existsSync(iconPath)) app.dock.setIcon(iconPath)
   Menu.setApplicationMenu(process.platform === 'win32' ? null : buildMenu())
   startTitlePoller()
-  installAgentHooks(litemuxBin())
+  powerMonitor.on('shutdown', prepareToQuit)
+  installAgentHooks(nativeBinary('litemux'), nativeBinary('session-hook'))
   try { installBrowserSkills(app.getAppPath()) } catch (error) {
     console.error('[vide/browser] Could not load bundled skill:', error)
   }
@@ -124,7 +133,6 @@ app.whenReady().then(async () => {
 
 app.on('will-quit', () => {
   stopWebServer()
-  beginShutdown()
-  detachAll()
+  prepareToQuit()
 })
 app.on('window-all-closed', () => app.quit())

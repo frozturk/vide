@@ -9,6 +9,7 @@ export interface AgentKind {
 
 export interface Agent {
   id: string
+  resumeFailed?: boolean
   workspaceId: string
   kindId: string
   title: string
@@ -270,7 +271,7 @@ export interface VideApi {
   ptyResize(agentId: string, cols: number, rows: number): void
   ptyView(agentId: string | null): void
   onPtyData(cb: (p: { agentId: string; data: string | Uint8Array }) => void): () => void
-  onPtyExit(cb: (p: { agentId: string; exitCode: number }) => void): () => void
+  onPtyExit(cb: (p: { agentId: string; exitCode: number; resumable?: boolean }) => void): () => void
   onPtyTitle(cb: (p: { agentId: string; title: string }) => void): () => void
   onPtyState(cb: (p: { agentId: string; state: AgentStatus; activity: string | null }) => void): () => void
   onPtyReply(cb: (p: { agentId: string; text: string; at: number }) => void): () => void

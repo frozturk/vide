@@ -24,7 +24,7 @@ import {
   worktreeStatus
 } from './git'
 import { killLocalServer, listLocalServers } from './ports'
-import { attachPty, killPty, resizePty, sessionName, spawnPty, viewPty, writePty } from './pty'
+import { attachPty, canResume, killPty, resizePty, sessionName, spawnPty, viewPty, writePty } from './pty'
 import { loadSession, loadRecent, saveRecent } from './session'
 import type { RecentDir, SessionAgent } from '../shared/types'
 import { loadState, saveState, updateAgents } from './state'
@@ -137,16 +137,22 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       const kind = cfg.agentKinds.find((k) => k.id === req.kindId)
       if (!kind) throw new Error(`unknown agent kind: ${req.kindId}`)
       const sName = sessionName(req.id, kind.id, req.cwd)
-      const attached = await attachPty(clientId, req.id, kind.id, req.cwd)
-      if (!attached) {
+      // Finish the git probes before subscribing to exit events. A resume
+      // command can fail immediately, before the renderer has added its tab.
+      const [root, projectRoot] = await Promise.all([repoRoot(req.cwd), projectRootOf(req.cwd)])
+      const attached = await attachPty(clientId, req.id, kind.id, req.cwd).catch((error) => {
+        if (!canResume(req.id, kind)) throw error
+        console.error('[vide/resume] Could not attach', sName, error)
+        return false
+      })
+      if (!attached && !canResume(req.id, kind)) {
         const state = await loadState()
         if (state.agents.some((a) => a.id === req.id)) saveState({ ...state, agents: state.agents.filter((a) => a.id !== req.id) })
         return null
       }
-      const root = await repoRoot(req.cwd).catch(() => null)
-      const projectRoot = await projectRootOf(req.cwd).catch(() => req.cwd)
       return {
         id: req.id,
+        resumeFailed: !attached,
         workspaceId: req.workspaceId ?? '',
         kindId: kind.id,
         title: sName,

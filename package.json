@@ -8,7 +8,7 @@
     "start": "electron-vite preview",
     "build": "npm run build:litemux && electron-vite build",
     "package": "npm run build:litemux && electron-vite build && electron-builder",
-    "build:litemux": "cargo build --release --locked --manifest-path litemux/Cargo.toml",
+    "build:litemux": "cargo build --release --locked --manifest-path litemux/Cargo.toml && cargo build --release --locked --manifest-path session-hook/Cargo.toml",
     "test:litemux": "cargo test --release --locked --manifest-path litemux/Cargo.toml",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.json",
     "test": "vitest run"
@@ -27,6 +27,14 @@
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "session-hook/target/release",
+        "to": ".",
+        "filter": [
+          "vide-session-hook",
+          "vide-session-hook.exe"
+        ]
+      },
       {
         "from": "litemux/target/release",
         "to": ".",

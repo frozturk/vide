@@ -1,7 +1,7 @@
 import type { Agent, AgentStatus, SessionAgent, SpawnRequest } from '../../shared/types'
 import { useStore } from './store'
 import { switchQueue, terminalNavigation, workspaceNavigation, workspaceTerminals } from './workspaceNavigation'
-import { activateVisual, clearTerminalSearch, createTerminal, disposeTerminal, focusTerminal, refit, terminals } from './terminals'
+import { activateVisual, clearTerminalSearch, createTerminal, disposeTerminal, feedData, focusTerminal, refit, terminals } from './terminals'
 
 let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null
@@ -185,6 +185,11 @@ export async function spawnInDir(cwd: string, kindId?: string): Promise<void> {
   await spawnAgent({ kindId: id, cwd: added.workspace.path, workspaceId: added.workspace.id })
 }
 
+export function showInterrupted(agentId: string): void {
+  feedData(agentId, '\r\nSession interrupted. Vide will retry on next launch. Close this tab to stop retrying.\r\n')
+  useStore.setState((s) => ({ statuses: { ...s.statuses, [agentId]: 'exited' } }))
+}
+
 export async function restoreAgent(saved: SessionAgent, select = true): Promise<void> {
   const agent = await window.vide.terminalAttach({
     id: saved.id,
@@ -199,6 +204,7 @@ export async function restoreAgent(saved: SessionAgent, select = true): Promise<
   if (!agent) return
   createTerminal(agent.id, agent.kindId)
   addAgent(agent, select)
+  if (agent.resumeFailed) showInterrupted(agent.id)
   if (saved.title) {
     useStore.setState({ titles: { ...useStore.getState().titles, [agent.id]: saved.title } })
   }
@@ -257,7 +263,8 @@ export async function reattachAll(): Promise<void> {
   await Promise.all(useStore.getState().agents.map(async (agent) => {
     terminals.get(agent.id)?.term.reset()
     const attached = await window.vide.terminalAttach({ id: agent.id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd, worktreePath: agent.worktreePath, worktreeBranch: agent.worktreeBranch, baseSha: agent.baseSha, createdAt: agent.createdAt }).catch(() => null)
-    if (attached) refit(agent.id)
+    if (attached?.resumeFailed) showInterrupted(agent.id)
+    else if (attached) refit(agent.id)
     else dropAgent(agent.id)
   }))
   await syncState()

@@ -1,6 +1,9 @@
-import { basename, join } from 'path'
+import { statSync } from 'fs'
+import { basename, isAbsolute, join } from 'path'
 import { app } from 'electron'
 import { shellArgv } from './platform'
+import type { AgentKind, SessionAgent } from '../shared/types'
+import { conversationId, forgetConversation, resumeCommand, resumeEnv } from './resume'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
 import { DESKTOP, post } from './clients'
@@ -17,16 +20,17 @@ function buildEnv(): Record<string, string> {
   return env
 }
 
-export function litemuxBin(): string {
-  const name = process.platform === 'win32' ? 'litemux.exe' : 'litemux'
-  return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), 'litemux', 'target', 'release', name)
+export function nativeBinary(tool: 'litemux' | 'session-hook'): string {
+  const bin = tool === 'litemux' ? tool : 'vide-session-hook'
+  const name = process.platform === 'win32' ? `${bin}.exe` : bin
+  return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), tool, 'target', 'release', name)
 }
 
 function litemuxInfo(): string {
   return runtimeStateFile(join(app.getPath('userData'), 'litemux'))
 }
 
-const INHERITED_SESSION_VAR = /^(TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_SESSION|SESSION_\w+|MESSAGING_\w+))$/
+const INHERITED_SESSION_VAR = /^(VIDE_RESUME_FILE|VIDE_AGENT_KIND|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_SESSION|SESSION_\w+|MESSAGING_\w+))$/
 
 function sessionEnv(env: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !INHERITED_SESSION_VAR.test(key)))
@@ -76,6 +80,48 @@ export function sessionName(agentId: string, kindId?: string, cwd?: string): str
   return `${prefix}${short}`
 }
 
+async function launch(name: string, cwd: string, shell: string, command: string, capture: Record<string, string>): Promise<void> {
+  const env = { ...sessionEnv(buildEnv()), ...capture }
+  await request(litemuxInfo(), { op: 'spawn', name, cwd, argv: shellArgv(shell, command), env, cols: 80, rows: 24 })
+}
+
+export function canResume(agentId: string, kind: AgentKind): boolean {
+  return Boolean(resumeCommand(litemuxInfo(), agentId, kind))
+}
+
+// Run once before clients connect. Renderer reloads and web reconnects must
+// only attach, never spawn a second copy of an agent.
+export async function resumeConversations(saved: SessionAgent[], kinds: AgentKind[], shell: string): Promise<void> {
+  const pending = saved.flatMap((agent) => {
+    const kind = kinds.find((k) => k.id === agent.kindId)
+    if (!kind || !agent.cwd || !isAbsolute(agent.cwd)) return []
+    const command = resumeCommand(litemuxInfo(), agent.id, kind)
+    if (!command) return []
+    // portable-pty falls back to the home directory for a missing cwd.
+    // Wait for the original workspace to be available instead.
+    try {
+      return statSync(agent.cwd).isDirectory() ? [{ agent, kind, command }] : []
+    } catch {
+      return []
+    }
+  })
+  if (!pending.length) return
+  await ensureServer(nativeBinary('litemux'), litemuxInfo())
+  // A spawn with a duplicate name replaces the live terminal. Never treat a
+  // failed list request as an empty server.
+  const live = new Set((await listSessions(litemuxInfo())).map((s) => s.name))
+  for (const { agent, kind, command } of pending) {
+    const name = sessionName(agent.id, kind.id, agent.cwd)
+    if (live.has(name)) continue
+    try {
+      await launch(name, agent.cwd, shell, command, resumeEnv(litemuxInfo(), agent.id, kind.id, kind.command))
+      live.add(name)
+    } catch (error) {
+      console.error('[vide/resume] Could not restart', name, error)
+    }
+  }
+}
+
 export async function spawnPty(
   clientId: string,
   agentId: string,
@@ -85,8 +131,8 @@ export async function spawnPty(
   kindId?: string
 ): Promise<void> {
   const name = sessionName(agentId, kindId, cwd)
-  await ensureServer(litemuxBin(), litemuxInfo())
-  await request(litemuxInfo(), { op: 'spawn', name, cwd, argv: shellArgv(shell, command), env: sessionEnv(buildEnv()), cols: 80, rows: 24 })
+  await ensureServer(nativeBinary('litemux'), litemuxInfo())
+  await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId ?? '', command))
   await attachInternal(clientId, agentId, name, kindId)
 }
 
@@ -107,7 +153,9 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
   p.onExit(({ exitCode }) => {
     entry.exited = true
     if (shuttingDown || !entry.alive) return
-    post(clientId, 'pty:exit', { agentId, exitCode })
+    if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
+    const resumable = exitCode !== 0 && Boolean(conversationId(litemuxInfo(), agentId))
+    post(clientId, 'pty:exit', { agentId, exitCode, resumable })
   })
   const title = lastTitles.get(agentId)
   if (title) post(clientId, 'pty:title', { agentId, title })
@@ -186,6 +234,7 @@ export async function killPty(agentId: string): Promise<void> {
   const clients = ptys.get(agentId)
   const name = clients?.values().next().value?.sessionName ?? sessionName(agentId)
   await request(litemuxInfo(), { op: 'kill', name }).catch(() => {})
+  forgetConversation(litemuxInfo(), agentId)
   lastReplies.delete(agentId)
   applied.delete(agentId)
   if (clients) {
