@@ -3,7 +3,12 @@
   "name": "vide-relay",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none" },
+  // Keep the Access team domain and audience configured on each Worker.
+  "keep_vars": true,
+  "assets": {
+    "directory": "./public", "binding": "ASSETS", "html_handling": "none",
+    "run_worker_first": ["/admin.html"]
+  },
   "durable_objects": {
     "bindings": [
       { "name": "INSTANCE", "class_name": "Instance" },

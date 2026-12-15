@@ -3,9 +3,24 @@ import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { randomBytes, createHash } from 'node:crypto'
 import { build } from 'esbuild'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 
-const adminToken = 'test'.repeat(12)
+// Simulate Access entirely inside the local Worker test. The Worker uses
+// the production verifier and fetches the test team's public key via Miniflare.
+const issuer = 'https://vide-test.cloudflareaccess.com'
+const access = { ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: 'vide-admin' }
+const assertionHeader = 'Cf-Access-Jwt-Assertion'
+const signing = await generateKeyPair('RS256')
+const jwks = { keys: [{ ...await exportJWK(signing.publicKey), alg: 'RS256', kid: 'local' }] }
+function identity(overrides = {}, key = signing.privateKey) {
+  const now = Math.floor(Date.now() / 1000)
+  return new SignJWT({
+    iss: issuer, aud: [access.ACCESS_AUD], type: 'app', sub: 'administrator', email: 'admin@example.org',
+    iat: now, nbf: now, exp: now + 600, ...overrides
+  }).setProtectedHeader({ alg: 'RS256', kid: 'local' }).sign(key)
+}
+const assertion = await identity()
 const origin = 'https://relay.example'
 const script = (await build({ entryPoints: ['src/index.ts'], bundle: true, format: 'esm', external: ['cloudflare:*'], write: false })).outputFiles[0].text
 async function until(fn) {
@@ -15,18 +30,23 @@ async function until(fn) {
   }
   assert.fail('Timed out waiting for ' + fn)
 }
-function setup(t, token = adminToken) {
-  const options = token => convertV4MiniflareOptions({
+function setup(t, config = access) {
+  const options = bindings => convertV4MiniflareOptions({
     modules: true, script, compatibilityDate: '2026-10-01',
     durableObjects: { INSTANCE: { className: 'Instance', useSQLite: true }, REGISTRY: { className: 'Registry', useSQLite: true } },
-    bindings: token === null ? {} : { ADMIN_TOKEN: token }
+    bindings,
+    outboundService: async req => {
+      assert.equal(req.url, issuer + '/cdn-cgi/access/certs')
+      return Response.json(jwks)
+    },
+    serviceBindings: { ASSETS: async req => new Response(new URL(req.url).pathname) }
   })
-  const mf = new Miniflare(options(token))
-  const redeploy = token => mf.setOptions(options(token))
+  const mf = new Miniflare(options(config))
+  const redeploy = bindings => mf.setOptions(options(bindings))
   t.after(() => mf.dispose())
   const request = (path, headers = {}, init = {}) => mf.dispatchFetch(origin + path, { headers, ...init })
   const post = (action, data, headers = {}) => request('/api/' + action, { origin, 'content-type': 'application/json', ...headers }, { method: 'POST', body: JSON.stringify(data) })
-  const admin = (action, data = {}, key = adminToken) => post('admin', { action, ...data }, { authorization: 'Bearer ' + key })
+  const admin = (action, data = {}, jwt = assertion) => post('admin', { action, ...data }, { [assertionHeader]: jwt })
   async function create(name) {
     const { id } = await (await admin('create', { name })).json()
     const { key } = await (await admin('issue', { networkId: id, name: 'Enrollment' })).json()
@@ -162,21 +182,45 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   assert.equal((await request('/api/devices', { cookie: viewer.cookie })).status, 401)
 })
 
-test('requires a configured admin secret, distinct from enrollment and device credentials', async t => {
-  for (const token of [null, 'short', ' '.repeat(64)]) {
-    const { admin } = setup(t, token)
+test('admin page and API require a configured Access application', async t => {
+  for (const config of [{}, { ACCESS_AUD: 'vide-admin' }, { ...access, ACCESS_TEAM_DOMAIN: 'example.org' }]) {
+    const { admin, request } = setup(t, config)
     assert.equal((await admin('list')).status, 503)
+    assert.equal((await request('/admin', { [assertionHeader]: assertion })).status, 503)
   }
-  const { admin, post, create, host } = setup(t)
+  const { request, admin, post, create, host } = setup(t)
+  assert.equal((await request('/admin')).status, 403)
+  const page = await request('/admin', { [assertionHeader]: assertion })
+  assert.equal(page.status, 200)
+  assert.equal(await page.text(), '/admin.html')
+  assert.equal(page.headers.get('cache-control'), 'no-store')
+  for (const path of ['/manage', '/admin.html', '/admin/']) {
+    const res = await request(path, {}, { redirect: 'manual' })
+    assert.equal(res.headers.get('location'), origin + '/admin')
+  }
   assert.deepEqual(await (await admin('list')).json(), [])
   const { key } = await create('Team')
   const desk = await host('desk', key)
-  assert.equal((await post('admin', { action: 'list' })).status, 401)
-  assert.equal((await admin('list', {}, key)).status, 401)
-  assert.equal((await post('admin', { action: 'list' }, { authorization: desk.authorization })).status, 401)
-  assert.equal((await post('admin', { action: 'list' }, { origin: 'https://other.example', authorization: 'Bearer ' + adminToken })).status, 403)
+  for (const headers of [{}, { authorization: 'Bearer ' + key }, { authorization: desk.authorization },
+    { 'Cf-Access-Authenticated-User-Email': 'admin@example.org' },
+    { origin: 'https://other.example', [assertionHeader]: assertion }]) {
+    assert.equal((await post('admin', { action: 'list' }, headers)).status, 403)
+  }
   assert.equal((await post('revoke', { token: key, id: desk.id })).status, 404)
-  assert.equal((await post('join', { token: adminToken, name: 'Phone' })).status, 401)
+  assert.equal((await post('join', { token: assertion, name: 'Phone' })).status, 401)
+})
+
+test('only signed, current Access user identities for the configured team and app are accepted', async t => {
+  const { admin, request } = setup(t)
+  const other = await generateKeyPair('RS256')
+  for (const invalid of ['invalid', await identity({}, other.privateKey), await identity({ iss: 'https://other.cloudflareaccess.com' }),
+    await identity({ aud: ['other-app'] }), await identity({ exp: 1 }), await identity({ exp: undefined }),
+    await identity({ nbf: Math.floor(Date.now() / 1000) + 3600 }), await identity({ type: 'org' }),
+    await identity({ email: undefined }), await identity({ sub: '' })]) {
+    assert.equal((await admin('create', { name: 'Team' }, invalid)).status, 403)
+    assert.equal((await request('/admin', { [assertionHeader]: invalid })).status, 403)
+  }
+  assert.deepEqual(await (await admin('list')).json(), [])
 })
 
 test('rotate and revoke keys without disconnecting enrolled devices or revealing stored secrets', async t => {
@@ -188,7 +232,7 @@ test('rotate and revoke keys without disconnecting enrolled devices or revealing
   const data = await details()
   assert.equal(data.keys.length, 2)
   assert.deepEqual(Object.keys(data.devices[0]).sort(), ['id', 'name', 'role'])
-  for (const secret of [key, second, adminToken]) {
+  for (const secret of [key, second, assertion]) {
     assert.ok(!JSON.stringify(data).includes(secret))
     assert.ok(!JSON.stringify(data).includes(createHash('sha256').update(secret).digest('hex')))
   }
@@ -207,16 +251,20 @@ test('rotate and revoke keys without disconnecting enrolled devices or revealing
   assert.equal((await request('/api/status', { authorization: desk.authorization })).status, 204)
 })
 
-test('registry, keys and device memberships survive Worker reload and admin token rotation', async t => {
+test('registry, keys and device memberships survive Worker reload and Access application change', async t => {
   const { admin, create, phone, redeploy } = setup(t)
   const { id: networkId, key } = await create('Studio')
   const viewer = await phone(key)
-  const next = randomBytes(32).toString('hex')
-  await redeploy(next)
-  assert.equal((await admin('list')).status, 401)
+  await redeploy({})
+  assert.equal((await admin('list')).status, 503)
+  assert.equal((await viewer.devices()).device.id, viewer.id)
+  const second = await phone(key)
+  await redeploy({ ...access, ACCESS_AUD: 'updated-app' })
+  const next = await identity({ aud: ['updated-app'] })
+  assert.equal((await admin('list')).status, 403)
   const result = await (await admin('details', { networkId }, next)).json()
   assert.equal(result.name, 'Studio')
-  assert.equal(result.devices[0].id, viewer.id)
+  assert.deepEqual(result.devices.map(d => d.id).sort(), [viewer.id, second.id].sort())
   assert.equal((await viewer.devices()).device.id, viewer.id)
   await phone(key)
 })

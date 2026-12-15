@@ -1,5 +1,5 @@
 const el = id => document.getElementById(id)
-let token = ''
+let locked = false
 let networkId = ''
 let idle
 let busy = false
@@ -15,7 +15,8 @@ function show(section) {
 }
 function lock() {
   clearTimeout(idle)
-  token = networkId = ''
+  locked = true
+  networkId = ''
   hideKey()
   for (const id of ['name', 'networks', 'keys', 'devices']) el(id).replaceChildren()
   for (const form of document.forms) form.reset()
@@ -23,24 +24,25 @@ function lock() {
 }
 function resetTimer() {
   clearTimeout(idle)
-  if (token) idle = setTimeout(lock, 10 * 60 * 1000)
+  if (!locked) idle = setTimeout(lock, 10 * 60 * 1000)
 }
 async function request(action, data = {}) {
-  const credential = token
+  if (locked) throw new Error('Dashboard locked.')
   const response = await fetch('/api/admin', {
-    method: 'POST', redirect: 'error', cache: 'no-store',
-    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    method: 'POST', redirect: 'manual', cache: 'no-store', credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action, networkId, ...data })
   })
-  const value = response.ok && response.status !== 204 ? await response.json() : null
-  if (credential !== token) throw new Error('Session locked.')
-  if (response.status === 401) {
+  if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403 ||
+      response.headers.get('content-type')?.startsWith('text/html')) {
     lock()
-    throw new Error('Check your admin token.')
+    throw new Error('Cloudflare Access needs to verify your sign-in again.')
   }
-  if (response.status === 503) throw new Error('Set ADMIN_TOKEN on the Worker to enable administration.')
+  if (response.status === 503) throw new Error('Check the relay’s Cloudflare Access settings.')
   if (response.status === 404) throw new Error('This item no longer exists. Refresh the list.')
   if (!response.ok) throw new Error('Unable to complete that action.')
+  const value = response.status === 204 ? null : await response.json()
+  if (locked) throw new Error('Dashboard locked.')
   return value
 }
 async function run(task) {
@@ -121,11 +123,6 @@ function onSubmit(id, task) {
     void run(() => task(value))
   }
 }
-onSubmit('login', async value => {
-  token = value
-  resetTimer()
-  try { await overview() } catch (error) { lock(); throw error }
-})
 onSubmit('create', async name => detail((await request('create', { name })).id))
 onSubmit('issue', async name => {
   if (!el('reveal').hidden && !confirm('Have you saved the previous key? It will be hidden.')) return
@@ -159,3 +156,6 @@ el('copy').onclick = () => run(async () => {
 el('dismiss').onclick = hideKey
 el('lock').onclick = lock
 window.addEventListener('pagehide', lock)
+void run(async () => {
+  try { await overview() } catch (error) { lock(); throw error }
+})

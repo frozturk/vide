@@ -60,19 +60,45 @@ and domain you trust.
 
 1. Install the [project dependencies](../README.md#build-from-source) in the repository root.
 2. Create the gitignored file `relay/.env` with `RELAY_DOMAIN=vide.example.com`, replacing the example with your domain.
-3. From `relay/`, install dependencies and set the Worker secret `ADMIN_TOKEN` to a random value of at least 32 characters without whitespace. Keep it in a password manager. This one token controls all networks.
-4. Deploy the relay. The build bundles the web UI from this checkout.
+3. From `relay/`, install dependencies and deploy the Worker. This bundles the web UI from this checkout. Administration stays locked until Cloudflare Access is configured.
 
 ```sh
 cd relay
 npm install
-npx wrangler secret put ADMIN_TOKEN
 npm run deploy
 ```
 
+### Configure Cloudflare Access
+
+1. In **Zero Trust → Access controls → Applications**, create one dedicated
+   [self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/).
+   Add two public hostname entries with the same relay domain and different paths,
+   `vide.example.com/admin` and `vide.example.com/api/admin`. Leave enrollment
+   and WebSocket routes outside this application.
+2. Add an **Allow** policy for the specific email addresses of your administrators.
+   Every user allowed by this application can manage all networks. Choose your
+   identity provider or enable [email PIN sign-in](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/).
+3. In **Workers & Pages → vide-relay → Settings → Variables and Secrets**,
+   add two text variables and deploy the changes. Wrangler preserves these
+   dashboard settings on subsequent deployments.
+
+   | Variable | Value |
+   | --- | --- |
+   | `ACCESS_TEAM_DOMAIN` | Your Zero Trust team domain, such as `myteam.cloudflareaccess.com` |
+   | `ACCESS_AUD` | The application's **Application Audience (AUD) Tag** from Additional settings |
+
+4. Open `/admin` in a private window. Verify that Cloudflare prompts for sign-in,
+   then check that the dashboard lists your networks. The relay home page should
+   still open without an admin login.
+
+The Worker [verifies the signed Access identity](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+for the dashboard and every admin API request. It checks the team, audience,
+validity period and user identity. Changing admin access leaves device
+credentials and network memberships intact.
+
 ### Manage networks
 
-1. Open `https://vide.example.com/admin` on your own relay domain and unlock it with `ADMIN_TOKEN`. The page keeps the token in memory and locks after ten minutes of inactivity.
+1. Open `https://vide.example.com/admin` on your own relay domain and sign in through Cloudflare Access. **Lock** clears the dashboard, as does ten minutes of inactivity. Your Cloudflare session may still let you reopen it without another login.
 2. Enter a network name and select **Create network**. Devices can discover other members of their own network.
 3. Enter a descriptive key name and select **Generate key**. Store the key before dismissing it. Only its hash is persisted. Give the enrollment key to anyone who should be able to join that network. Enrolling grants no control over a host.
 4. To rotate a key, issue a replacement for the same network and revoke the old key. Existing devices keep their credentials and permissions even when no active enrollment keys remain.
@@ -81,8 +107,6 @@ npm run deploy
 The registry uses one SQLite-backed Durable Object for network names and
 enrollment key hashes. Each network has its own Durable Object for device
 membership and live connections. Session traffic bypasses the registry.
-The Worker ignores the previous `RELAY_TOKENS` secret. Rotating `ADMIN_TOKEN`
-does not change network IDs or device credentials.
 
 ### Protocol compatibility
 
