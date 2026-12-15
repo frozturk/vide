@@ -65,7 +65,9 @@ export function TerminalPane(): React.JSX.Element {
 
 function TerminalHost({ id, visible }: { id: string; visible: boolean }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (ref.current) attachTerminal(id, ref.current) }, [id])
+  const mount = useStore((s) => !window.machines || window.machines.current === 'local' ||
+    (visible && s.machineActive && s.connection === 'online' && !s.chatScope))
+  useEffect(() => { if (ref.current && mount) attachTerminal(id, ref.current) }, [id, mount])
   return <div ref={ref} className="absolute inset-0" style={{ display: visible ? 'block' : 'none' }} />
 }
 

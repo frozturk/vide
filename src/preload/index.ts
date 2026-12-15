@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { createApi } from '../shared/api'
+import type { MachineApi } from '../shared/machines'
 
 function sub<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_e: Electron.IpcRendererEvent, payload: T): void => cb(payload)
@@ -9,10 +10,30 @@ function sub<T>(channel: string, cb: (payload: T) => void): () => void {
   }
 }
 
+const remote = process.argv.find((arg) => arg.startsWith('--vide-machine='))?.slice('--vide-machine='.length)
+const machines: MachineApi = {
+  current: remote || 'local',
+  list: () => ipcRenderer.invoke('machines:list'),
+  allow: (id, enabled) => ipcRenderer.invoke('machines:allow', id, enabled),
+  select: (target) => ipcRenderer.invoke('machines:select', target),
+  ready: () => ipcRenderer.send('machines:ready'),
+  failed: () => ipcRenderer.send('machines:failed'),
+  onList: (cb) => sub('machines:changed', cb),
+  onSelect: (cb) => sub('machines:selected', cb)
+}
+contextBridge.exposeInMainWorld('machines', machines)
+
 const api = createApi(
-  (channel, arg) => ipcRenderer.invoke(channel, arg),
-  (channel, arg) => ipcRenderer.send(channel, arg),
+  (channel, arg) => remote ? ipcRenderer.invoke('machines:invoke', channel, arg) : ipcRenderer.invoke(channel, arg),
+  (channel, arg) => remote ? ipcRenderer.send('machines:send', channel, arg) : ipcRenderer.send(channel, arg),
   sub
 )
 
+if (remote) {
+  api.pickDirectory = async () => null
+  api.clipboardReadText = async () => ''
+  api.openFileInIde = async () => {}
+  api.openInIde = async () => {}
+  api.configOpen = async () => {}
+}
 contextBridge.exposeInMainWorld('vide', api)

@@ -2,6 +2,7 @@ import { codexProvider, readConversation } from './chatCodex'
 import { ChatService } from './chat'
 import { acceptsPrompt } from './chatTools'
 import { parseReferences } from './taskReferences'
+import { overview } from '../shared/machines'
 import { decideScript, prepareScript, type ScriptChat } from './lifecycle'
 import { isDevelopmentRuntime } from './runtime'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
@@ -37,7 +38,8 @@ import { loadState, saveState, saveWorkspaceReferences, updateAgents } from './s
 import { broadcast, DESKTOP } from './clients'
 import { getBrowser, removeBrowserWorkspace } from './browser'
 import { localFileUrl } from './browser-policy'
-import { notifyChat, restartWebServer, revokeDevice, webInfo } from './web'
+import { notifyChat } from './web'
+import { enrollDesktop, leaveRelay, webInfo } from './enrollment'
 
 export type Handler = (arg: any, clientId: string) => unknown
 
@@ -95,7 +97,8 @@ async function spawnAgent(req: SpawnRequest, clientId: string, prompt?: string):
 }
 
 export function configFor(config: Config, clientId: string): Config {
-  return clientId === DESKTOP ? config : { ...config, relayToken: undefined }
+  const { agentKinds, worktreeBase, shell, hideClaudeInputBox } = config
+  return { agentKinds, worktreeBase, shell, hideClaudeInputBox, ...(clientId === DESKTOP ? { relayUrl: config.relayUrl } : {}) }
 }
 
 const MUTATIONS: Record<string, string> = {
@@ -109,7 +112,7 @@ const MUTATIONS: Record<string, string> = {
   'workspace:delete': 'state:changed'
 }
 
-export const DESKTOP_ONLY = new Set(['config:open', 'open:ide', 'open:external', 'dialog:pickDirectory', 'clipboard:readText', 'web:info', 'web:revokeDevice', 'browser:snapshot', 'browser:open', 'browser:select', 'browser:close', 'browser:command', 'browser:layout'])
+export const DESKTOP_ONLY = new Set(['config:open', 'open:ide', 'open:external', 'dialog:pickDirectory', 'clipboard:readText', 'web:info', 'web:enroll', 'web:leave', 'session:save', 'browser:snapshot', 'browser:open', 'browser:select', 'browser:close', 'browser:command', 'browser:layout'])
 
 function toSessionAgent(agent: Agent, workspace?: { path: string; branch?: string; baseSha?: string }) {
   return { id: agent.id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd, worktreePath: workspace?.path ?? agent.worktreePath, worktreeBranch: workspace?.branch ?? agent.worktreeBranch, baseSha: workspace ? workspace.baseSha : agent.baseSha, createdAt: agent.createdAt }
@@ -158,6 +161,10 @@ async function teardown(path: string, clientId: string): Promise<void> {
 }
 
 let service: ChatService | undefined
+
+export async function machineOverview() {
+  return overview(await loadState(), service?.pending(), describeWorker)
+}
 
 function chat(): ChatService {
   service ??= new ChatService(
@@ -240,9 +247,8 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
     'config:get': (_, clientId) => configFor(getConfig(), clientId),
     'config:reload': (_, clientId) => configFor(reloadConfig(), clientId),
     'config:save': (config: Config, clientId) => {
-      saveConfig(clientId === DESKTOP ? config : { ...config, relayToken: getConfig().relayToken })
+      saveConfig({ ...configFor(config, clientId), relayUrl: getConfig().relayUrl })
       const next = reloadConfig()
-      restartWebServer()
       return configFor(next, clientId)
     },
     'config:open': () => {
@@ -405,7 +411,8 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
     },
     'clipboard:readText': () => clipboard.readText(),
     'web:info': () => webInfo(),
-    'web:revokeDevice': (p: { id?: string }) => revokeDevice(p.id)
+    'web:enroll': (p: { url: string }) => enrollDesktop(p.url),
+    'web:leave': () => leaveRelay()
   }
 }
 

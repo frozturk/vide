@@ -177,7 +177,7 @@ export function Options({ settings, change, provider }: { settings: ChatSettings
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.native !== false} onChange={(e) => change({ ...settings, native: e.target.checked })} />Run new Codex workers in chat</label>
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.summarize !== false} onChange={(e) => change({ ...settings, summarize: e.target.checked })} />Summarize each group when finished</label>
       <p className="mt-2 text-xs text-zinc-400">Applies to your next message. Each summary uses one extra model turn.</p>
-      {isWeb && <ChatAlerts />}
+      {isWeb && !window.machines && <ChatAlerts />}
     </div>}
   </>
 }

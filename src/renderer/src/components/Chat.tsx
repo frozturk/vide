@@ -6,6 +6,7 @@ import { closeChat, openChat, selectAgent, selectWorkspace, toggleOverlay } from
 import { useStore } from '../store'
 import { StatusMark } from './StatusMark'
 import { Spinner } from './Spinner'
+import { MachineBadge } from './Machines'
 import logo from '../assets/v-white.svg'
 
 function BubbleIcon(): React.JSX.Element {
@@ -29,7 +30,7 @@ export function ChatButton({ label = false }: { label?: boolean }): React.JSX.El
 export function ChatBar({ scope }: { scope: string }): React.JSX.Element {
   const projects = useStore((s) => s.projects)
   const pending = useStore((s) => s.chatPending)
-  const web = useStore((s) => s.isWeb)
+  const web = useStore((s) => s.isWeb) && !window.machines
   const compact = useStore((s) => s.compact)
   const attention = useStore((s) => s.agents.some((a) => s.statuses[a.id] === 'waiting' || s.unread[a.id]))
   const interactive = { WebkitAppRegion: 'no-drag' } as React.CSSProperties
@@ -40,6 +41,7 @@ export function ChatBar({ scope }: { scope: string }): React.JSX.Element {
       <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3.5 6h13M3.5 10h13M3.5 14h8" /></svg>
       {attention && <span className="absolute top-2 right-1 h-2 w-2 rounded-full bg-amber-400" />}
     </button>}
+    <MachineBadge />
     {!compact && <BubbleIcon />}
     <span className="shrink-0 font-semibold">Vide Chat</span>
     <span className="text-zinc-600">/</span>
@@ -140,7 +142,8 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
   const scroll = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const follow = useRef(true)
-  const online = connection === 'online'
+  const active = useStore((s) => s.machineActive)
+  const online = active && connection === 'online'
   const running = snapshot?.running
   const queue = snapshot?.queue ?? []
   const [mode, setMode] = useState<'queue' | 'steer'>(() => localStorage.getItem('vide.followUp') === 'queue' ? 'queue' : 'steer')

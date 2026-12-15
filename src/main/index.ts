@@ -4,16 +4,18 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import type { MenuItemConstructorOptions } from 'electron'
 import { getConfig } from './config'
-import { DESKTOP_ONLY, runHandler, senders, startChats, stopChats, wireIpc } from './ipc'
+import { DESKTOP_ONLY, machineOverview, runHandler, senders, startChats, stopChats, wireIpc } from './ipc'
 import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, nativeBinary, resumeConversations } from './pty'
 import { installAgentHooks } from './agentHooks'
 import { DESKTOP, registerClient } from './clients'
 import { cancelScripts } from './lifecycle'
-import { startWebServer, stopWebServer } from './web'
+import { configureRemote } from './web'
+import { restoreEnrollment, stopRelay } from './enrollment'
 import { initBrowser } from './browser'
 import { startBrowserControl } from './browser-control'
 import { installBrowserSkills } from './browser-skills'
 import { loadState } from './state'
+import { startMachines } from './machines'
 import { defaultShell } from './platform'
 import { TOOLBAR_HEIGHT } from '../shared/layout'
 
@@ -79,11 +81,13 @@ async function createWindow(): Promise<void> {
   win.once('closed', () => { stopBrowserControl(); browser.stop() })
   const handlers = wireIpc(win)
   startChats()
-  startWebServer({
+  startMachines(win, machineOverview)
+  configureRemote({
     invoke: (channel, arg, clientId) => runHandler(handlers, channel, arg, clientId),
     send: (channel, arg, clientId) => senders[channel]?.(arg, clientId),
     blocked: DESKTOP_ONLY
   })
+  void restoreEnrollment()
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -137,7 +141,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('will-quit', () => {
-  stopWebServer()
+  stopRelay()
   prepareToQuit()
 })
 app.on('window-all-closed', () => app.quit())

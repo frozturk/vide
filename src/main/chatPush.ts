@@ -1,7 +1,28 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { generateVAPIDKeys, sendNotification, type PushSubscription, type VapidKeys } from 'web-push'
 import type { ChatUpdate } from '../shared/chat'
-import type { PairingStore } from './pairing'
+
+type Alerts = { publicKey: string; subscription: PushSubscription }
+
+export class PushDevices {
+  allowed = new Set<string>()
+  private records: Record<string, Alerts> = {}
+  constructor(private file: string) {
+    try { this.records = JSON.parse(readFileSync(file, 'utf8')) ?? {} } catch {}
+  }
+
+  subscriptions(publicKey: string) {
+    return Object.entries(this.records).flatMap(([id, value]) =>
+      this.allowed.has(id) && value.publicKey === publicKey ? [{ id, subscription: value.subscription }] : [])
+  }
+
+  setAlerts(id: string, value?: Alerts) {
+    if (!this.allowed.has(id)) throw new Error('Device unavailable')
+    if (value) this.records[id] = value
+    else delete this.records[id]
+    writeFileSync(this.file, JSON.stringify(this.records), { mode: 0o600 })
+  }
+}
 
 function subscription(input: unknown): PushSubscription {
   const { endpoint, keys } = (input ?? {}) as Partial<PushSubscription>
@@ -17,7 +38,7 @@ function subscription(input: unknown): PushSubscription {
 export class ChatPush {
   private keys?: VapidKeys
 
-  constructor(private file: string, private devices: PairingStore) {}
+  constructor(private file: string, private devices: PushDevices) {}
 
   private loadKeys(): VapidKeys {
     if (!this.keys) {

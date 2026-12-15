@@ -1,62 +1,54 @@
 <!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#09090b" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="robots" content="noindex, nofollow" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-    <meta name="apple-mobile-web-app-title" content="vide" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <title>vide</title>
-    <style>
-      * { box-sizing: border-box }
-      html, body { margin: 0; min-height: 100% }
-      body { background: #09090b; color: #e4e4e7; font: 15px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; padding: calc(env(safe-area-inset-top) + 32px) 20px calc(env(safe-area-inset-bottom) + 24px) }
-      main { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px }
-      header { display: flex; align-items: center; gap: 12px }
-      header img { width: 32px; height: 32px }
-      h1 { font-size: 20px; margin: 0; font-weight: 600 }
-      ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
-      li { display: flex; align-items: center; gap: 12px; border: 1px solid #27272a; background: #18181b; border-radius: 12px; padding: 0 6px 0 14px }
-      li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; padding: 14px 0 }
-      li span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-      .dot { width: 8px; height: 8px; border-radius: 9999px; background: #52525b; flex: none }
-      .dot.on { background: #34d399 }
-      li button { border: 0; background: none; color: #71717a; font-size: 20px; width: 36px; height: 36px; border-radius: 8px }
-      li button:active { background: #27272a }
-      p { margin: 0; color: #71717a; font-size: 13px }
-      form { display: flex; gap: 8px }
-      input { flex: 1; min-width: 0; height: 46px; border-radius: 12px; border: 1px solid #27272a; background: #18181b; color: #f4f4f5; padding: 0 14px; font: inherit; outline: none }
-      input:focus { border-color: #52525b }
-      form button { height: 46px; border: 0; border-radius: 12px; background: #f4f4f5; color: #09090b; font-weight: 600; font-size: 15px; padding: 0 18px }
-      #scan { height: 50px; border: 0; border-radius: 12px; background: #f4f4f5; color: #09090b; font-weight: 600; font-size: 16px }
-      #scanner { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 24px) }
-      #scanner[hidden] { display: none }
-      #scanner video { width: 100%; max-width: 420px; aspect-ratio: 1; object-fit: cover; border-radius: 16px; background: #18181b }
-      #scanner p { text-align: center; max-width: 320px }
-      #scanner button { height: 46px; border: 1px solid #3f3f46; border-radius: 12px; background: none; color: #e4e4e7; font-size: 15px; padding: 0 24px }
-    </style>
-  </head>
-  <body>
-    <main>
-      <header><img src="/icon.svg" alt="" /><h1>vide</h1></header>
-      <ul id="list"></ul>
-      <p id="empty">No instances yet. Scan the QR code in vide → Settings → Web access, or paste its pairing link.</p>
-      <button id="scan" hidden>Scan QR code</button>
-      <form id="add"><input id="link" type="url" placeholder="Pairing link" autocomplete="off" required /><button type="submit">Add</button></form>
-    </main>
-    <div id="scanner" hidden>
-      <video id="video" playsinline muted></video>
-      <p id="scan-msg">Point at the QR code in vide → Settings → Web access</p>
-      <button id="scan-cancel">Cancel</button>
-    </div>
-    <script src="/jsqr.js"></script>
-    <script src="/hub.js"></script>
-  </body>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vide">
+  <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>Vide · Remote access</title>
+  <style>
+    *{box-sizing:border-box} [hidden]{display:none!important}
+    body{margin:0;background:#09090b;color:#f4f4f5;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+    main{max-width:468px;margin:auto;padding:calc(env(safe-area-inset-top) + clamp(36px,12vh,130px)) 24px 40px}
+    header{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;margin-bottom:36px}
+    header span{font-size:13px;font-weight:400;border-left:1px solid #3f3f46;padding-left:12px;margin-left:4px;color:#a1a1aa}
+    h1{font-size:26px;letter-spacing:-.7px;font-weight:600;margin:0}
+    p{margin:6px 0 22px;color:#a1a1aa;font-size:14px;overflow-wrap:anywhere}
+    form,label,ul{display:flex;flex-direction:column;gap:16px;margin:0;padding:0}
+    label{font-size:13px;color:#d4d4d8;gap:6px}
+    input,button,li{border-radius:11px;padding:13px 15px;border:1px solid #303036;background:#18181b;color:inherit;font:inherit}
+    input{font-size:16px;width:100%} input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #7dd3fc}
+    button{cursor:pointer;background:#fafafa;color:#09090b;font-weight:600;border:0}
+    button:disabled{opacity:.55} ul{gap:9px} li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    li span{min-width:0;overflow-wrap:anywhere;font-weight:500} small{display:block;color:#a1a1aa;font-size:12px;font-weight:400}
+    a{color:inherit;text-decoration:none} li a{display:flex;flex:1;align-items:center;justify-content:space-between;gap:10px}
+    li:has(a):hover{background:#242429} em{color:#7dd3fc;font-style:normal;font-size:14px}
+    #error{margin:14px 0;color:#fda4af} footer{display:flex;align-items:center;justify-content:space-between;margin-top:30px;font-size:13px;color:#a1a1aa}
+    .link{padding:5px 0;background:none;color:inherit;font-weight:500;font-size:13px} .danger{color:#fda4af}
+  </style>
+</head>
+<body>
+  <main>
+    <header><img src="/icon.svg" width="31" height="31" alt="">Vide <span>Remote access</span></header>
+    <h1 id="title">Connecting…</h1>
+    <p id="subtitle"></p>
+    <form hidden autocomplete="off">
+      <label id="name-field">Device name<input id="name" maxlength="64" placeholder="My phone"></label>
+      <label id="code-field">Code shown in Vide<input id="code" maxlength="8" minlength="8" autocapitalize="characters" spellcheck="false" placeholder="8 characters"></label>
+      <label>Relay token<input type="password" id="token" autocomplete="off" required></label>
+      <button id="submit">Enroll device</button>
+    </form>
+    <ul id="list"></ul>
+    <p id="error" role="alert"></p>
+    <footer><a id="nav" href="/manage">Manage devices</a><button class="link" id="leave" hidden>Remove this device</button></footer>
+  </main>
+  <script src="/hub.js"></script>
+</body>
 </html>

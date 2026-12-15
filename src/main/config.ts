@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { AgentKind, Config } from '../shared/types'
 import { defaultShell } from './platform'
@@ -98,6 +98,17 @@ function load(): Config {
   }
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    // Drop obsolete remote settings without rewriting unrelated user options.
+    const obsolete = ['webPort', 'webPublicUrl', 'relayToken']
+    if (obsolete.some(key => Object.hasOwn(parsed, key))) {
+      for (const key of obsolete) delete parsed[key]
+      try {
+        writeFileSync(file + '.tmp', JSON.stringify(parsed, null, 2), { mode: 0o600 })
+        renameSync(file + '.tmp', file)
+      } catch {
+        console.warn('Could not remove legacy remote settings from config.json')
+      }
+    }
     const merged: Config = {
       ...defaults,
       ...parsed,

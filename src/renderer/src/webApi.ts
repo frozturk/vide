@@ -14,11 +14,10 @@ export interface WebConnection {
 
 export function createWebApi(): { api: VideApi; connection: WebConnection; ready: Promise<void> } {
   const url = new URL('ws', location.href)
-  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.protocol = 'wss:'
   url.hash = ''
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
   const pending = new Map<number, Pending>()
-  const queue: string[] = []
   const openCbs: ((reconnected: boolean) => void)[] = []
   const closeCbs: (() => void)[] = []
   let ws: WebSocket | null = null
@@ -36,7 +35,6 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
       attempts = 0
       const reconnected = opened
       opened = true
-      for (const msg of queue.splice(0)) socket.send(msg)
       markReady()
       for (const cb of openCbs) cb(reconnected)
     }
@@ -68,7 +66,7 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
       if (event.code === 4001 || attempts % 3 === 0) {
         fetch('ping', { cache: 'no-store' })
           .then((r) => {
-            if (r.status === 401) location.reload()
+            if (r.status === 401 || r.status === 403) location.replace('/')
           })
           .catch(() => {})
       }
@@ -76,17 +74,12 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
     }
   }
 
-  const raw = (msg: object): void => {
-    const data = JSON.stringify(msg)
-    if (ws?.readyState === WebSocket.OPEN) ws.send(data)
-    else queue.push(data)
-  }
-
   const invoke = (ch: string, arg?: unknown): Promise<any> =>
     new Promise((resolve, reject) => {
+      if (ws?.readyState !== WebSocket.OPEN) return reject(new Error('connection lost'))
       const id = ++seq
       pending.set(id, { resolve, reject })
-      raw({ t: 'invoke', id, ch, arg })
+      ws.send(JSON.stringify({ t: 'invoke', id, ch, arg }))
     })
 
   const send = (ch: string, arg: unknown): void => {

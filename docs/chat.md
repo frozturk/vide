@@ -97,7 +97,7 @@ on this device. During startup and summaries, or after you change settings,
 follow-ups wait in the queue. A correction that Codex declines also waits.
 
 The desktop holds up to ten queued messages per conversation in memory.
-Paired devices can remove one or send it into the active turn with **Steer**.
+Approved devices can remove one or send it into the active turn with **Steer**.
 Messages run in order after successful turns. A stop or error pauses the
 queue. Choose **Send now** on a queued message to resume. Quitting the
 desktop app discards the queue, including unsent attachments.
@@ -106,7 +106,7 @@ desktop app discards the queue, including unsent attachments.
 
 Vide shows the destination and prompt before starting a worker or sending
 a follow-up. **Approve** runs the action once. **Decline** cancels that
-request. Paired browsers and the desktop share these decisions.
+request. Approved browsers and the desktop share these decisions.
 
 New tasks start in a fresh Git worktree based on Main's current commit.
 If the project defines a [setup command](workspaces.md#project-lifecycle-scripts),
@@ -153,13 +153,13 @@ Quitting Vide interrupts active chat
 turns and chat workers and cancels pending approvals. Check progress before
 continuing an interrupted task. Terminal sessions use the usual recovery flow.
 
-For push alerts, open **Chat settings** on the paired web device over HTTPS
+For push alerts, open **Chat settings** in the approved browser over HTTPS
 and enable **Notify this device about questions and task results**. On
 iPhone, first [add Vide to your Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 and launch it there. Alerts are opt-in per device. Vide sends an event type
 and chat scope ID through the browser's push service. Lock-screen messages
 omit task and project names, prompts and code. Tap to open the chat. Turn
-alerts off in the same menu or revoke the device in Web access.
+alerts off in the same menu or disable the device in **Settings → Remote access**.
 
 Vide stores up to 150 recent messages, tracked task details and Codex
 thread IDs in the app data folder under `chats/`. **New chat** clears this
@@ -169,5 +169,5 @@ manages its own conversation history separately.
 Messages, attachments, worker results and requested diff excerpts can go to
 the configured Codex provider. Vide's transcript stores attachment names.
 Use **All projects** only when you want the same conversation to have context
-from different projects. Devices paired with Vide can read chats and approve
+from different projects. Devices allowed to control this computer can read chats and approve
 requests.

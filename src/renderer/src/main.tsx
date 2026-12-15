@@ -2,7 +2,8 @@ import './styles.css'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { useStore } from './store'
-import { feedData, terminals, refit } from './terminals'
+import { activateVisual, createTerminal, feedData, terminals, refit } from './terminals'
+import type { Machine } from '../../shared/machines'
 import { dispatch, installKeyboard } from './shortcuts'
 import * as actions from './actions'
 import { createWebApi } from './webApi'
@@ -38,14 +39,89 @@ function syncViewport(): void {
 }
 
 const scope = location.pathname.match(/^\/i\/[\w-]+\//)?.[0] ?? ''
+const current = window.machines?.current ?? 'local'
+const remote = current !== 'local'
+const attached = new Set<string>()
 
 let viewed: string | null | undefined
 
 function reportView(): void {
-  const id = document.visibilityState === 'visible' && !useStore.getState().chatScope ? useStore.getState().selectedId : null
+  const s = useStore.getState()
+  // Electron can still report a newly selected WebContentsView as hidden.
+  const visible = s.machineActive && (remote || document.visibilityState === 'visible')
+  const id = visible && s.connection === 'online' && !s.chatScope ? s.selectedId : null
   if (id === viewed) return
   viewed = id
   window.vide.ptyView(id)
+  if (!remote || !id || (attached.has(id) && terminals.has(id))) return
+  const agent = s.agents.find((a) => a.id === id)
+  if (!agent) return
+  attached.add(id)
+  createTerminal(id, agent.kindId)
+  void window.vide.terminalAttach({ id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd,
+    worktreePath: agent.worktreePath, worktreeBranch: agent.worktreeBranch, baseSha: agent.baseSha, createdAt: agent.createdAt })
+    .then((result) => {
+      if (!result) { attached.delete(id); actions.dropAgent(id); return }
+      if (result.resumeFailed) actions.showInterrupted(id)
+      else if (viewed === id) { refit(id); activateVisual(id) }
+    }).catch(() => {
+      attached.delete(id)
+      if (viewed === id) feedData(id, '\r\nCould not attach to this machine. Reopen the session to retry.\r\n')
+    })
+}
+
+function installMachines(): void {
+  const api = window.machines
+  if (!api) return
+  const update = (machines: Machine[]) => {
+    const s = useStore.getState()
+    const machine = machines.find((item) => item.id === current)
+    if (!remote) { useStore.setState({ machines }); return }
+    const online = machine?.status === 'online'
+    if (!online) attached.clear()
+    const statuses = { ...s.statuses }
+    for (const agent of machine?.overview?.agents ?? []) {
+      if (agent.status && !attached.has(agent.id)) statuses[agent.id] = agent.status
+    }
+    const reconnected = online && s.connection !== 'online'
+    if (reconnected) {
+      viewed = undefined
+      for (const entry of terminals.values()) entry.term.reset()
+    }
+    useStore.setState({ machines, statuses, connection: online ? 'online' : 'reconnecting' })
+    if (reconnected) {
+      void actions.syncState()
+      void actions.reloadConfigFromServer().catch(() => {})
+      void refreshChatPending()
+    }
+  }
+  let received = false
+  api.onList((items) => { received = true; update(items) })
+  void api.list().then((items) => { if (!received) update(items) })
+  api.onSelect((target) => {
+    const active = target.machine === current
+    useStore.setState({ machineActive: false, panel: 'closed', drawerOpen: false })
+    if (!active) return
+    if (target.chat) actions.openChat(target.chat)
+    else if (target.agent) actions.selectAgent(target.agent, 'click')
+    else if (target.workspace) actions.selectWorkspace(target.workspace, 'click')
+    const state = useStore.getState()
+    if (remote && !state.chatScope && !state.selectedWorkspaceId && state.workspaces[0]) {
+      actions.selectWorkspace(state.workspaces[0].id, 'click')
+    }
+    if (target.sidebar) {
+      const { panelPinned, panelWidth, collapsedMachines } = target.sidebar
+      useStore.setState({ panelPinned, panelWidth, collapsedMachines })
+      if (!remote) {
+        localStorage.setItem('panelPinned', panelPinned ? '1' : '0')
+        localStorage.setItem('panelWidth', String(panelWidth))
+      }
+    }
+    useStore.setState({ machineActive: true, compact: window.innerWidth <= 768 })
+    const id = useStore.getState().selectedId
+    if (id) activateVisual(id)
+  })
+  api.ready()
 }
 
 async function connectWeb(): Promise<void> {
@@ -77,12 +153,14 @@ async function refreshChatPending(): Promise<void> {
 async function bootstrap(): Promise<void> {
   syncViewport()
   await connectWeb()
+  if (remote) useStore.setState({ isWeb: true })
   const [config, recentDirs, persisted] = await Promise.all([window.vide.configGet(), window.vide.recentDirsLoad(), window.vide.stateLoad()])
   useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })
 
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
 
   window.vide.onPtyExit(({ agentId, resumable }) => {
+    attached.delete(agentId)
     const s = useStore.getState()
     const agent = s.agents.find((a) => a.id === agentId)
     if (!agent) return
@@ -91,7 +169,7 @@ async function bootstrap(): Promise<void> {
       useStore.setState({ statuses: { ...s.statuses, [agentId]: 'exited' } })
       return
     }
-    void window.vide.terminalKill(agentId)
+    if (!s.isWeb) void window.vide.terminalKill(agentId)
     actions.dropAgent(agentId)
   })
 
@@ -141,20 +219,20 @@ async function bootstrap(): Promise<void> {
   const first = saved.find((s) => s.id === lastSelectedId)
   const restoring = Promise.all(saved.filter((s) => s !== first).map((s) => restore(s, false)))
   await (first ? restore(first, true) : restoring)
-  if (lastSelectedId && useStore.getState().agents.some((a) => a.id === lastSelectedId)) {
+  if (!remote && lastSelectedId && useStore.getState().agents.some((a) => a.id === lastSelectedId)) {
     actions.selectAgent(lastSelectedId, 'click')
-  } else if (lastWorkspaceId && persisted.workspaces.some((w) => w.id === lastWorkspaceId)) {
+  } else if (!remote && lastWorkspaceId && persisted.workspaces.some((w) => w.id === lastWorkspaceId)) {
     actions.selectWorkspace(lastWorkspaceId, 'click')
-  } else if (persisted.workspaces[0]) {
+  } else if (!remote && persisted.workspaces[0]) {
     actions.selectWorkspace(persisted.workspaces[0].id, 'click')
   }
   const requested = location.hash.match(/^#chat=([\w-]+)$/)?.[1]
-  if (useStore.getState().isWeb && 'serviceWorker' in navigator) {
+  if (!remote && useStore.getState().isWeb && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', ({ data }) => {
       if (data?.type === 'open-chat' && (data.scope === 'all' || useStore.getState().projects.some((p) => p.id === data.scope))) actions.openChat(data.scope)
     })
   }
-  if (useStore.getState().isWeb && (requested || useStore.getState().compact)) {
+  if (!remote && useStore.getState().isWeb && (requested || useStore.getState().compact)) {
     await chatReady
     const pending = useStore.getState().chatPending
     const previous = localStorage.getItem(scope + 'chatScope')
@@ -165,7 +243,8 @@ async function bootstrap(): Promise<void> {
   }
   requestAnimationFrame(() => useStore.setState({ booting: false }))
   await restoring
-  void window.vide.sessionSave(useStore.getState().agents.map((a) => ({ id: a.id, workspaceId: a.workspaceId, kindId: a.kindId, cwd: a.cwd, createdAt: a.createdAt })))
+  installMachines()
+  if (!useStore.getState().isWeb) void window.vide.sessionSave(useStore.getState().agents.map((a) => ({ id: a.id, workspaceId: a.workspaceId, kindId: a.kindId, cwd: a.cwd, createdAt: a.createdAt })))
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)
   useStore.subscribe((state, prev) => {
     if (state.chatScope && state.chatScope !== prev.chatScope) localStorage.setItem(scope + 'chatScope', state.chatScope)
@@ -177,6 +256,7 @@ async function bootstrap(): Promise<void> {
     if (state.selectedWorkspaceId !== prev.selectedWorkspaceId && state.selectedWorkspaceId) localStorage.setItem(`${scope}lastWorkspaceId`, state.selectedWorkspaceId)
   })
   useStore.subscribe((state, prev) => {
+    if (state.isWeb) return
     if (state.agents === prev.agents && state.titles === prev.titles) return
     void window.vide.sessionSave(
       state.agents.map((a) => {
@@ -197,4 +277,7 @@ async function bootstrap(): Promise<void> {
   })
 }
 
-void bootstrap()
+void bootstrap().catch((err) => {
+  if (!remote) throw err
+  window.machines?.failed()
+})

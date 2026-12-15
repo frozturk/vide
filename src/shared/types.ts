@@ -80,30 +80,16 @@ export interface Config {
   agentKinds: AgentKind[]
   worktreeBase: string
   shell?: string
-  webPort?: number
-  webPublicUrl?: string
   relayUrl?: string
-  relayToken?: string
   hideClaudeInputBox?: boolean
 }
 
-export interface PairedDevice {
-  id: string
-  name: string
-  createdAt: number
-  lastSeenAt: number
-}
-
 export interface WebInfo {
-  url: string
-  publicUrl: string | null
-  publicSource: 'config' | 'tailscale' | 'relay' | null
-  relayConnected: boolean
-  pairingCode: string
-  pairingExpiresAt: number
-  devices: (PairedDevice & { online: boolean })[]
-  listening: boolean
-  error: string | null
+  state: 'disconnected' | 'loading' | 'pending' | 'connecting' | 'online' | 'error' | 'revoked'
+  base?: string
+  id?: string
+  code?: string
+  error?: string
 }
 
 export interface SpawnRequest {
@@ -305,5 +291,6 @@ export interface VideApi {
   onStateChanged(cb: () => void): () => void
   onConfigChanged(cb: () => void): () => void
   webInfo(): Promise<WebInfo>
-  webRevokeDevice(id?: string): Promise<WebInfo>
+  webEnroll(url: string): Promise<WebInfo>
+  webLeave(): Promise<WebInfo>
 }

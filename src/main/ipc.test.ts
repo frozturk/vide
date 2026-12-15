@@ -181,11 +181,11 @@ describe('folder projects', () => {
 })
 
 describe('config for clients', () => {
-  it('keeps the relay token on the desktop only', () => {
+  it('keeps legacy relay tokens out of all renderers', () => {
     const config = { agentKinds: [], worktreeBase: '.vide', relayUrl: 'https://relay.example', relayToken: 'secret' }
-    expect(configFor(config, 'desktop').relayToken).toBe('secret')
-    expect(configFor(config, 'web-1').relayToken).toBeUndefined()
+    expect(configFor(config, 'desktop')).not.toHaveProperty('relayToken')
+    expect(configFor(config, 'web-1')).not.toHaveProperty('relayToken')
     expect(JSON.stringify(configFor(config, 'web-1'))).not.toContain('secret')
-    expect(configFor(config, 'web-1').relayUrl).toBe('https://relay.example')
+    expect(configFor(config, 'web-1').relayUrl).toBeUndefined()
   })
 })

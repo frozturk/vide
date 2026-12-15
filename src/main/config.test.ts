@@ -10,6 +10,14 @@ vi.mock('electron', () => ({ app: { getPath: () => mock.userData } }))
 beforeEach(() => { mock.userData = mkdtempSync(join(tmpdir(), 'vide-config-')) })
 afterEach(() => rmSync(mock.userData, { recursive: true, force: true }))
 
+it('removes legacy remote settings from memory and disk while preserving other preferences', () => {
+  const saved = { relayUrl: 'https://relay.example', shell: '/bin/bash', custom: true }
+  writeFileSync(configPath(), JSON.stringify({ ...saved, relayToken: 'obsolete', webPublicUrl: 'https://old.example', webPort: 7878 }))
+  const config = reloadConfig()
+  expect(config).not.toHaveProperty('relayToken')
+  expect(JSON.parse(readFileSync(configPath(), 'utf8'))).toEqual(saved)
+})
+
 describe('Codex terminal isolation', () => {
   it('persists an isolated launch command for new installations', () => {
     const config = reloadConfig()

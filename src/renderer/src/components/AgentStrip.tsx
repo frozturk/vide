@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChatButton } from './Chat'
+import { MachineList } from './Machines'
 import { openChat, openSpawnDialog, panelHoverEnter, panelHoverLeave, requestDeleteWorkspace, selectAgent, selectWorkspace, togglePanelPinned } from '../actions'
 import { activityLabel } from '../activity'
 import { kindOf, useStore } from '../store'
@@ -100,7 +101,7 @@ function WorkspaceList({ touch = false }: { touch?: boolean }): React.JSX.Elemen
   const navigation = workspaceNavigation(projects, workspaces, agents)
   const visible = projects.filter((p) => listed.some((w) => w.projectId === p.id))
 
-  return <>
+  return <MachineList>
     <div className="mb-3"><ChatButton label /></div>
     {visible.map((project) => <div key={project.id} className={touch ? 'mb-4' : 'mb-3'}>
       <button title={`Chat about ${project.rootPath}`} onClick={() => openChat(project.id)}
@@ -115,7 +116,7 @@ function WorkspaceList({ touch = false }: { touch?: boolean }): React.JSX.Elemen
         touch={touch}
       />)}
     </div>)}
-  </>
+  </MachineList>
 }
 
 function WorkspaceRow({ workspace, index, touch }: { workspace: Workspace; index: number; touch: boolean }): React.JSX.Element {
@@ -130,17 +131,17 @@ function WorkspaceRow({ workspace, index, touch }: { workspace: Workspace; index
     ? `block w-full rounded-xl px-3 py-2.5 text-left text-[15px] transition active:scale-[0.98] ${active ? 'bg-white/[0.08] text-zinc-50' : 'text-zinc-300 active:bg-white/[0.05]'}`
     : `group block w-full rounded-lg px-2.5 py-2 text-left text-sm hover:bg-white/[0.04] ${active ? 'bg-white/[0.07] text-zinc-100' : 'text-zinc-200'}`
 
-  return <button onClick={() => selectWorkspace(workspace.id, 'click')} className={rowClass}>
-    <span className={`flex items-center ${touch ? 'gap-3' : 'gap-2'}`}>
+  return <div className={rowClass}>
+    <button onClick={() => selectWorkspace(workspace.id, 'click')} className={`flex w-full items-center text-left ${touch ? 'gap-3' : 'gap-2'}`}>
       <StatusMark status={status} unread={hasUnread} size={touch ? 12 : 10} />
       <span className="min-w-0 flex-1 truncate">{workspace.kind === 'main' ? 'Main' : workspace.name}</span>
       {workspace.chatOwner && <span className="text-[11px] text-sky-400">Chat</span>}
       <BrowserTabCount workspaceId={workspace.id} />
       {!touch && workspace.kind === 'worktree' && <span role="button" title="Delete workspace" onClick={(e) => { e.stopPropagation(); void requestDeleteWorkspace(workspace.id) }} className="opacity-0 text-zinc-600 hover:text-red-400 group-hover:opacity-100">×</span>}
       {!touch && index >= 0 && index < 9 && <kbd className="rounded border border-zinc-700/60 px-1 text-[10px] text-zinc-600">{shortcutLabel(String(index + 1))}</kbd>}
-    </span>
+    </button>
     {terminals.map((agent) => <AgentLine key={agent.id} agent={agent} touch={touch} />)}
-  </button>
+  </div>
 }
 
 function AgentLine({ agent, touch }: { agent: Agent; touch: boolean }): React.JSX.Element {
@@ -155,14 +156,14 @@ function AgentLine({ agent, touch }: { agent: Agent; touch: boolean }): React.JS
   const text = status === 'busy' ? `${activityLabel(activity)}…`
     : status === 'waiting' ? 'Needs input'
     : status === 'exited' ? 'Exited'
-    : reply?.text || title || kind?.name || agent.title
+    : reply?.text || title || agent.title || kind?.name
   const tone = status === 'busy' ? 'text-zinc-400' : status === 'waiting' ? 'text-amber-400' : status === 'exited' ? 'text-red-400' : unread ? 'text-zinc-200' : 'text-zinc-500'
 
-  return <span title={showReply ? reply.text : undefined} className={`mt-1 flex items-center gap-1.5 ${touch ? 'pl-6 text-[13px]' : 'pl-[18px] text-xs'}`}>
+  return <button onClick={() => selectAgent(agent.id, 'click')} title={showReply ? reply.text : agent.title} className={`mt-1 flex w-full items-center gap-1.5 rounded text-left hover:bg-white/5 ${touch ? 'pl-6 text-[13px]' : 'pl-[18px] text-xs'}`}>
     <span className="shrink-0" style={{ color: kind?.color ?? '#71717a' }}><AgentIcon kindId={agent.kindId} size={touch ? 13 : 11} /></span>
     <span className={`min-w-0 flex-1 truncate ${tone}`}>{text}</span>
     {showReply && <span className="shrink-0 text-[10px] tabular-nums text-zinc-600">{age(reply.at, now)}</span>}
-  </span>
+  </button>
 }
 
 function useNow(): number {
