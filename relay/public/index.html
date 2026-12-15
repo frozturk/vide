@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#09090b">
   <meta name="color-scheme" content="dark">
@@ -13,26 +13,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <title>Vide · Remote access</title>
-  <style>
-    *{box-sizing:border-box} [hidden]{display:none!important}
-    body{margin:0;background:#09090b;color:#f4f4f5;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
-    main{max-width:468px;margin:auto;padding:calc(env(safe-area-inset-top) + clamp(36px,12vh,130px)) 24px 40px}
-    header{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;margin-bottom:36px}
-    header span{font-size:13px;font-weight:400;border-left:1px solid #3f3f46;padding-left:12px;margin-left:4px;color:#a1a1aa}
-    h1{font-size:26px;letter-spacing:-.7px;font-weight:600;margin:0}
-    p{margin:6px 0 22px;color:#a1a1aa;font-size:14px;overflow-wrap:anywhere}
-    form,label,ul{display:flex;flex-direction:column;gap:16px;margin:0;padding:0}
-    label{font-size:13px;color:#d4d4d8;gap:6px}
-    input,button,li{border-radius:11px;padding:13px 15px;border:1px solid #303036;background:#18181b;color:inherit;font:inherit}
-    input{font-size:16px;width:100%} input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #7dd3fc}
-    button{cursor:pointer;background:#fafafa;color:#09090b;font-weight:600;border:0}
-    button:disabled{opacity:.55} ul{gap:9px} li{display:flex;align-items:center;justify-content:space-between;gap:10px}
-    li span{min-width:0;overflow-wrap:anywhere;font-weight:500} small{display:block;color:#a1a1aa;font-size:12px;font-weight:400}
-    a{color:inherit;text-decoration:none} li a{display:flex;flex:1;align-items:center;justify-content:space-between;gap:10px}
-    li:has(a):hover{background:#242429} em{color:#7dd3fc;font-style:normal;font-size:14px}
-    #error{margin:14px 0;color:#fda4af} footer{display:flex;align-items:center;justify-content:space-between;margin-top:30px;font-size:13px;color:#a1a1aa}
-    .link{padding:5px 0;background:none;color:inherit;font-weight:500;font-size:13px} .danger{color:#fda4af}
-  </style>
+  <link rel="stylesheet" href="/relay.css">
 </head>
 <body>
   <main>
@@ -42,12 +23,12 @@
     <form hidden autocomplete="off">
       <label id="name-field">Device name<input id="name" maxlength="64" placeholder="My phone"></label>
       <label id="code-field">Code shown in Vide<input id="code" maxlength="8" minlength="8" autocapitalize="characters" spellcheck="false" placeholder="8 characters"></label>
-      <label>Relay token<input type="password" id="token" autocomplete="off" required></label>
+      <label>Enrollment key<input type="password" id="token" autocomplete="off" required></label>
       <button id="submit">Enroll device</button>
     </form>
     <ul id="list"></ul>
     <p id="error" role="alert"></p>
-    <footer><a id="nav" href="/manage">Manage devices</a><button class="link" id="leave" hidden>Remove this device</button></footer>
+    <footer><a id="nav" href="/admin">Relay admin</a><button class="link" id="leave" hidden>Remove this device</button></footer>
   </main>
   <script src="/hub.js"></script>
 </body>
