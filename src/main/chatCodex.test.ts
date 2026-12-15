@@ -1,0 +1,156 @@
+import { EventEmitter } from 'events'
+import { PassThrough } from 'stream'
+import { spawn, type ChildProcess } from 'child_process'
+import { expect, it, vi } from 'vitest'
+import { runCodex } from './chatCodex'
+import type { ChatTurn } from './chatProvider'
+
+vi.mock('child_process', () => ({ spawn: vi.fn() }))
+
+function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: object = {}) {
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn()
+  })
+  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess)
+  const packets: { id?: number; method?: string; params?: unknown; result?: unknown }[] = []
+  child.stdin.on('data', (data) => packets.push(JSON.parse(data.toString())))
+  const fromServer = (data: object) => child.stdout.write(JSON.stringify(data) + '\n')
+  const controller = new AbortController()
+  const turn: ChatTurn = {
+    cwd: '/example', prompt: 'Hello', tools: [], instructions: 'Example', signal: controller.signal, threadId,
+    call: vi.fn(async () => ({ projects: [] })), started: vi.fn(), message: vi.fn(), mcp: true, ...options
+  }
+  const done = runCodex(turn)
+  fromServer({ id: 1, result: {} })
+  if (!turn.worker) fromServer({ id: 0, result: { config: { mcp_servers: servers } } })
+  return { child, controller, packets, fromServer, turn, done }
+}
+
+it('routes tool calls and streamed messages only for the active turn', async () => {
+  const { packets, fromServer, done, turn } = start()
+  expect(packets.map((p) => p.method)).toEqual(['initialize', 'initialized', 'config/read', 'thread/start'])
+  expect(packets[2].params).toMatchObject({ cwd: '/example', includeLayers: false })
+  expect(packets[3].params).toMatchObject({ cwd: '/example', sandbox: 'read-only', dynamicTools: [] })
+  fromServer({ id: 2, result: { thread: { id: 'thread' } } })
+  expect(turn.started).toHaveBeenCalledWith('thread')
+  expect(packets.at(-1)).toMatchObject({ method: 'turn/start', params: { threadId: 'thread', input: [{ type: 'text', text: 'Hello' }] } })
+  fromServer({ id: 3, result: { turn: { id: 'turn' } } })
+  const params = { threadId: 'thread', turnId: 'turn', tool: 'vide_list', arguments: {} }
+  fromServer({ method: 'item/tool/call', id: 6, params: { ...params, threadId: 'other' } })
+  fromServer({ method: 'item/tool/call', id: 7, params })
+  await Promise.resolve()
+  expect(turn.call).toHaveBeenCalledTimes(1)
+  expect(packets.at(-1)).toMatchObject({ id: 7, result: { success: true } })
+  fromServer({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'm', delta: 'Hi' } })
+  fromServer({ method: 'item/completed', params: { ...params, item: { type: 'agentMessage', id: 'm', text: 'Hi!' } } })
+  fromServer({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } })
+  await done
+  expect(vi.mocked(turn.message).mock.calls).toEqual([['m', 'Hi', true], ['m', 'Hi!', false]])
+})
+
+it('resumes the saved thread and interrupts only its active turn', async () => {
+  const { packets, fromServer, done, controller } = start('saved')
+  expect(packets.at(-1)).toMatchObject({ method: 'thread/resume', params: { threadId: 'saved' } })
+  fromServer({ id: 2, result: { thread: { id: 'saved' } } })
+  fromServer({ id: 3, result: { turn: { id: 'running' } } })
+  controller.abort()
+  await expect(done).rejects.toThrow('Stopped')
+  expect(packets.at(-1)).toMatchObject({ method: 'turn/interrupt', params: { threadId: 'saved', turnId: 'running' } })
+})
+
+it('surfaces startup failures without silently switching conversations', async () => {
+  const { fromServer, done, turn } = start('saved')
+  fromServer({ id: 2, error: { message: 'Thread unavailable' } })
+  await expect(done).rejects.toThrow('Thread unavailable')
+  expect(turn.started).not.toHaveBeenCalled()
+})
+
+it('passes non-secret questions through the provider and sends the selected answer to Codex', async () => {
+  const { packets, fromServer, done, turn } = start()
+  turn.ask = vi.fn(async () => 'Both')
+  fromServer({ id: 2, result: { thread: { id: 'thread' } } })
+  fromServer({ id: 3, result: { turn: { id: 'turn' } } })
+  const params = { threadId: 'thread', turnId: 'turn', questions: [{ id: 'q', question: 'Which view?', options: [{ label: 'Both' }] }] }
+  fromServer({ method: 'item/tool/requestUserInput', id: 8, params })
+  await vi.waitFor(() => expect(packets.at(-1)).toMatchObject({ id: 8, result: { answers: { q: { answers: ['Both'] } } } }))
+  fromServer({ method: 'item/tool/requestUserInput', id: 9, params: { ...params, questions: [{ id: 'secret', isSecret: true }] } })
+  expect(turn.ask).toHaveBeenCalledTimes(1)
+  expect(packets.at(-1)).toMatchObject({ id: 9, result: { answers: {} } })
+  fromServer({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } })
+  await done
+})
+
+it('binds steering to a specific turn and leaves the turn alive on rejection', async () => {
+  const { turn, packets, fromServer, done } = start()
+  let steer!: Parameters<NonNullable<ChatTurn['onSteerReady']>>[0]
+  turn.onSteerReady = (fn) => { steer = fn }
+  fromServer({ id: 2, result: { thread: { id: 'thread' } } })
+  fromServer({ id: 3, result: { turn: { id: 'active' } } })
+  const first = steer('update', [])
+  expect(packets.at(-1)).toMatchObject({ method: 'turn/steer', params: { threadId: 'thread', expectedTurnId: 'active', input: [{ type: 'text', text: 'update' }] } })
+  fromServer({ id: packets.at(-1)?.id, result: { turnId: 'active' } })
+  expect(await first).toBe(true)
+  const second = steer('late', [])
+  fromServer({ id: packets.at(-1)?.id, error: { message: 'Turn changed' } })
+  expect(await second).toBe(false)
+  fromServer({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'active', status: 'completed' } } })
+  await done
+})
+
+const servers = {
+  demo: { command: '/local/example', tools: { update: { approval_mode: 'approve' }, inspect: { approval_mode: 'prompt' } } },
+  strict: { default_tools_approval_mode: 'prompt' },
+  inactive: { enabled: false }
+}
+
+it.each([undefined, 'thread'])('applies scoped MCP approvals without forwarding connection details on thread %s', async (threadId) => {
+  const approve = vi.fn(async () => true)
+  const mcpActivity = vi.fn()
+  const { packets, fromServer, done } = start(threadId, { approve, mcpActivity }, servers)
+  expect(packets.at(-1)?.params).toMatchObject({
+    approvalsReviewer: 'user', sandbox: 'read-only',
+    config: {
+      'features.shell_tool': false, 'features.apps': false,
+      mcp_servers: {
+        demo: { default_tools_approval_mode: 'writes', tools: { update: { approval_mode: 'writes' }, inspect: { approval_mode: 'prompt' } } },
+        strict: { default_tools_approval_mode: 'prompt' }, inactive: { enabled: false }
+      }
+    }
+  })
+  expect(JSON.stringify(packets)).not.toContain('/local/example')
+  fromServer({ id: 2, result: { thread: { id: 'thread' } } })
+  fromServer({ id: 3, result: { turn: { id: 'turn' } } })
+  const params = {
+    threadId: 'thread', turnId: 'turn', serverName: 'demo', mode: 'form',
+    requestedSchema: { type: 'object', properties: {} },
+    _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'update', tool_params: { title: 'Example' } }
+  }
+  const method = 'mcpServer/elicitation/request'
+  fromServer({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'mcpToolCall', server: 'demo', tool: 'update' } } })
+  expect(mcpActivity).toHaveBeenCalledWith('demo · update')
+  fromServer({ method, id: 9, params: { ...params, turnId: 'stale' } })
+  fromServer({ method, id: 10, params: { ...params, mode: 'url' } })
+  expect(packets.at(-1)).toMatchObject({ id: 10, result: { action: 'decline' } })
+  expect(approve).not.toHaveBeenCalled()
+  fromServer({ method, id: 11, params })
+  await vi.waitFor(() => expect(packets.at(-1)).toMatchObject({ id: 11, result: { action: 'accept', content: {}, _meta: null } }))
+  expect(approve).toHaveBeenCalledWith(expect.stringContaining('demo · update'), expect.stringContaining('Example'), expect.any(AbortSignal))
+  approve.mockResolvedValueOnce(false)
+  fromServer({ method, id: 12, params })
+  await vi.waitFor(() => expect(packets.at(-1)).toMatchObject({ id: 12, result: { action: 'decline', content: null } }))
+  fromServer({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } })
+  await done
+})
+
+it('disables configured servers for summaries and leaves worker settings alone', async () => {
+  const summary = start('saved', { mcp: false }, servers)
+  expect(summary.packets.at(-1)?.params).toMatchObject({ config: { mcp_servers: { demo: { enabled: false }, strict: { enabled: false } } } })
+  summary.controller.abort()
+  await expect(summary.done).rejects.toThrow('Stopped')
+  const worker = start(undefined, { worker: true, mcp: undefined })
+  expect(worker.packets.map((p) => p.method)).toEqual(['initialize', 'initialized', 'thread/start'])
+  expect(worker.packets.at(-1)?.params).toMatchObject({ sandbox: 'workspace-write', config: { 'features.shell_tool': true } })
+  expect(worker.packets.at(-1)?.params).not.toHaveProperty('config.mcp_servers')
+  worker.controller.abort()
+  await expect(worker.done).rejects.toThrow('Stopped')
+})

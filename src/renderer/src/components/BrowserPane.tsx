@@ -10,7 +10,7 @@ const empty: BrowserSnapshot = { tabs: [], active: {} }
 export function BrowserPane(): React.JSX.Element | null {
   const workspaceId = useStore((s) => s.selectedWorkspaceId)
   const isWeb = useStore((s) => s.isWeb)
-  const open = useStore((s) => s.browserOpen)
+  const open = useStore((s) => s.browserOpen && !s.chatScope)
   const fraction = useStore((s) => s.browserFraction)
   const obscured = useStore((s) => !!s.dialog || s.settingsOpen || s.paletteOpen || s.overlay !== 'none' || s.drawerOpen || s.panel !== 'closed' || Object.values(s.browserMenus).some(Boolean))
   const [snapshot, setSnapshot] = useState(empty)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { openSpawnDialog, panelHoverEnter, panelHoverLeave, requestDeleteWorkspace, selectAgent, selectWorkspace, togglePanelPinned } from '../actions'
+import { ChatButton } from './Chat'
+import { openChat, openSpawnDialog, panelHoverEnter, panelHoverLeave, requestDeleteWorkspace, selectAgent, selectWorkspace, togglePanelPinned } from '../actions'
 import { activityLabel } from '../activity'
 import { kindOf, useStore } from '../store'
 import { sidebarWorkspaces, terminalNavigation, workspaceNavigation, workspaceStatus, workspaceTerminals } from '../workspaceNavigation'
@@ -16,14 +17,13 @@ export function AgentStrip(): React.JSX.Element | null {
   const agents = useStore((s) => s.agents)
   const statuses = useStore((s) => s.statuses)
   const unread = useStore((s) => s.unread)
-  const selectedId = useStore((s) => s.selectedId)
+  const selectedId = useStore((s) => s.chatScope ? null : s.selectedId)
   const pinned = useStore((s) => s.panelPinned)
   const panelWidth = useStore((s) => s.panelWidth)
   const open = useStore((s) => s.panelPinned || s.panel !== 'closed')
   const [resizing, setResizing] = useState(false)
   const compact = useStore((s) => s.compact)
   if (compact) return <CompactDrawer />
-  if (!projects.length) return null
 
   const navigation = workspaceNavigation(projects, workspaces, agents)
   const railAgents = terminalNavigation(navigation, agents)
@@ -100,10 +100,14 @@ function WorkspaceList({ touch = false }: { touch?: boolean }): React.JSX.Elemen
   const navigation = workspaceNavigation(projects, workspaces, agents)
   const visible = projects.filter((p) => listed.some((w) => w.projectId === p.id))
 
-  if (touch && !visible.length) return <div className="px-2 py-6 text-sm text-zinc-600">No projects yet.</div>
   return <>
+    <div className="mb-3"><ChatButton label /></div>
     {visible.map((project) => <div key={project.id} className={touch ? 'mb-4' : 'mb-3'}>
-      <div className={`mb-1 truncate px-2 text-[11px] font-semibold uppercase tracking-wide ${touch ? 'text-zinc-600' : 'text-zinc-500'}`} title={project.rootPath}>{project.name}</div>
+      <button title={`Chat about ${project.rootPath}`} onClick={() => openChat(project.id)}
+        className="mb-1 flex w-full items-center justify-between gap-1 rounded px-2 py-1 text-[11px] font-semibold text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200">
+        <span className="truncate uppercase tracking-wide">{project.name}</span>
+        <span>Chat</span>
+      </button>
       {listed.filter((w) => w.projectId === project.id).map((workspace) => <WorkspaceRow
         key={workspace.id}
         workspace={workspace}
@@ -118,7 +122,7 @@ function WorkspaceRow({ workspace, index, touch }: { workspace: Workspace; index
   const agents = useStore((s) => s.agents)
   const statuses = useStore((s) => s.statuses)
   const unread = useStore((s) => s.unread)
-  const active = useStore((s) => s.selectedWorkspaceId === workspace.id)
+  const active = useStore((s) => !s.chatScope && s.selectedWorkspaceId === workspace.id)
   const terminals = workspaceTerminals(agents, workspace.id)
   const status = workspaceStatus(terminals, statuses)
   const hasUnread = terminals.some((a) => unread[a.id])
@@ -130,6 +134,7 @@ function WorkspaceRow({ workspace, index, touch }: { workspace: Workspace; index
     <span className={`flex items-center ${touch ? 'gap-3' : 'gap-2'}`}>
       <StatusMark status={status} unread={hasUnread} size={touch ? 12 : 10} />
       <span className="min-w-0 flex-1 truncate">{workspace.kind === 'main' ? 'Main' : workspace.name}</span>
+      {workspace.chatOwner && <span className="text-[11px] text-sky-400">Chat</span>}
       <BrowserTabCount workspaceId={workspace.id} />
       {!touch && workspace.kind === 'worktree' && <span role="button" title="Delete workspace" onClick={(e) => { e.stopPropagation(); void requestDeleteWorkspace(workspace.id) }} className="opacity-0 text-zinc-600 hover:text-red-400 group-hover:opacity-100">×</span>}
       {!touch && index >= 0 && index < 9 && <kbd className="rounded border border-zinc-700/60 px-1 text-[10px] text-zinc-600">{shortcutLabel(String(index + 1))}</kbd>}

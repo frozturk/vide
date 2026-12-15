@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { createWorktree, getDiff, listBranches, listWorktreeBranches, orphanWorktrees, removeWorktree, worktreeStatus } from './git'
+import { checkoutBranches, createWorktree, getDiff, listBranches, listWorktreeBranches, orphanWorktrees, removeWorktree, worktreeStatus } from './git'
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' })
@@ -79,6 +79,9 @@ describe('workspace worktrees', () => {
     const second = await createWorktree(root, 'workspace', 'auth feature')
     expect(first.name).toBe('auth-feature')
     expect(second.name).toBe('auth-feature-2')
+    const checkouts = await checkoutBranches(root)
+    expect(checkouts.get(realpathSync(first.path))).toBe(first.branch)
+    expect(checkouts.get(realpathSync(second.path))).toBe(second.branch)
     expect(await worktreeStatus(first.path, first.baseSha)).toEqual({ dirty: false, hasOwnCommits: false })
 
     writeFileSync(join(first.path, 'README.md'), 'changed\n')
@@ -114,4 +117,25 @@ describe('workspace worktrees', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+})
+
+it('reviews only the worker changes when the selected base differs from Main', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'vide-chat-base-'))
+  try {
+    git(root, 'init', '-b', 'main')
+    git(root, 'config', 'user.email', 'vide@example.test')
+    git(root, 'config', 'user.name', 'Vide Test')
+    git(root, 'commit', '--allow-empty', '-m', 'start')
+    git(root, 'checkout', '-b', 'release')
+    writeFileSync(join(root, 'release.txt'), 'existing work')
+    git(root, 'add', 'release.txt')
+    git(root, 'commit', '-m', 'release')
+    git(root, 'checkout', 'main')
+    const wt = await createWorktree(root, 'codex', 'change', 'release')
+    writeFileSync(join(wt.path, 'worker.txt'), 'new work')
+    git(wt.path, 'add', 'worker.txt')
+    git(wt.path, 'commit', '-m', 'worker')
+    const diff = await getDiff(wt.path, undefined, false, true, wt.baseSha)
+    expect(diff).toMatchObject({ kind: 'ok', files: [{ path: 'worker.txt' }] })
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

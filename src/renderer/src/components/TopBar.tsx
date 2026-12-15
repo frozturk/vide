@@ -4,6 +4,7 @@ import { basename } from '../util'
 import { AgentIcon } from './AgentIcon'
 import { StatusMark } from './StatusMark'
 import { LocalServers } from './LocalServers'
+import { ChatButton } from './Chat'
 import { selectNextAttentionTerminal, setDiffFullFile, toggleOverlay } from '../actions'
 import { activityLabel } from '../activity'
 import logoWhite from '../assets/v-white.svg'
@@ -232,6 +233,7 @@ export function TopBar(): React.JSX.Element {
       </div>
 
       <div className={`flex shrink-0 items-center h-full ${compact ? 'gap-0.5 pr-1.5' : 'gap-1 pr-3'}`} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <ChatButton />
         {isWeb && overlay === 'diff' && (
           <div role="group" aria-label="Diff view" className="mr-1 flex shrink-0 rounded-lg bg-zinc-950 p-0.5 ring-1 ring-zinc-800">
             {([['Changes', false], ['Full file', true]] as const).map(([label, full]) => (

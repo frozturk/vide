@@ -1,9 +1,14 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { codexProvider, readConversation } from './chatCodex'
+import { ChatService } from './chat'
+import { acceptsPrompt } from './chatTools'
+import { parseReferences } from './taskReferences'
+import { isDevelopmentRuntime } from './runtime'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { openFileInIde, openInIde } from './ide'
 import { randomUUID } from 'crypto'
 import { stat } from 'fs/promises'
 import { homedir } from 'os'
-import { basename, resolve } from 'path'
+import { basename, join, resolve } from 'path'
 import type { Agent, AttachRequest, Config, KillRequest, ProjectAddRequest, SpawnRequest, WorkspaceAdoptRequest, WorkspaceCreateRequest, WorkspaceDeleteRequest } from '../shared/types'
 import { configPath, getConfig, reloadConfig, saveConfig } from './config'
 import { defaultShell } from './platform'
@@ -24,14 +29,14 @@ import {
   worktreeStatus
 } from './git'
 import { killLocalServer, listLocalServers } from './ports'
-import { attachPty, canResume, killPty, resizePty, sessionName, spawnPty, viewPty, writePty } from './pty'
+import { describeWorker, sendWorkerMessage, attachPty, canResume, killPty, resizePty, sessionName, spawnPty, viewPty, writePty, resumeCodexPty, takeIdleCodex } from './pty'
 import { loadSession, loadRecent, saveRecent } from './session'
 import type { RecentDir, SessionAgent } from '../shared/types'
 import { loadState, saveState, updateAgents } from './state'
 import { broadcast, DESKTOP } from './clients'
 import { getBrowser, removeBrowserWorkspace } from './browser'
 import { localFileUrl } from './browser-policy'
-import { restartWebServer, revokeDevice, webInfo } from './web'
+import { notifyChat, restartWebServer, revokeDevice, webInfo } from './web'
 
 export type Handler = (arg: any, clientId: string) => unknown
 
@@ -39,7 +44,7 @@ export function buildCommand(template: string): string {
   return template.replace('{prompt}', '').trim()
 }
 
-async function spawnAgent(req: SpawnRequest, clientId: string): Promise<Agent> {
+async function spawnAgent(req: SpawnRequest, clientId: string, prompt?: string): Promise<Agent> {
   const cfg = getConfig()
   const kind = cfg.agentKinds.find((k) => k.id === req.kindId)
   if (!kind) throw new Error(`unknown agent kind: ${req.kindId}`)
@@ -66,7 +71,10 @@ async function spawnAgent(req: SpawnRequest, clientId: string): Promise<Agent> {
   const id = randomUUID()
   const sh = cfg.shell ?? defaultShell()
   const sName = sessionName(id, kind.id, cwd)
-  await spawnPty(clientId, id, sh, buildCommand(kind.command), cwd, kind.id)
+  if (prompt && !acceptsPrompt(kind)) throw new Error('Unsupported worker command')
+  const command = buildCommand(kind.command)
+  if (prompt) await spawnPty(clientId, id, sh, command, cwd, kind.id, prompt)
+  else await spawnPty(clientId, id, sh, command, cwd, kind.id)
   return {
     id,
     workspaceId: req.workspaceId ?? '',
@@ -104,8 +112,99 @@ function toSessionAgent(agent: Agent, workspace?: { path: string; branch?: strin
   return { id: agent.id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd, worktreePath: workspace?.path ?? agent.worktreePath, worktreeBranch: workspace?.branch ?? agent.worktreeBranch, baseSha: workspace ? workspace.baseSha : agent.baseSha, createdAt: agent.createdAt }
 }
 
+async function createWorkspace(req: WorkspaceCreateRequest, clientId: string, prompt?: string, owner?: string) {
+  const references = parseReferences(req.references)
+  const state = await loadState()
+  const project = state.projects.find((p) => p.id === req.projectId)
+  if (!project) throw new Error('Project not found')
+  if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
+  const wt = await createWorktree(project.rootPath, 'workspace', req.name, req.baseBranch)
+  const workspace = {
+    id: randomUUID(), projectId: project.id, name: wt.name, kind: 'worktree' as const,
+    path: wt.path, branch: wt.branch, baseSha: wt.baseSha, createdAt: Date.now(),
+    ...(owner ? { chatOwner: owner } : {}), ...(references.length ? { references } : {})
+  }
+  const latest = await loadState()
+  saveState({ ...latest, workspaces: [...latest.workspaces, workspace] })
+  if (owner) {
+    return { workspace, agent: { id: randomUUID(), workspaceId: workspace.id, cwd: workspace.path, kindId: req.kindId } }
+  }
+  try {
+    const agent = await spawnAgent({ kindId: req.kindId, cwd: workspace.path, workspaceId: workspace.id }, clientId, prompt)
+    const next = await loadState()
+    saveState({ ...next, agents: [...next.agents, toSessionAgent(agent, workspace)] })
+    return { workspace, agent }
+  } catch (err) {
+    return { workspace, launchError: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+let service: ChatService | undefined
+
+function chat(): ChatService {
+  service ??= new ChatService(
+    join(app.getPath('userData'), isDevelopmentRuntime() ? 'chats.dev' : 'chats'),
+    join(homedir(), '.vide', isDevelopmentRuntime() ? 'orchestrator-dev' : 'orchestrator'),
+    {
+      state: loadState,
+      kinds: () => getConfig().agentKinds,
+      describe: describeWorker,
+      send: sendWorkerMessage,
+      transfer: async (agent, scope, threadId) => {
+        const cfg = getConfig()
+        if (!cfg.agentKinds.some((k) => k.id === 'codex' && acceptsPrompt(k))) throw new Error('Switching requires the built-in Codex command')
+        let result
+        if (threadId) {
+          await readConversation(agent.cwd, threadId)
+          await resumeCodexPty(agent, threadId, cfg.shell || defaultShell())
+          result = { threadId }
+        } else result = await takeIdleCodex(agent, readConversation)
+        const state = await loadState()
+        const workspace = state.workspaces.find((w) => w.id === agent.workspaceId)
+        const agents = state.agents.filter((a) => a.id !== agent.id)
+        if (threadId) agents.push({ ...agent, worktreePath: workspace?.kind === 'worktree' ? workspace.path : undefined, worktreeBranch: workspace?.branch, baseSha: workspace?.baseSha })
+        const workspaces = threadId ? state.workspaces : state.workspaces.map((w) =>
+          w.id === agent.workspaceId && !w.chatOwner ? { ...w, chatOwner: scope } : w)
+        saveState({ ...state, agents, workspaces })
+        broadcast('state:changed', null)
+        return result
+      },
+      start: async (req, prompt, owner) => {
+        const result = await createWorkspace(req, DESKTOP, prompt, owner)
+        broadcast('state:changed', null)
+        return result
+      }
+    },
+    (event) => { broadcast('chat:changed', event); notifyChat(event) },
+    codexProvider
+  )
+  return service
+}
+
+let chatTimer: NodeJS.Timeout | undefined
+export function startChats(): void {
+  const instance = chat()
+  void instance.restore().catch(console.error)
+  chatTimer = setInterval(() => { void instance.tick().catch(console.error) }, 2000)
+}
+
+export function stopChats(): void {
+  clearInterval(chatTimer)
+  service?.close()
+}
+
 export function createHandlers(win: BrowserWindow): Record<string, Handler> {
   return {
+    'chat:models': () => chat().provider.models(),
+    'chat:pending': () => chat().pending(),
+    'chat:get': (p) => chat().get(p.scope),
+    'chat:send': (p) => chat().send(p.scope, p.text, p.settings, p.attachments, p.mode),
+    'chat:queue': (p) => chat().queueAction(p.scope, p.id, p.action),
+    'chat:switch': (p) => chat().switchMode(p.scope, p.agentId, p.destination),
+    'chat:workerSend': (p) => chat().workerSend(p.scope, p.agentId, p.text),
+    'chat:stop': (p) => chat().stop(p.scope, p.agentId),
+    'chat:reset': (p) => chat().reset(p.scope),
+    'chat:decide': (p) => chat().decide(p.scope, p.id, p.allow),
     'browser:snapshot': () => getBrowser().snapshot(),
     'browser:open': (p) => getBrowser().open(p.workspaceId, p.url),
     'browser:select': (p) => getBrowser().select(p.workspaceId, p.tabId),
@@ -191,33 +290,18 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       const workspaceIds = new Set(state.workspaces.filter((w) => w.projectId === p.projectId).map((w) => w.id))
       if (state.workspaces.some((w) => w.projectId === p.projectId && w.kind === 'worktree')) throw new Error('Delete isolated workspaces first')
       if (state.agents.some((a) => a.workspaceId && workspaceIds.has(a.workspaceId))) throw new Error('Close project terminals first')
+      service?.stop(p.projectId)
       for (const id of workspaceIds) removeBrowserWorkspace(id)
       saveState({ ...state, projects: state.projects.filter((x) => x.id !== p.projectId), workspaces: state.workspaces.filter((w) => w.projectId !== p.projectId) })
     },
-    'workspace:create': async (req: WorkspaceCreateRequest, clientId) => {
-      const state = await loadState()
-      const project = state.projects.find((p) => p.id === req.projectId)
-      if (!project) throw new Error('Project not found')
-      if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
-      const wt = await createWorktree(project.rootPath, 'workspace', req.name, req.baseBranch)
-      const workspace = { id: randomUUID(), projectId: project.id, name: wt.name, kind: 'worktree' as const, path: wt.path, branch: wt.branch, baseSha: wt.baseSha, createdAt: Date.now() }
-      saveState({ ...state, workspaces: [...state.workspaces, workspace] })
-      try {
-        const agent = await spawnAgent({ kindId: req.kindId, cwd: workspace.path, workspaceId: workspace.id }, clientId)
-        const next = await loadState()
-        saveState({ ...next, agents: [...next.agents, toSessionAgent(agent, workspace)] })
-        return { workspace, agent }
-      } catch (err) {
-        return { workspace, launchError: err instanceof Error ? err.message : String(err) }
-      }
-    },
+    'workspace:create': createWorkspace,
     'workspace:adopt': async (req: WorkspaceAdoptRequest, clientId) => {
       const state = await loadState()
       const project = state.projects.find((p) => p.id === req.projectId)
       if (!project) throw new Error('Project not found')
       if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
       const active = new Set(state.agents.map((a) => a.workspaceId))
-      const livePaths = state.workspaces.filter((w) => w.kind === 'worktree' && active.has(w.id)).map((w) => w.path)
+      const livePaths = state.workspaces.filter((w) => w.kind === 'worktree' && (w.chatOwner || active.has(w.id))).map((w) => w.path)
       const orphan = (await orphanWorktrees(project.rootPath, livePaths)).find((w) => w.path === req.path)
       if (!orphan) throw new Error('Worktree is already managed or is not a Vide worktree')
       const existing = state.workspaces.find((w) => w.path === orphan.path)
@@ -237,6 +321,7 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       const workspace = state.workspaces.find((w) => w.id === req.workspaceId)
       if (!workspace) throw new Error('Workspace not found')
       if (workspace.kind === 'main') throw new Error('The Main workspace cannot be deleted')
+      if (service?.busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
       const info = await worktreeStatus(workspace.path, workspace.baseSha)
       if ((info.dirty || info.hasOwnCommits) && !req.force) throw new Error('Workspace has changes or commits; force confirmation required')
       const owned = state.agents.filter((a) => a.workspaceId === workspace.id)
@@ -256,13 +341,18 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       if (req.worktree) return removeWorktree(req.worktree)
       return { branchKept: false }
     },
-    'git:orphanWorktrees': (p: { cwd: string; livePaths: string[] }) => orphanWorktrees(p.cwd, p.livePaths),
+    'git:orphanWorktrees': (p: { cwd: string; livePaths: string[] }) => loadState().then((state) =>
+      orphanWorktrees(p.cwd, [...p.livePaths, ...state.workspaces.filter((w) => w.chatOwner).map((w) => w.path)])),
     'git:deleteOrphan': async (p: { path: string }) => {
+      if ((await loadState()).workspaces.some((w) => w.path === p.path && service?.busy(w.id))) throw new Error('Stop the chat worker first')
       await removeWorktree({ path: p.path, force: true, deleteBranch: false })
       const state = await loadState()
       saveState({ ...state, workspaces: state.workspaces.filter((w) => w.path !== p.path) })
     },
-    'diff:get': (p: { cwd: string; ref?: string; full?: boolean; allChanges?: boolean }) => getDiff(p.cwd, p.ref, p.full, p.allChanges),
+    'diff:get': async (p: { cwd: string; ref?: string; full?: boolean; allChanges?: boolean }) => {
+      const base = p.allChanges ? (await loadState()).workspaces.find((w) => w.path === p.cwd)?.baseSha : undefined
+      return getDiff(p.cwd, p.ref, p.full, p.allChanges, base)
+    },
     'diff:statusHash': (p: { cwd: string }) => statusHash(p.cwd),
     'git:log': (p: { cwd: string; skip?: number }) => gitLog(p.cwd, p.skip),
     'git:summary': (p: { cwd: string }) => gitSummary(p.cwd),

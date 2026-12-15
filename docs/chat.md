@@ -1,0 +1,153 @@
+[← Vide](../README.md)
+
+# Vide Chat
+
+When no agents are running, type at the bottom of the startup page to
+message **All projects**. The agent buttons and recent folders stay in the
+middle until you send.
+
+Chat opens first on phones. On desktop, select **Vide Chat** in the sidebar
+or command palette, or click the speech bubble in the toolbar. Choose
+**Terminals** to return to the last workspace.
+
+Install and sign in to a recent Codex CLI on the computer running Vide.
+Chat uses the CLI's app server. The first message starts Codex in the
+background. Click the model name below the composer to select a model and
+reasoning effort from the installed CLI. Settings apply to the next message.
+
+## Use connected services
+
+The coordinator uses enabled MCP servers from Codex's configuration for
+the conversation's working directory. For example, with Linear connected,
+ask “Which of my open Linear issues are urgent?” Existing conversations
+pick up the configuration on the next message.
+
+Tools marked read-only by the server can run without a prompt. Vide asks
+for one-time approval of writes and unmarked tools. Stricter prompt settings
+still apply. Check the server, tool and arguments before approving. Only
+connect trusted servers. A project chat limits Vide's workspace tools,
+but an MCP service can access whatever its connected account allows.
+
+The coordinator keeps shell access, Codex apps and plugin discovery off.
+Automatic summaries run without configured MCP servers. Sign in through
+Codex on the desktop if a service needs authentication.
+
+## Find local work for an issue
+
+Ask “Which of my open issues already have a workspace?” Vide asks the
+coordinator to check the workspaces in the current chat scope when listing
+external issues, tasks and pull requests. Choose **All projects** to check
+across repositories. The coordinator can link to the original issue, a
+workspace, its diff or a running agent from the reply.
+
+When you approve a new workspace for an issue, the approval card shows
+the source references. Vide saves the provider, task ID, title and URL
+with the workspace. The links stay there when you clear chat history.
+If another workspace in that project already has the same URL, the
+approval card warns you before you create a duplicate.
+
+A matching saved URL confirms the association. Branch names, workspace
+names and worker assignments can suggest matches for older worktrees.
+Vide leaves those suggestions unconfirmed and does not change the issue
+or save a link based on a guess. Open the diff to verify the changes.
+
+## Choose a conversation
+
+**All projects** has its own conversation in a scratch directory at
+`~/.vide/orchestrator`. Pick a project at the top to switch to a separate
+conversation in that project's root folder. A project chat's Vide tools only
+show and target that project's workspaces. Use the original chat for follow-ups
+to its chat workers.
+
+Try these messages after opening a project.
+
+- “Which agents need my input?”
+- “Summarize the changes in @quick-search.”
+- “Start two Codex workers to try different ways of fixing sidebar scrolling. Compare their results when both are finished.”
+- “Ask Claude in @map-layers to run the tests.”
+
+Type `@` to select a workspace. Use **+** to attach up to four text files
+or PNG, JPEG or WebP images to the coordinator, up to 3 MB total after
+encoding. Text files are limited to 64,000 characters each. Check the prompt
+before delegating. Workers receive the approved prompt, without attachments.
+
+## Send a follow-up
+
+While Vide is replying, choose **Steer now** to add context to the current
+Codex turn or **Queue next** to wait for a separate reply. Cmd+Enter or
+Ctrl+Enter reverses the selection for one message. Vide remembers the mode
+on this device. During startup and summaries, or after you change settings,
+follow-ups wait in the queue. A correction that Codex declines also waits.
+
+The desktop holds up to ten queued messages per conversation in memory.
+Paired devices can remove one or send it into the active turn with **Steer**.
+Messages run in order after successful turns. A stop or error pauses the
+queue. Choose **Send now** on a queued message to resume. Quitting the
+desktop app discards the queue, including unsent attachments.
+
+## Track tasks and review results
+
+Vide shows the destination and prompt before starting a worker or sending
+a follow-up. **Approve** runs the action once. **Decline** cancels that
+request. Paired browsers and the desktop share these decisions.
+
+New tasks start in a fresh Git worktree based on Main's current commit.
+By default, new Codex workers run in chat. Open their cards to see results,
+answer questions or stop a worker. Type in the worker card to send a
+follow-up straight to that worker. Workers can edit their own checkout.
+Review command requests before approving. The coordinator uses read-only
+mode. **Stop** in the composer interrupts only its current turn.
+
+Claude Code and existing terminal agents continue in their terminals.
+Turn off **Run new Codex workers in chat** under the model name to launch
+Codex in a terminal too. Terminal follow-ups require an idle session with
+[status and recovery hooks](workspaces.md#status-and-hooks). Answer terminal
+permission prompts there. **Stop tracking** leaves the terminal running.
+
+### Switch a Codex session
+
+For an idle built-in Codex terminal with recovery hooks, select **Chat** in
+the terminal tab bar. After confirmation, Vide closes the terminal and opens
+a worker card in its original chat or the current project chat. Unsent terminal
+input is lost. The card shows the latest exchange. Codex keeps the thread
+and working directory, including when you started the terminal on Main.
+Select **Continue in terminal** on an idle worker card to resume that thread
+in a terminal. The coordinator stays in Vide Chat.
+
+Vide tracks tasks delegated in a single message as a group. When the group
+finishes, Vide requests one extra model turn to summarize results in the
+original chat. This turn cannot start or message workers through Vide.
+Turn off **Summarize each group when finished** before sending to skip it.
+An unconfirmed result means the terminal didn't provide a completion signal.
+Verify the diff and tests before relying on a worker's report.
+
+Expand inspection results to see patch excerpts. Use **View diff** for the
+workspace diff. **All changes vs base** includes committed changes since the
+workspace was created when its starting commit is known.
+
+## History and access
+
+Keep Vide running and your computer awake while using [web access](web-access.md).
+Closing the phone page doesn't stop the work. Summaries appear in chat.
+Quitting Vide interrupts active chat
+turns and chat workers and cancels pending approvals. Check progress before
+continuing an interrupted task. Terminal sessions use the usual recovery flow.
+
+For push alerts, open **Chat settings** on the paired web device over HTTPS
+and enable **Notify this device about questions and task results**. On
+iPhone, first [add Vide to your Home Screen](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+and launch it there. Alerts are opt-in per device. Vide sends an event type
+and chat scope ID through the browser's push service. Lock-screen messages
+omit task and project names, prompts and code. Tap to open the chat. Turn
+alerts off in the same menu or revoke the device in Web access.
+
+Vide stores up to 150 recent messages, tracked task details and Codex
+thread IDs in the app data folder under `chats/`. **New chat** clears this
+conversation and its task cards in Vide. Worktrees stay on disk. Codex
+manages its own conversation history separately.
+
+Messages, attachments, worker results and requested diff excerpts can go to
+the configured Codex provider. Vide's transcript stores attachment names.
+Use **All projects** only when you want the same conversation to have context
+from different projects. Devices paired with Vide can read chats and approve
+requests.

@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync } from 'fs'
+import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import type { AgentKind } from '../shared/types'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -31,6 +31,11 @@ export function conversationId(info: string, agentId: string): string | null {
   } catch {
     return null
   }
+}
+
+export function rememberConversation(info: string, agentId: string, threadId: string): void {
+  if (!UUID.test(agentId) || !UUID.test(threadId)) throw new Error('Invalid conversation ID')
+  writeFileSync(resumeFile(info, agentId), threadId, { mode: 0o600 })
 }
 
 export function resumeCommand(info: string, agentId: string, kind: Pick<AgentKind, 'id' | 'command'>): string | null {

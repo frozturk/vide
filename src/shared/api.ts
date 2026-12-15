@@ -6,6 +6,19 @@ export type Subscribe = (channel: string, cb: (payload: any) => void) => () => v
 
 export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
   return {
+    chatModels: () => invoke('chat:models'),
+    chatPushInfo: () => invoke('chat:pushInfo'),
+    chatPushSet: (subscription) => invoke('chat:pushSet', subscription),
+    chatPending: () => invoke('chat:pending'),
+    chatGet: (scope) => invoke('chat:get', { scope }),
+    chatSend: (scope, text, settings, attachments, mode) => invoke('chat:send', { scope, text, settings, attachments, mode }),
+    chatQueue: (scope, id, action) => invoke('chat:queue', { scope, id, action }),
+    chatStop: (scope, agentId) => invoke('chat:stop', { scope, agentId }),
+    chatSwitch: (scope, agentId, destination) => invoke('chat:switch', { scope, agentId, destination }),
+    chatWorkerSend: (scope, agentId, text) => invoke('chat:workerSend', { scope, agentId, text }),
+    chatReset: (scope) => invoke('chat:reset', { scope }),
+    chatDecide: (scope, id, allow) => invoke('chat:decide', { scope, id, allow }),
+    onChatChanged: (cb) => on('chat:changed', cb),
     browserSnapshot: () => invoke('browser:snapshot'),
     browserOpen: (workspaceId, url) => invoke('browser:open', { workspaceId, url }),
     browserSelect: (workspaceId, tabId) => invoke('browser:select', { workspaceId, tabId }),
