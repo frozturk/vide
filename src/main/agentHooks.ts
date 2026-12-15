@@ -54,9 +54,13 @@ export function shellQuote(s: string): string {
 type Agent = 'claude' | 'codex'
 type Hook = { type: 'command'; command: string; args?: string[]; commandWindows?: string }
 
+function commandHook(bin: string, args: string[], agent: Agent): Hook {
+  if (agent === 'claude') return { type: 'command', command: bin, args }
+  return { type: 'command', command: `${shellQuote(bin)} ${args.join(' ')}`, commandWindows: `& '${bin.replace(/'/g, "''")}' ${args.join(' ')}` }
+}
+
 export function hookEntry(bin: string, value: HookValue, agent: Agent): Hook {
-  if (agent === 'claude') return { type: 'command', command: bin, args: ['hook', value] }
-  return { type: 'command', command: `${shellQuote(bin)} hook ${value}`, commandWindows: `& '${bin.replace(/'/g, "''")}' hook ${value}` }
+  return commandHook(bin, ['hook', value], agent)
 }
 
 export type Reply = { text: string; at: number }
@@ -78,20 +82,24 @@ function isVideGroup(group: HookGroup): boolean {
   }))
 }
 
-export function mergeHooks(config: HookConfig, events: HookEvent[], bin: string, agent: Agent): HookConfig {
+export function mergeHooks(config: HookConfig, events: HookEvent[], bin: string, agent: Agent, sessionBin?: string): HookConfig {
   const hooks: Record<string, HookGroup[]> = {}
   for (const [event, groups] of Object.entries(config.hooks ?? {})) {
     const kept = (Array.isArray(groups) ? groups : []).filter((g) => !isVideGroup(g))
     if (kept.length) hooks[event] = kept
   }
   for (const { event, matcher, value } of events) {
-    const group = { ...(matcher ? { matcher } : {}), hooks: [hookEntry(bin, value, agent)] }
+    const commands = [hookEntry(bin, value, agent)]
+    if (sessionBin && (event === 'SessionStart' || event === 'UserPromptSubmit')) {
+      commands.push(commandHook(sessionBin, [agent], agent))
+    }
+    const group = { ...(matcher ? { matcher } : {}), hooks: commands }
     hooks[event] = [...(hooks[event] ?? []), group]
   }
   return { ...config, hooks }
 }
 
-function installInto(file: string, events: HookEvent[], bin: string, agent: Agent): void {
+function installInto(file: string, events: HookEvent[], bin: string, agent: Agent, sessionBin: string): void {
   if (!existsSync(dirname(file))) return
   let config: HookConfig = {}
   let before = ''
@@ -104,21 +112,21 @@ function installInto(file: string, events: HookEvent[], bin: string, agent: Agen
       return
     }
   }
-  const after = JSON.stringify(mergeHooks(config, events, bin, agent), null, 2) + '\n'
+  const after = JSON.stringify(mergeHooks(config, events, bin, agent, sessionBin), null, 2) + '\n'
   if (after === before) return
   const tmp = `${file}.vide-tmp`
   writeFileSync(tmp, after, 'utf8')
   renameSync(tmp, file)
 }
 
-export function installAgentHooks(bin: string): void {
+export function installAgentHooks(bin: string, sessionBin: string): void {
   const home = homedir()
   for (const [file, events, agent] of [
     [join(home, '.claude', 'settings.json'), CLAUDE_EVENTS, 'claude'],
     [join(home, '.codex', 'hooks.json'), CODEX_EVENTS, 'codex']
   ] as const) {
     try {
-      installInto(file, events, bin, agent)
+      installInto(file, events, bin, agent, sessionBin)
     } catch (err) {
       console.error('[vide/hooks] install failed:', file, err)
     }

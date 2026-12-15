@@ -73,10 +73,11 @@ async function bootstrap(): Promise<void> {
 
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
 
-  window.vide.onPtyExit(({ agentId }) => {
+  window.vide.onPtyExit(({ agentId, resumable }) => {
     const s = useStore.getState()
     const agent = s.agents.find((a) => a.id === agentId)
     if (!agent) return
+    if (resumable) return actions.showInterrupted(agentId)
     if (s.workspaces.find((w) => w.id === agent.workspaceId)?.kind === 'worktree') {
       useStore.setState({ statuses: { ...s.statuses, [agentId]: 'exited' } })
       return

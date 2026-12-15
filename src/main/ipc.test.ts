@@ -6,7 +6,7 @@ import type { BrowserWindow } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
 import { configFor, wireIpc } from './ipc'
-import { spawnPty } from './pty'
+import { attachPty, canResume, spawnPty } from './pty'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
@@ -22,11 +22,11 @@ vi.mock('./state', () => ({
   updateAgents: vi.fn()
 }))
 vi.mock('./config', () => ({
-  getConfig: () => ({ agentKinds: [{ id: 'shell', command: '' }], shell: '/bin/zsh' }),
+  getConfig: () => ({ agentKinds: [{ id: 'shell', command: '' }, { id: 'claude', command: 'claude {prompt}' }], shell: '/bin/zsh' }),
   configPath: vi.fn(), reloadConfig: vi.fn(), saveConfig: vi.fn()
 }))
 vi.mock('./pty', () => ({
-  spawnPty: vi.fn(), sessionName: () => 'test-session', attachPty: vi.fn(),
+  spawnPty: vi.fn(), sessionName: () => 'test-session', attachPty: vi.fn(), canResume: vi.fn(),
   killPty: vi.fn(), resizePty: vi.fn(), writePty: vi.fn()
 }))
 
@@ -40,6 +40,29 @@ beforeEach(() => {
   wireIpc({} as BrowserWindow)
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+describe('conversation recovery', () => {
+  it('keeps a failed resume for the next launch without relaunching on every attach', async () => {
+    const saved = { id: 'a', cwd: root, kindId: 'claude', workspaceId: 'w', createdAt: 123 }
+    mocks.state.agents = [saved]
+    vi.mocked(attachPty).mockResolvedValueOnce(false)
+    vi.mocked(canResume).mockReturnValueOnce(true)
+    expect(await invoke('agent:attach', saved)).toMatchObject({ ...saved, resumeFailed: true })
+    expect(mocks.state.agents).toEqual([saved])
+    expect(spawnPty).not.toHaveBeenCalled()
+    await invoke('agent:kill', { agentId: saved.id })
+    expect(mocks.state.agents).toEqual([])
+  })
+
+  it('still removes a missing shell without a conversation', async () => {
+    const saved = { id: 'a', cwd: root, kindId: 'shell' }
+    mocks.state.agents = [saved]
+    vi.mocked(attachPty).mockResolvedValueOnce(false)
+    vi.mocked(canResume).mockReturnValueOnce(false)
+    expect(await invoke('agent:attach', saved)).toBeNull()
+    expect(mocks.state.agents).toEqual([])
+  })
+})
 
 describe('folder projects', () => {
   it.each([
