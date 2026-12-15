@@ -3,13 +3,61 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { checkoutBranches, createWorktree, getDiff, listBranches, listWorktreeBranches, orphanWorktrees, removeWorktree, worktreeStatus } from './git'
+import { checkoutStatus, createWorktree, getDiff, gitSummary, listBranches, listWorktreeBranches, originRepository, orphanWorktrees, removeWorktree, worktreeStatus } from './git'
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' })
 }
 
 describe('workspace worktrees', () => {
+  it('only shares repository identity for supported origin URLs', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-origin-'))
+    try {
+      git(root, 'init')
+      expect(await originRepository(root)).toBeNull()
+      for (const remote of ['git@host.test:org/repo.git', 'https://user:example@host.test/org/repo.git?x=private', 'ssh://git@host.test/org/repo']) {
+        git(root, 'config', 'remote.origin.url', remote)
+        expect(await originRepository(root)).toBe('host.test/org/repo')
+      }
+      git(root, 'config', 'remote.origin.url', '/tmp/local/repo')
+      expect(await originRepository(root)).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('distinguishes unavailable, detached, dirty and diverged checkouts', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-status-'))
+    try {
+      expect(await checkoutStatus(root)).toBeNull()
+      git(root, 'init', '-b', 'main')
+      git(root, 'config', 'user.email', 'vide@example.test')
+      git(root, 'config', 'user.name', 'Vide Test')
+      expect(await checkoutStatus(root)).toMatchObject({ branch: 'main', head: null, dirty: false, ahead: null, behind: null })
+      git(root, 'commit', '--allow-empty', '-m', 'base')
+      git(root, 'branch', 'base')
+      git(root, 'branch', '--set-upstream-to=base')
+      git(root, 'commit', '--allow-empty', '-m', 'local')
+      expect(await gitSummary(root)).toMatchObject({ ahead: 1, behind: 0, dirty: false })
+      git(root, 'checkout', 'base')
+      git(root, 'commit', '--allow-empty', '-m', 'remote')
+      git(root, 'checkout', 'main')
+      writeFileSync(join(root, 'new'), 'staged')
+      git(root, 'add', 'new')
+      writeFileSync(join(root, 'new'), 'changed')
+      writeFileSync(join(root, 'other'), 'untracked')
+      expect(await checkoutStatus(root)).toMatchObject({
+        branch: 'main', upstream: 'base', head: expect.stringMatching(/^[a-f0-9]+$/), ahead: 1, behind: 1,
+        dirty: true, modified: 1, staged: 1, untracked: 1
+      })
+      git(root, 'checkout', '--detach')
+      expect(await checkoutStatus(root)).toMatchObject({ branch: null, upstream: null, ahead: null, behind: null })
+      expect((await gitSummary(root)).branch).toBe('HEAD')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('lists untracked files inside new folders', async () => {
     const root = mkdtempSync(join(tmpdir(), 'vide-untracked-test-'))
     try {
@@ -79,9 +127,8 @@ describe('workspace worktrees', () => {
     const second = await createWorktree(root, 'workspace', 'auth feature')
     expect(first.name).toBe('auth-feature')
     expect(second.name).toBe('auth-feature-2')
-    const checkouts = await checkoutBranches(root)
-    expect(checkouts.get(realpathSync(first.path))).toBe(first.branch)
-    expect(checkouts.get(realpathSync(second.path))).toBe(second.branch)
+    expect(await checkoutStatus(first.path)).toMatchObject({ branch: first.branch, dirty: false })
+    expect(await checkoutStatus(second.path)).toMatchObject({ branch: second.branch, dirty: false })
     expect(await worktreeStatus(first.path, first.baseSha)).toEqual({ dirty: false, hasOwnCommits: false })
 
     writeFileSync(join(first.path, 'README.md'), 'changed\n')

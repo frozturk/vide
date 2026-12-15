@@ -45,6 +45,7 @@ export interface Project {
 
 export interface TaskReference {
   provider: string
+  type?: 'issue' | 'pr' | 'other'
   id: string
   url: string
   title: string

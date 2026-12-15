@@ -27,6 +27,9 @@ beforeEach(() => {
   }
   workers = {
     state: async () => state,
+    saveReferences: vi.fn((workspace, references) => {
+      state.workspaces = state.workspaces.map((w) => w === workspace ? { ...w, references } : w)
+    }),
     kinds: () => [{ id: 'codex', name: 'Codex', color: '', command: 'codex --no-daemon {prompt}' }],
     describe: () => ({ state: 'idle' }),
     start: vi.fn(async () => ({ workspace: state.workspaces[0], agent: state.agents[0] })),
@@ -172,6 +175,7 @@ it('waits for the whole group, ignores stale replies and summarizes once without
   expect(turn.prompt).toContain('built')
   expect(turn.prompt).toContain('done')
   await expect(turn.call('vide_start', {})).rejects.toThrow('read-only')
+  await expect(turn.call('vide_link', {})).rejects.toThrow('read-only')
   await expect(turn.call('vide_send', {})).rejects.toThrow('read-only')
   service.stop('all')
   await service.tick()
@@ -331,6 +335,44 @@ it('cross-checks scoped workspaces, labels tentative matches and includes local 
   expect(state.workspaces[0].references).toBeUndefined()
   state.workspaces[0].references = [ref]
   expect((await query()).workspaces).toMatchObject([{ references: [ref], matches: [{ match: 'linked' }] }])
+  service.stop('one')
+})
+
+it('links and unlinks only approved references and shows the stored details on removal', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'Link the PR')
+  const turn = await started
+  const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
+  const pr = { provider: 'github', id: 'a/b#4', type: 'pr', title: 'Fix sidebar', url: 'https://example.test/a/b/pull/4' }
+  state.workspaces[0].references = [issue]
+  const args = { action: 'link', workspaceId: 'one', references: [pr, pr, issue] }
+  await expect(turn.call('vide_link', { ...args, workspaceId: 'two' })).rejects.toThrow('unavailable')
+  await expect(turn.call('vide_link', { ...args, action: 'delete' })).rejects.toThrow()
+  await expect(turn.call('vide_link', { ...args, references: [] })).rejects.toThrow()
+  expect((await service.get('one')).approvals).toHaveLength(0)
+  const denied = turn.call('vide_link', args)
+  const card = (await service.get('one')).approvals[0]
+  expect(card.title).toContain('one / Main')
+  expect(card.text).toContain(pr.url)
+  expect(card.text).not.toContain(issue.url)
+  await service.decide('one', card.id, false)
+  await expect(denied).rejects.toThrow('declined')
+  expect(workers.saveReferences).not.toHaveBeenCalled()
+  const approved = turn.call('vide_link', args)
+  await service.decide('one', (await service.get('one')).approvals[0].id, true)
+  expect(await approved).toMatchObject({ changed: true, references: [issue, pr] })
+  expect(await turn.call('vide_link', args)).toMatchObject({ changed: false })
+  expect(await turn.call('vide_list', { references: [pr] })).toMatchObject({
+    projects: [{ repository: null }], workspaces: [{ git: null, references: [issue, pr], matches: [{ match: 'linked' }] }]
+  })
+  const unlink = turn.call('vide_link', { ...args, action: 'unlink', references: [{ ...pr, title: 'Different title' }] })
+  const remove = (await service.get('one')).approvals[0]
+  expect(remove.text).toContain(pr.title)
+  expect(remove.text).not.toContain('Different title')
+  await service.decide('one', remove.id, true)
+  await unlink
+  expect(state.workspaces[0].references).toEqual([issue])
+  expect(workers.saveReferences).toHaveBeenCalledTimes(2)
   service.stop('one')
 })
 

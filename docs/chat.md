@@ -51,6 +51,23 @@ names and worker assignments can suggest matches for older worktrees.
 Vide leaves those suggestions unconfirmed and does not change the issue
 or save a link based on a guess. Open the diff to verify the changes.
 
+To confirm a match, ask “Link ENG-142 and PR #42 to @quick-search.”
+Check the workspace, titles and URLs before approving. To remove an
+association, ask “Unlink PR #42 from @quick-search.” Both actions only
+change the links stored by Vide. Each workspace can hold up to eight links.
+Older Codex conversations may lack the linking tool. You can use a fresh
+conversation in another scope that includes the workspace, or choose
+**New chat** if you're ready to clear that conversation and its task cards.
+
+Ask “Which of my tasks have a failing check or need review?” Vide reads
+the current branch, commit and working tree status locally. It shares the
+origin host and repository path with the coordinator when available. Git
+ahead and behind counts use the last known upstream, without fetching.
+The coordinator can look up matching PRs and check issue status, reviews,
+CI and merges through connected MCP services on demand. A merged PR with
+a clean, idle worktree may prompt a cleanup suggestion. You decide
+whether to remove the worktree.
+
 ## Choose a conversation
 
 **All projects** has its own conversation in a scratch directory at

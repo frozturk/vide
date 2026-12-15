@@ -32,7 +32,7 @@ import { killLocalServer, listLocalServers } from './ports'
 import { describeWorker, sendWorkerMessage, attachPty, canResume, killPty, resizePty, sessionName, spawnPty, viewPty, writePty, resumeCodexPty, takeIdleCodex } from './pty'
 import { loadSession, loadRecent, saveRecent } from './session'
 import type { RecentDir, SessionAgent } from '../shared/types'
-import { loadState, saveState, updateAgents } from './state'
+import { loadState, saveState, saveWorkspaceReferences, updateAgents } from './state'
 import { broadcast, DESKTOP } from './clients'
 import { getBrowser, removeBrowserWorkspace } from './browser'
 import { localFileUrl } from './browser-policy'
@@ -147,6 +147,10 @@ function chat(): ChatService {
     join(homedir(), '.vide', isDevelopmentRuntime() ? 'orchestrator-dev' : 'orchestrator'),
     {
       state: loadState,
+      saveReferences: (workspace, references) => {
+        saveWorkspaceReferences(workspace, references)
+        broadcast('state:changed', null)
+      },
       kinds: () => getConfig().agentKinds,
       describe: describeWorker,
       send: sendWorkerMessage,
@@ -304,9 +308,11 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       const livePaths = state.workspaces.filter((w) => w.kind === 'worktree' && (w.chatOwner || active.has(w.id))).map((w) => w.path)
       const orphan = (await orphanWorktrees(project.rootPath, livePaths)).find((w) => w.path === req.path)
       if (!orphan) throw new Error('Worktree is already managed or is not a Vide worktree')
-      const existing = state.workspaces.find((w) => w.path === orphan.path)
+      const latest = await loadState()
+      if (!latest.projects.some((p) => p.id === project.id)) throw new Error('Project not found')
+      const existing = latest.workspaces.find((w) => w.path === orphan.path)
       const workspace = existing ?? { id: randomUUID(), projectId: project.id, name: orphan.path.split('/').pop() || orphan.branch, kind: 'worktree' as const, path: orphan.path, branch: orphan.branch, createdAt: Date.now() }
-      if (!existing) saveState({ ...state, workspaces: [...state.workspaces, workspace] })
+      if (!existing) saveState({ ...latest, workspaces: [...latest.workspaces, workspace] })
       try {
         const agent = await spawnAgent({ kindId: req.kindId, cwd: workspace.path, workspaceId: workspace.id }, clientId)
         const next = await loadState()
@@ -328,7 +334,8 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       for (const agent of owned) await killPty(agent.id)
       const result = await removeWorktree({ path: workspace.path, branch: workspace.branch, force: info.dirty, deleteBranch: req.deleteBranch })
       removeBrowserWorkspace(workspace.id)
-      saveState({ ...state, workspaces: state.workspaces.filter((w) => w.id !== workspace.id), agents: state.agents.filter((a) => a.workspaceId !== workspace.id) })
+      const latest = await loadState()
+      saveState({ ...latest, workspaces: latest.workspaces.filter((w) => w.id !== workspace.id), agents: latest.agents.filter((a) => a.workspaceId !== workspace.id) })
       return result
     },
     'recent:load': () => loadRecent(),

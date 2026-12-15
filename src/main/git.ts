@@ -226,18 +226,20 @@ export async function removeWorktree(opts: {
   return { branchKept: !!opts.branch }
 }
 
-// Read the current checkouts in one call per repository. Listing for chat
-// must not prune or adopt worktrees.
-export async function checkoutBranches(cwd: string): Promise<Map<string, string>> {
-  const out = await git(cwd, ['worktree', 'list', '--porcelain', '-z'])
-  const branches = new Map<string, string>()
-  for (const block of out.split('\0\0')) {
-    const [path, ...fields] = block.split('\0')
-    if (!path.startsWith('worktree ')) continue
-    const branch = fields.find((s) => s.startsWith('branch refs/heads/'))
-    branches.set(resolve(path.slice('worktree '.length)), branch?.slice('branch refs/heads/'.length) ?? '')
+// Only share a repository identifier. The raw remote may contain credentials,
+// query parameters or local filesystem paths.
+export async function originRepository(cwd: string): Promise<string | null> {
+  try {
+    const remote = (await git(cwd, ['remote', 'get-url', 'origin'])).trim()
+    const scp = remote.match(/^(?:[\w.-]+@)?([\w.-]+):([\w.-]+\/[\w./-]+)$/)
+    const url = new URL(scp ? `ssh://${scp[1]}/${scp[2]}` : remote)
+    if (!['ssh:', 'http:', 'https:', 'git:'].includes(url.protocol)) return null
+    const path = url.pathname.replace(/\/$/, '').replace(/\.git$/, '')
+    if (!/^\/[\w.-]+(?:\/[\w.-]+)+$/.test(path)) return null
+    return url.host + path
+  } catch {
+    return null
   }
-  return branches
 }
 
 export async function orphanWorktrees(cwd: string, livePaths: string[]): Promise<OrphanWorktree[]> {
@@ -533,47 +535,50 @@ async function untrackedDiff(root: string, path: string): Promise<DiffFile> {
   }
 }
 
-export async function gitSummary(cwd: string): Promise<GitSummary> {
-  const root = await repoRoot(cwd).catch(() => null)
-  if (!root) {
-    return { branch: null, dirty: false, ahead: 0, behind: 0, modified: 0, staged: 0, untracked: 0 }
-  }
-  const branch = await currentBranch(cwd).catch(() => null)
-  let status = ''
-  try {
-    status = await git(cwd, ['--no-optional-locks', 'status', '--porcelain=v2'])
-  } catch {
-    /* ignore */
-  }
-  let ahead = 0
-  let behind = 0
-  for (const line of status.split('\n')) {
-    if (line.startsWith('# branch.ab ')) {
-      const parts = line.split(' ')
-      if (parts[2] === '+') ahead = parseInt(parts[3], 10) || 0
-      if (parts.length > 4 && parts[4] === '-') behind = parseInt(parts[5], 10) || 0
-    }
-  }
+// One local read per checkout. A missing repository or failed status is unknown.
+export async function checkoutStatus(cwd: string) {
+  const status = await git(cwd, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--ahead-behind', '--untracked-files=normal']).catch(() => null)
+  if (status === null) return null
+  let branch: string | null = null
+  let head: string | null = null
+  let upstream: string | null = null
+  let ahead: number | null = null
+  let behind: number | null = null
   let modified = 0
   let staged = 0
   let untracked = 0
   for (const line of status.split('\n')) {
-    if (line.startsWith('1 ') || line.startsWith('2 ') || line.startsWith('u ')) {
+    if (line.startsWith('# branch.head ')) {
+      const name = line.slice('# branch.head '.length)
+      branch = name === '(detached)' ? null : name
+    } else if (line.startsWith('# branch.oid ')) {
+      const oid = line.slice('# branch.oid '.length)
+      head = oid === '(initial)' ? null : oid
+    } else if (line.startsWith('# branch.upstream ')) {
+      upstream = line.slice('# branch.upstream '.length)
+    } else if (line.startsWith('# branch.ab ')) {
+      const counts = line.match(/^# branch\.ab \+(\d+) -(\d+)$/)
+      if (counts) {
+        ahead = Number(counts[1])
+        behind = Number(counts[2])
+      }
+    } else if (line.startsWith('1 ') || line.startsWith('2 ') || line.startsWith('u ')) {
       const xy = line.split(' ')[1] ?? ''
-      if (xy[0] !== '.' && xy[0] !== '?') staged++
+      if (xy[0] !== '.') staged++
       if (xy[1] !== '.') modified++
     } else if (line.startsWith('? ')) {
       untracked++
     }
   }
+  return { branch, head, upstream, ahead, behind, dirty: modified + staged + untracked > 0, modified, staged, untracked }
+}
+
+export async function gitSummary(cwd: string): Promise<GitSummary> {
+  const status = await checkoutStatus(cwd)
   return {
-    branch,
-    dirty: status.trim() !== '',
-    ahead,
-    behind,
-    modified,
-    staged,
-    untracked
+    branch: status?.branch ?? (status?.head ? 'HEAD' : null), dirty: status?.dirty ?? false,
+    ahead: status?.ahead ?? 0, behind: status?.behind ?? 0,
+    modified: status?.modified ?? 0, staged: status?.staged ?? 0, untracked: status?.untracked ?? 0
   }
 }
 
