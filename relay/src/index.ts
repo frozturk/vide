@@ -1,12 +1,12 @@
 import { DurableObject } from 'cloudflare:workers'
+import { requireAdmin, type AccessConfig } from './access'
 import { Registry, digest, random, secret } from './registry'
 export { Registry }
 
-interface Env {
+interface Env extends AccessConfig {
   INSTANCE: DurableObjectNamespace<Instance>
   ASSETS: Fetcher
   REGISTRY: DurableObjectNamespace<Registry>
-  ADMIN_TOKEN?: string
 }
 
 type Role = 'desktop' | 'viewer'
@@ -251,13 +251,7 @@ function cookie(value: string) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${value ? 31536000 : 0}`
 }
 
-async function administer(env: Env, data: Record<string, unknown>, authorization: string | null) {
-  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32 || /\s/.test(env.ADMIN_TOKEN)) {
-    return new Response('Administrator access is not configured', { status: 503 })
-  }
-  if (!authorization?.startsWith('Bearer ') ||
-      !same(await digest(authorization.slice(7)), await digest(env.ADMIN_TOKEN))) return deny()
-
+async function administer(env: Env, data: Record<string, unknown>) {
   const store = registry(env)
   const { action, networkId, keyId, deviceId } = data
   const name = cleanName(data.name)
@@ -293,7 +287,16 @@ async function route(req: Request, env: Env): Promise<Response> {
   const path = url.pathname
   if (url.protocol !== 'https:') return deny(403)
   if (path === '/' || path === '/activate') return env.ASSETS.fetch(new URL('/index.html', url))
-  if (path === '/admin' || path === '/manage') return env.ASSETS.fetch(new URL('/admin.html', url))
+  if (path === '/manage' || path === '/admin.html' || path === '/admin/') {
+    return Response.redirect(url.origin + '/admin', 302)
+  }
+  if (path === '/admin' || path === '/api/admin') {
+    if (req.method !== (path === '/admin' ? 'GET' : 'POST')) return deny(405)
+    if (path === '/api/admin' && req.headers.get('origin') !== url.origin) return deny(403)
+    const denied = await requireAdmin(req, env)
+    if (denied) return denied
+    if (path === '/admin') return env.ASSETS.fetch(new URL('/admin.html', url))
+  }
   const app = path.match(/^\/i\/([a-f0-9]{32})\/(.*)$/)
   if (app && app[2] && !['ws', 'ping'].includes(app[2])) {
     if (req.method !== 'GET') return deny(405)
@@ -310,7 +313,7 @@ async function route(req: Request, env: Env): Promise<Response> {
     let data
     try { data = JSON.parse(raw) } catch { return deny(400) }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return deny(400)
-    if (path === '/api/admin') return administer(env, data, req.headers.get('authorization'))
+    if (path === '/api/admin') return administer(env, data)
     const name = cleanName(data.name)
     if (path === '/api/start') {
       if (!name || typeof data?.hash !== 'string' || !HASH.test(data.hash)) return deny(400)

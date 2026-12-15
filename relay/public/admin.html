@@ -14,21 +14,18 @@
 <body>
   <main class="admin">
     <header><img src="/icon.svg" width="31" height="31" alt="">Vide <span>Relay admin</span>
-      <button class="link" id="lock" hidden>Lock</button>
+      <button class="link" id="lock">Lock</button>
     </header>
     <p id="error" role="alert" hidden></p>
-    <section id="gate">
-      <h1>Manage your relay</h1>
-      <p>Use the admin token configured on your Cloudflare Worker.</p>
-      <form id="login" autocomplete="off">
-        <label>Admin token<input id="token" type="password" required autocomplete="off"></label>
-        <button>Unlock</button>
-      </form>
+    <section id="gate" hidden>
+      <h1>Dashboard locked</h1>
+      <p>Continue with Cloudflare Access to manage your relay.</p>
+      <a class="link" href="/admin">Continue with Cloudflare Access →</a>
     </section>
-    <section id="overview" hidden>
+    <section id="overview">
       <h1>Networks</h1>
       <p>Only devices in the same network can discover each other.</p>
-      <ul id="networks"></ul>
+      <ul id="networks"><li class="empty">Loading networks…</li></ul>
       <form id="create" class="inline">
         <input aria-label="Network name" placeholder="Network name" maxlength="64" required>
         <button>Create network</button>
