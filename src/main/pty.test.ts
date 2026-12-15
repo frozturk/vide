@@ -25,8 +25,40 @@ vi.mock('./litemux', () => ({
   })
 }))
 
-const { detachAll, detachClient, resizePty, smallestSize, spawnPty, viewPty } = await import('./pty')
-const { registerClient } = await import('./clients')
+const { attachPty, detachAll, detachClient, resizePty, sessionName, smallestSize, spawnPty, startTitlePoller, viewPty, writePty } = await import('./pty')
+const { registerClient, unregisterClient } = await import('./clients')
+const { listSessions } = await import('./litemux')
+
+it('preserves Codex waiting status across polling, reattachment and menu keys', async () => {
+  const session = { name: sessionName('question', 'codex', '/tmp'), pid: 1, title: '', reply: '', replyAt: 0, state: 'busy:request_user_input' }
+  const received: string[] = []
+  vi.useFakeTimers()
+  vi.mocked(listSessions).mockResolvedValue([session])
+  registerClient('status-test', (ch, payload) => {
+    if (ch === 'pty:state') received.push((payload as { state: string }).state)
+  })
+  try {
+    await spawnPty('status-test', 'question', '/bin/sh', '', '/tmp', 'codex')
+    startTitlePoller()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(received).toEqual(['waiting'])
+    detachClient('status-test')
+    await attachPty('status-test', 'question', 'codex', '/tmp')
+    writePty('status-test', 'question', '\r')
+    writePty('status-test', 'question', '\x1b')
+    expect(received).toEqual(['waiting', 'waiting'])
+    session.state = 'busy'
+    await vi.advanceTimersByTimeAsync(1000)
+    session.state = 'idle'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(received.slice(2)).toEqual(['busy', 'idle'])
+  } finally {
+    detachAll()
+    unregisterClient('status-test')
+    vi.mocked(listSessions).mockReset()
+    vi.useRealTimers()
+  }
+})
 
 describe('pty sizing', () => {
   beforeEach(() => {

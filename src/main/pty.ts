@@ -35,6 +35,7 @@ function sessionEnv(env: Record<string, string>): Record<string, string> {
 interface Entry {
   p: Attached
   agentId: string
+  kindId?: string
   clientId: string
   sessionName: string
   alive: boolean
@@ -86,12 +87,12 @@ export async function spawnPty(
   const name = sessionName(agentId, kindId, cwd)
   await ensureServer(litemuxBin(), litemuxInfo())
   await request(litemuxInfo(), { op: 'spawn', name, cwd, argv: shellArgv(shell, command), env: sessionEnv(buildEnv()), cols: 80, rows: 24 })
-  await attachInternal(clientId, agentId, name)
+  await attachInternal(clientId, agentId, name, kindId)
 }
 
-async function attachInternal(clientId: string, agentId: string, name: string): Promise<void> {
+async function attachInternal(clientId: string, agentId: string, name: string, kindId?: string): Promise<void> {
   const p = await attach(litemuxInfo(), name)
-  const entry: Entry = { p, agentId, clientId, sessionName: name, alive: true, exited: false, size: null, stale: false }
+  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, exited: false, size: null, stale: false }
   const clients = ptys.get(agentId) ?? new Map<string, Entry>()
   clients.set(clientId, entry)
   ptys.set(agentId, clients)
@@ -110,7 +111,7 @@ async function attachInternal(clientId: string, agentId: string, name: string): 
   })
   const title = lastTitles.get(agentId)
   if (title) post(clientId, 'pty:title', { agentId, title })
-  const state = parseState(lastStates.get(agentId) ?? '')
+  const state = parseState(lastStates.get(agentId) ?? '', kindId)
   if (state) post(clientId, 'pty:state', { agentId, ...state })
   const reply = lastReplies.get(agentId)
   if (reply) post(clientId, 'pty:reply', { agentId, ...reply })
@@ -121,7 +122,7 @@ export async function attachPty(clientId: string, agentId: string, kindId?: stri
   if (!(await litemuxSessions()).some((s) => s.name === name)) return false
   const existing = entryOf(clientId, agentId)
   if (existing && !existing.exited) return true
-  await attachInternal(clientId, agentId, name)
+  await attachInternal(clientId, agentId, name, kindId)
   return true
 }
 
@@ -133,11 +134,11 @@ export function writePty(clientId: string, agentId: string, data: string): void 
   const e = entryOf(clientId, agentId)
   if (!e || !e.alive || e.exited) return
   e.p.write(data)
-  const next = stateAfterInput(lastStates.get(agentId), data)
+  const next = stateAfterInput(lastStates.get(agentId), data, e.kindId)
   if (next) {
     lastStates.set(agentId, next)
     void request(litemuxInfo(), { op: 'state', name: e.sessionName, value: next }).catch(() => {})
-    for (const c of ptys.get(agentId)?.values() ?? []) post(c.clientId, 'pty:state', { agentId, ...parseState(next)! })
+    for (const c of ptys.get(agentId)?.values() ?? []) post(c.clientId, 'pty:state', { agentId, ...parseState(next, e.kindId)! })
   }
 }
 
@@ -164,7 +165,7 @@ export function resizePty(clientId: string, agentId: string, cols: number, rows:
 
 async function refresh(old: Entry): Promise<void> {
   old.stale = false
-  await attachInternal(old.clientId, old.agentId, old.sessionName)
+  await attachInternal(old.clientId, old.agentId, old.sessionName, old.kindId)
   const next = entryOf(old.clientId, old.agentId)
   if (!next || next === old) return
   next.size = old.size
@@ -257,7 +258,7 @@ async function pollTitles(): Promise<void> {
       lastReplies.set(agentId, reply)
       for (const e of clients.values()) post(e.clientId, 'pty:reply', { agentId, ...reply })
     }
-    const state = parseState(session.state)
+    const state = parseState(session.state, entry.kindId)
     if (state && lastStates.get(agentId) !== session.state) {
       lastStates.set(agentId, session.state)
       for (const e of clients.values()) post(e.clientId, 'pty:state', { agentId, ...state })
