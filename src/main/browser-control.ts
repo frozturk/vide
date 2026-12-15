@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import { createServer, type IncomingMessage } from 'http'
 import { writeFileSync, rmSync } from 'fs'
-import { join } from 'path'
+import { join, relative, isAbsolute, sep } from 'path'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { BrowserManager } from './browser'
 import { browserUrl, deadline } from './browser-policy'
@@ -33,13 +33,22 @@ export async function startBrowserControl(browser: BrowserManager): Promise<() =
       }
       if (req.method !== 'POST' || url.pathname !== '/command') { res.writeHead(404).end('{}'); return }
       let body = ''
+      req.setEncoding('utf8')
       for await (const chunk of req) {
         body += chunk
         if (Buffer.byteLength(body) > 1024 * 1024) { res.writeHead(413).end('{}'); return }
       }
-      const { workspaceId, tabId, action, value } = JSON.parse(body)
-      if (typeof workspaceId !== 'string' || typeof action !== 'string' || (value !== undefined && typeof value !== 'string')) throw new Error('Invalid browser command')
-      await browser.workspace(workspaceId)
+      const { workspaceId: requested, cwd, tabId, action, value, since } = JSON.parse(body)
+      if ((requested !== undefined && typeof requested !== 'string') || typeof action !== 'string' || (value !== undefined && typeof value !== 'string') ||
+          (since !== undefined && (typeof since !== 'string' || !/^s[a-z0-9]+$/.test(since)))) throw new Error('Invalid browser command')
+      const { workspaces } = await loadState()
+      const workspace = workspaces.find((w) => w.id === requested) ??
+        (typeof cwd === 'string' && isAbsolute(cwd) ? workspaces.filter((w) => {
+          const path = relative(w.path, cwd)
+          return !path || (!requested && path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path))
+        }).sort((a, b) => b.path.length - a.path.length)[0] : undefined)
+      if (!workspace) throw new Error('No matching workspace. Use workspaces, then --workspace ID.')
+      const workspaceId = workspace.id
       let result: unknown
       if (action === 'list') result = browser.snapshot().tabs.filter((t) => t.workspaceId === workspaceId)
       else if (action === 'open') result = await browser.open(workspaceId, value)
@@ -50,7 +59,7 @@ export async function startBrowserControl(browser: BrowserManager): Promise<() =
         if (action === 'cdp') result = { endpoint: `${endpoint.replace('http:', 'ws:')}/cdp?workspaceId=${encodeURIComponent(workspaceId)}&tabId=${encodeURIComponent(tabId)}` }
         else if (action === 'close') { browser.close(workspaceId, tabId); result = { ok: true } }
         else if (action === 'select') { browser.select(workspaceId, tabId); result = { ok: true } }
-        else result = await browser.command(workspaceId, tabId, action, value)
+        else result = await browser.command(workspaceId, tabId, action, value, since)
       }
       res.end(JSON.stringify({ result: result ?? null }))
     } catch (error) { res.writeHead(400).end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })) }
@@ -103,7 +112,7 @@ function connectCdp(browser: BrowserManager, workspaceId: string, tabId: string,
   const attach = (id: string, openerId?: string): Promise<void> => {
     const existing = connections.get(id)
     if (existing) return existing.ready
-    const lease = browser.acquire(workspaceId, id)
+    const lease = browser.acquireDebugger(workspaceId, id)
     const wc = lease.wc
     if (wc.debugger.isAttached()) { lease.release(); throw new Error('Tab already has a debugger attached; close DevTools or disconnect the other client') }
     try { wc.debugger.attach('1.3') } catch (err) { lease.release(); throw err }

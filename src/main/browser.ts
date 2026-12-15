@@ -7,7 +7,9 @@ import { join } from 'path'
 import type { BrowserTab, BrowserLayout, BrowserSnapshot, Workspace } from '../shared/types'
 import { loadState } from './state'
 import { browserPartition, browserUrl, chromeHeaders, chromeUserAgent, deadline } from './browser-policy'
-import { click, fill, hover, isRef, parseViewport, press, refOf, scroll, scrollTo, snapshot, upload, type Cdp, type Frames, type Ref } from './browser-agent'
+import { parseViewport, snapshot, type PageOutline } from './browser-agent'
+import { BrowserDebugger } from './browser-debugger'
+import { interact, outlineText, parseRun, type Step } from './browser-steps'
 import { isDevelopmentRuntime, runtimeStateFile } from './runtime'
 
 interface Tab {
@@ -25,7 +27,10 @@ interface Tab {
   logs: { level: string; message: string; timestamp: number }[]
   used: number
   busy: number
-  refs?: Map<string, Ref>
+  outline?: PageOutline
+  debugger?: BrowserDebugger
+  running?: boolean
+  navigation?: number
   requests?: { method: string; url: string; status: number | string; type: string; timestamp: number }[]
   viewport?: { width: number; height: number } | null
 }
@@ -199,7 +204,15 @@ export class BrowserManager {
       this.emit()
     }
     for (const event of ['did-navigate', 'did-navigate-in-page', 'did-stop-loading', 'page-title-updated'] as const) wc.on(event as 'did-navigate', update)
-    wc.on('did-navigate', () => { t.refs = undefined })
+    const invalidate = (): void => {
+      if (t.wc !== wc) return
+      t.outline = undefined
+      t.navigation = (t.navigation ?? 0) + 1
+    }
+    wc.on('did-start-navigation', (event) => { if (event.isMainFrame) invalidate() })
+    wc.on('did-navigate', invalidate)
+    wc.on('did-navigate-in-page', (_event, _url, main) => { if (main) invalidate() })
+    wc.on('render-process-gone', invalidate)
     wc.on('did-start-loading', () => { t.error = null; this.emit() })
     wc.on('did-fail-load', (_event, code, description, _url, mainFrame) => {
       if (mainFrame && code !== -3) { t.error = description; this.emit() }
@@ -246,6 +259,9 @@ export class BrowserManager {
     for (const t of hidden.slice(3)) this.disposeView(t)
   }
   private disposeView(t: Tab): void {
+    t.outline = undefined
+    t.debugger?.close()
+    t.debugger = undefined
     if (!t.view) return
     const view = t.view
     const wc = this.contents(t)
@@ -309,42 +325,11 @@ export class BrowserManager {
     let released = false
     return { wc, release: () => { if (!released) { released = true; t.busy--; this.applyLayout() } } }
   }
-  private async debug<T>(wc: Electron.WebContents, run: (cdp: Cdp) => Promise<T>): Promise<T> {
-    const owned = !wc.debugger.isAttached()
-    const frames: Frames = new Map()
-    const track = (_event: unknown, method: string, params: any): void => {
-      if (method === 'Target.attachedToTarget' && params.targetInfo.type === 'iframe') frames.set(params.targetInfo.targetId, { session: params.sessionId, url: params.targetInfo.url })
-      if (method === 'Target.detachedFromTarget') for (const [id, frame] of frames) if (frame.session === params.sessionId) frames.delete(id)
-    }
-    if (owned) wc.debugger.attach('1.3')
-    wc.debugger.on('message', track)
-    let attached = false
-    const send = (method: string, params?: Record<string, unknown>, session?: string): Promise<any> => deadline(wc.debugger.sendCommand(method, params, session))
-    try {
-      await send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
-      return await run({
-        send,
-        on: (listener) => {
-          const relay = (_event: unknown, method: string, params: any, session?: string): void => listener(method, params, session || undefined)
-          wc.debugger.on('message', relay)
-          return () => { wc.debugger.off('message', relay) }
-        },
-        frames: async () => {
-          if (!attached) {
-            attached = true
-            await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
-            await new Promise((resolve) => setTimeout(resolve, 50))
-          }
-          return frames
-        }
-      })
-    } finally {
-      if (!wc.isDestroyed()) {
-        wc.debugger.off('message', track)
-        if (attached && !owned && wc.debugger.isAttached()) await send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => {})
-        if (owned && wc.debugger.isAttached()) wc.debugger.detach()
-      }
-    }
+  acquireDebugger(workspaceId: string, id: string) {
+    const t = this.tab(workspaceId, id)
+    if (t.running) throw new Error('Browser command in progress')
+    t.debugger?.close()
+    return this.acquire(workspaceId, id)
   }
   private watched = new Set<string>()
   private prepareSession(ses: Electron.Session, partition: string): void {
@@ -363,11 +348,13 @@ export class BrowserManager {
     ses.webRequest.onCompleted((details) => record(details, details.statusCode))
     ses.webRequest.onErrorOccurred((details) => record(details, details.error))
   }
-  private async waitForText(wc: Electron.WebContents, text: string): Promise<{ found: string }> {
+  private async waitForText(wc: Electron.WebContents, text: string): Promise<void> {
     const until = Date.now() + 15_000
+    let interval = 25
     while (Date.now() < until) {
-      if (await deadline(wc.executeJavaScript(`Boolean(document.body?.innerText.includes(${JSON.stringify(text)}))`))) return { found: text }
-      await new Promise((resolve) => setTimeout(resolve, 250))
+      if (await deadline(wc.executeJavaScript(`Boolean(document.body?.innerText.includes(${JSON.stringify(text)}))`))) return
+      await new Promise((resolve) => setTimeout(resolve, interval))
+      interval = Math.min(interval * 2, 250)
     }
     throw new Error(`Timed out waiting for text: ${text}`)
   }
@@ -377,7 +364,42 @@ export class BrowserManager {
     this.applyLayout()
     this.emit()
   }
-  async command(workspaceId: string, id: string, action: string, value?: string): Promise<unknown> {
+  private async automate(t: Tab, wc: Electron.WebContents, steps: Step[], since?: string): Promise<string> {
+    if (t.running) throw new Error('Browser command in progress on this tab')
+    t.running = true
+    const client = t.debugger ??= new BrowserDebugger(wc)
+    const navigation = t.navigation
+    let completed = 0
+    try {
+      await client.connect()
+      for (const step of steps) {
+        if (t.wc !== wc || wc.isDestroyed()) throw new Error('Browser tab closed or recovered')
+        if (step.action === 'wait') {
+          if (!step.value) throw new Error('wait requires text')
+          await this.waitForText(wc, step.value)
+        } else {
+          if (navigation !== t.navigation) throw new Error('Page navigated; run snapshot before acting again')
+          await interact(client, t.outline, step)
+        }
+        completed++
+      }
+      if (wc.isLoadingMainFrame()) await deadline(wc.executeJavaScript('true'))
+      const generation = t.navigation
+      const page = await snapshot(client)
+      if (generation !== t.navigation || t.wc !== wc) throw new Error('Page navigated during capture; run snapshot again')
+      const text = outlineText(page, t.outline, since)
+      t.outline = page
+      return `Page: ${wc.getTitle()} (${wc.getURL()})\n${text}`
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const action = steps[completed]?.action ?? 'snapshot'
+      throw new Error(`Step ${completed + 1} (${action}) failed after ${completed} completed: ${message}. Check the page before retrying.`)
+    } finally {
+      client.idle()
+      t.running = false
+    }
+  }
+  async command(workspaceId: string, id: string, action: string, value?: string, since?: string): Promise<unknown> {
     if (action === 'recover') return this.recover(workspaceId, id)
     if (action === 'viewport') { this.setViewport(this.tab(workspaceId, id), value); return this.snapshot() }
     const url = action === 'navigate' ? browserUrl(value ?? '') : undefined
@@ -389,37 +411,26 @@ export class BrowserManager {
         case 'back': if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); break
         case 'forward': if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); break
         case 'reload': wc.reload(); break
-        case 'devtools': wc.openDevTools({ mode: 'detach' }); break
+        case 'devtools': {
+          const tab = this.tab(workspaceId, id)
+          if (tab.running) throw new Error('Browser command in progress')
+          tab.debugger?.close()
+          wc.openDevTools({ mode: 'detach' }); break
+        }
         case 'eval': return await deadline(wc.executeJavaScript(value ?? 'document.title'))
         case 'screenshot': return { base64: (await deadline(wc.capturePage(undefined, { stayHidden: true, stayAwake: true }))).toPNG().toString('base64') }
         case 'console': return this.tab(workspaceId, id).logs
-        case 'snapshot': {
-          const t = this.tab(workspaceId, id)
-          const result = await this.debug(wc, snapshot)
-          t.refs = result.refs
-          return `Page: ${wc.getTitle()} (${wc.getURL()})\n${result.text}`
-        }
-        case 'click': case 'hover': case 'fill': case 'upload': {
-          const [ref, ...rest] = action === 'upload' ? (value ?? '').split('\n') : (value ?? '').trim().split(' ')
-          const target = refOf(this.tab(workspaceId, id).refs, ref)
-          if (action === 'click') return { clicked: ref, ...await this.debug(wc, (cdp) => click(cdp, target)) }
-          if (action === 'hover') return { hovered: ref, ...await this.debug(wc, (cdp) => hover(cdp, target)) }
-          if (action === 'upload') return await this.debug(wc, (cdp) => upload(cdp, target, rest))
-          await this.debug(wc, (cdp) => fill(cdp, target, rest.join(' ')))
-          return { filled: ref }
-        }
-        case 'scroll': {
-          const [first = 'down', amount = '600'] = (value ?? '').trim().split(/\s+/).filter(Boolean)
-          if (isRef(first)) return { scrolledTo: first, ...await this.debug(wc, (cdp) => scrollTo(cdp, refOf(this.tab(workspaceId, id).refs, first))) }
-          return await this.debug(wc, (cdp) => scroll(cdp, first, Number(amount)))
+        case 'run': case 'snapshot': case 'click': case 'hover': case 'fill': case 'upload':
+        case 'scroll': case 'type': case 'press': case 'wait': {
+          const tab = this.tab(workspaceId, id)
+          const steps = action === 'run' ? parseRun(value ?? '', tab.outline)
+            : action === 'snapshot' ? [] : [{ action, value: value ?? '' }]
+          return await this.automate(tab, wc, steps, since)
         }
         case 'network': {
           const requests = this.tab(workspaceId, id).requests ?? []
           return requests.filter((r) => !value || r.url.includes(value)).slice(-100)
         }
-        case 'type': await this.debug(wc, (cdp) => cdp.send('Input.insertText', { text: value ?? '' })); return { typed: value ?? '' }
-        case 'press': await this.debug(wc, (cdp) => press(cdp.send, value ?? 'Enter')); return { pressed: value ?? 'Enter' }
-        case 'wait': if (!value) throw new Error('wait requires text'); return await this.waitForText(wc, value)
         default: throw new Error('Unknown browser action')
       }
       return this.snapshot()

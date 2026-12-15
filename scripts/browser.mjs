@@ -20,13 +20,14 @@ try {
   const workspace = option('--workspace')
   const tabId = option('--tab')
   const out = option('--out')
+  const since = option('--since')
   const action = args.shift() ?? 'help'
   if (['help', '--help', 'instructions', '--instructions'].includes(action)) {
     console.log(`Vide browser control (desktop app must be running)
-node scripts/browser.mjs [--info PATH | --dev] [--workspace ID_OR_PATH] ACTION [VALUE] [--tab ID]
+node scripts/browser.mjs [--info PATH | --dev] [--workspace ID_OR_PATH] ACTION [VALUE] [--tab ID] [--since SNAPSHOT_ID]
 
 Actions: workspaces, list, open URL|FILE, navigate URL|FILE, back, forward, reload, recover,
-         close, select, snapshot, click REF, hover REF, fill REF TEXT, type TEXT,
+         close, select, snapshot, run [STEP...], click REF, hover REF, fill REF TEXT, type TEXT,
          press KEY, scroll up|down|left|right [PIXELS], scroll REF,
          upload REF FILE..., wait TEXT, viewport WIDTHxHEIGHT|off,
          eval JAVASCRIPT, screenshot --out FILE, console, network [URL_PART], cdp
@@ -45,23 +46,22 @@ working in another project, keeping your current directory in that workspace.
 2. Reuse a suitable tab, or run open http://localhost:PORT to create one.
 3. Pass --tab TAB_ID explicitly on subsequent commands. The default is the last
    listed tab, which may differ from the tab the user currently has selected.
-4. Interact with a snapshot -> act -> snapshot loop:
-     snapshot --tab TAB_ID              page outline with refs like [@e3]
-     click @e3 --tab TAB_ID             real mouse click at the element
-     fill @e1 me@example.com --tab TAB_ID
-                                        replace a field's text or pick a select option
-     type some text --tab TAB_ID        insert text into the focused element
-     press Enter --tab TAB_ID           Enter, Tab, Escape, Backspace, ArrowDown,
-                                        Shift+Tab, Meta+Enter, single characters
-     wait Welcome --tab TAB_ID          wait up to 15s for text on the page
-     hover @e4 --tab TAB_ID             move the mouse over an element
-     scroll down 800 --tab TAB_ID       wheel-scroll the page (default 600px)
-     scroll @e9 --tab TAB_ID            scroll an element into view
-     upload @e5 ./a.png --tab TAB_ID    set files on a file input or upload button
-   Refs come from the latest snapshot of that tab. Navigation clears them; take
-   a new snapshot after navigation and after clicks that change the page. Use
-   wait instead of sleeping after asynchronous changes. Elements inside
-   iframes, including cross-origin ones, get refs like any other element.
+4. Run snapshot --tab TAB_ID. Copy the versioned refs from its outline.
+   Use run for one action or a predictable sequence, one step per argument:
+     run --tab TAB_ID 'click @s12e3'
+     run --tab TAB_ID 'fill @s13e1 hello world' 'press Enter' 'wait Results'
+   Or pipe one step per line on stdin. No shell expansion occurs in run.
+   Steps (up to 32): click REF, hover REF, fill REF TEXT, type TEXT, press KEY,
+   scroll REF, scroll up|down|left|right [PIXELS], wait TEXT, optional final snapshot.
+   Text is the rest of the line or a JSON string. Use "" to clear a field.
+   press accepts Enter, Tab, Shift+Tab, Meta+a, arrows and single characters.
+   Use upload REF FILE... separately for local files.
+   run, individual interactions and upload return one automatic final snapshot.
+   Stop when you need to see the next page. Use wait TEXT (15s) as the last
+   action for asynchronous updates. On failure check the page before retrying.
+   Only the latest refs for this tab work, including refs inside iframes.
+   For a smaller update, add --since s13 using your last Snapshot ID. A delta
+   gives the new ref prefix and changed lines. Otherwise you get a full outline.
 5. Inspect with eval, console, network, or screenshot --out /tmp/vide-page.png.
    network [URL_PART] lists the tab's recent requests with status codes.
    viewport 390x844 renders the tab at phone size; viewport off restores it.
@@ -111,28 +111,32 @@ TROUBLESHOOTING
   const base = process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.platform === 'win32' ? process.env.APPDATA : process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
   const info = JSON.parse(readFileSync(infoPath ?? join(base, 'vide', `browser-control${dev ? '.dev' : ''}.json`), 'utf8'))
   const headers = { Authorization: `Bearer ${info.token}`, 'Content-Type': 'application/json' }
-  const response = await fetch(`${info.endpoint}/workspaces`, { headers })
-  if (!response.ok) throw new Error(`Browser connection failed (${response.status}); is Vide running?`)
-  const workspaces = await response.json()
-  if (action === 'workspaces') { console.log(JSON.stringify(workspaces, null, 2)); process.exit(0) }
+  if (action === 'workspaces') {
+    const response = await fetch(`${info.endpoint}/workspaces`, { headers })
+    if (!response.ok) throw new Error(`Browser connection failed (${response.status}); is Vide running?`)
+    console.log(JSON.stringify(await response.json(), null, 2))
+    process.exit(0)
+  }
   const cwd = resolve(workspace ?? process.cwd())
-  const target = workspaces.find((w) => w.id === workspace) ?? workspaces.filter((w) => cwd === w.path || (!workspace && cwd.startsWith(`${w.path}/`))).sort((a, b) => b.path.length - a.path.length)[0]
-  if (!target) throw new Error('No matching workspace. Use workspaces, then --workspace ID.')
   async function command(action, tabId, value) {
-    const response = await fetch(`${info.endpoint}/command`, { method: 'POST', headers, body: JSON.stringify({ workspaceId: target.id, action, tabId, value }) })
+    const response = await fetch(`${info.endpoint}/command`, { method: 'POST', headers, body: JSON.stringify({ workspaceId: workspace, cwd, action, tabId, value, since }) })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error ?? 'Browser command failed')
     return data.result
   }
   const selected = ['open', 'list'].includes(action) ? undefined : tabId ?? (await command('list')).at(-1)?.id
   if (!['open', 'list'].includes(action) && !selected) throw new Error('Open a tab first')
-  const value = action === 'upload' ? [args[0], ...args.slice(1).map((file) => resolve(file))].join('\n') : ['open', 'navigate'].includes(action) && args.length === 1 && existsSync(args[0]) ? pathToFileURL(resolve(args[0])).href : args.join(' ')
+  if (action === 'run' && !args.length && process.stdin.isTTY) throw new Error('Pass one command per argument or pipe commands to run on stdin')
+  let value = args.join(' ')
+  if (action === 'run') value = args.length ? args.join('\n') : readFileSync(0, 'utf8')
+  if (action === 'upload') value = [args[0], ...args.slice(1).map((file) => resolve(file))].join('\n')
+  if (['open', 'navigate'].includes(action) && args.length === 1 && existsSync(args[0])) value = pathToFileURL(resolve(args[0])).href
   const result = await command(action, selected, value || undefined)
   if (action === 'screenshot') {
     if (!out) throw new Error('screenshot requires --out FILE')
     writeFileSync(out, Buffer.from(result.base64, 'base64'))
     console.log(out)
   } else if (action === 'cdp') console.log(JSON.stringify({ ...result, headers: { Authorization: headers.Authorization } }, null, 2))
-  else if (action === 'snapshot') console.log(result)
+  else if (typeof result === 'string' && action !== 'eval') console.log(result)
   else console.log(JSON.stringify(result, null, 2))
 } catch (error) { console.error(error.message); process.exitCode = 1 }
