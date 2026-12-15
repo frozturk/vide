@@ -50,6 +50,28 @@ export const RichText = memo(function RichText({ text }: { text: string }) {
 
 export function Decision({ card, disabled, decide }: { card: ChatApproval; disabled: boolean; decide: (value: string | boolean) => void }): React.JSX.Element {
   const [answer, setAnswer] = useState('')
+  const [trust, setTrust] = useState(false)
+  if (card.script) {
+    const retry = card.script === 'retry'
+    const running = card.script === 'running'
+    return <div className="min-w-0 rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
+      <div className={`text-xs font-medium ${retry ? 'text-red-400' : 'text-amber-400'}`}>
+        {retry ? 'Script failed' : running ? 'Running workspace script' : 'Review workspace script'}
+      </div>
+      <h3 className="mt-1 font-medium [overflow-wrap:anywhere]">{card.title}</h3>
+      <pre className="my-3 max-h-40 overflow-auto rounded-lg bg-zinc-950 p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{card.command}</pre>
+      <div className={`mb-4 max-h-48 overflow-auto whitespace-pre-wrap text-zinc-300 [overflow-wrap:anywhere] ${retry ? 'font-mono text-xs' : 'text-sm'}`}>{card.text}</div>
+      {card.script === 'approve' && <label className="mb-4 flex items-start gap-2 text-xs text-zinc-300">
+        <input type="checkbox" checked={trust} disabled={disabled} onChange={(e) => setTrust(e.target.checked)} />
+        Trust this command in this project until Vide quits, even if worktree files change.
+      </label>}
+      <div className="flex gap-2">
+        {!running && <button className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 disabled:opacity-50"
+          disabled={disabled} onClick={() => decide(retry ? 'retry' : trust ? 'trust' : 'run')}>{retry ? 'Retry' : trust ? 'Trust and run' : 'Run once'}</button>}
+        <button className={button} disabled={disabled} onClick={() => decide(false)}>{running ? 'Stop script' : 'Cancel'}</button>
+      </div>
+    </div>
+  }
   return <div className="rounded-2xl border border-amber-600/40 bg-zinc-900 p-4">
     <div className="text-xs font-medium text-amber-400">{card.question ? 'Needs your input' : 'Approval required'}</div>
     <h3 className="mt-1 font-medium [overflow-wrap:anywhere]">{card.title}</h3>

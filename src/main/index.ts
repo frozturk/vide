@@ -8,6 +8,7 @@ import { DESKTOP_ONLY, runHandler, senders, startChats, stopChats, wireIpc } fro
 import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, nativeBinary, resumeConversations } from './pty'
 import { installAgentHooks } from './agentHooks'
 import { DESKTOP, registerClient } from './clients'
+import { cancelScripts } from './lifecycle'
 import { startWebServer, stopWebServer } from './web'
 import { initBrowser } from './browser'
 import { startBrowserControl } from './browser-control'
@@ -41,6 +42,7 @@ let confirmedQuit = false
 function prepareToQuit(): void {
   confirmedQuit = true
   stopChats()
+  cancelScripts()
   beginShutdown()
   detachAll()
 }
@@ -70,6 +72,7 @@ async function createWindow(): Promise<void> {
   registerClient(DESKTOP, (channel, payload) => {
     if (!win.webContents.isDestroyed()) win.webContents.send(channel, payload)
   })
+  win.webContents.on('did-start-loading', () => cancelScripts(DESKTOP))
   const browser = initBrowser(win)
   await browser.restore()
   const stopBrowserControl = await startBrowserControl(browser)

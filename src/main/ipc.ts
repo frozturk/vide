@@ -2,6 +2,7 @@ import { codexProvider, readConversation } from './chatCodex'
 import { ChatService } from './chat'
 import { acceptsPrompt } from './chatTools'
 import { parseReferences } from './taskReferences'
+import { decideScript, prepareScript, type ScriptChat } from './lifecycle'
 import { isDevelopmentRuntime } from './runtime'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { openFileInIde, openInIde } from './ide'
@@ -60,7 +61,9 @@ async function spawnAgent(req: SpawnRequest, clientId: string, prompt?: string):
     worktreePath = cwd
     worktreeBranch = (await currentBranch(cwd)) ?? undefined
   } else if (req.worktreeName?.trim()) {
+    const setup = await prepareScript('setup', await projectRootOf(req.cwd), req.worktreeName.trim(), cfg.shell || defaultShell(), clientId)
     const wt = await createWorktree(req.cwd, kind.id, req.worktreeName.trim(), req.baseBranch)
+    await setup(wt.path)
     cwd = wt.path
     worktreePath = wt.path
     worktreeBranch = wt.branch
@@ -112,20 +115,28 @@ function toSessionAgent(agent: Agent, workspace?: { path: string; branch?: strin
   return { id: agent.id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd, worktreePath: workspace?.path ?? agent.worktreePath, worktreeBranch: workspace?.branch ?? agent.worktreeBranch, baseSha: workspace ? workspace.baseSha : agent.baseSha, createdAt: agent.createdAt }
 }
 
-async function createWorkspace(req: WorkspaceCreateRequest, clientId: string, prompt?: string, owner?: string) {
+async function createWorkspace(req: WorkspaceCreateRequest, clientId: string, prompt?: string, owner?: string, scriptChat?: ScriptChat) {
   const references = parseReferences(req.references)
   const state = await loadState()
   const project = state.projects.find((p) => p.id === req.projectId)
   if (!project) throw new Error('Project not found')
   if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
+  const setup = await prepareScript('setup', project.rootPath, req.name, getConfig().shell || defaultShell(), clientId, scriptChat)
+  if (!(await loadState()).projects.some((p) => p.id === project.id)) throw new Error('Project removed')
   const wt = await createWorktree(project.rootPath, 'workspace', req.name, req.baseBranch)
   const workspace = {
     id: randomUUID(), projectId: project.id, name: wt.name, kind: 'worktree' as const,
     path: wt.path, branch: wt.branch, baseSha: wt.baseSha, createdAt: Date.now(),
     ...(owner ? { chatOwner: owner } : {}), ...(references.length ? { references } : {})
   }
+  let setupError: string | undefined
+  try { await setup(wt.path) } catch (error) {
+    setupError = error instanceof Error ? error.message : 'Setup stopped. Workspace kept.'
+  }
   const latest = await loadState()
+  if (!latest.projects.some((p) => p.id === project.id)) throw new Error('Project removed. Worktree kept on disk.')
   saveState({ ...latest, workspaces: [...latest.workspaces, workspace] })
+  if (setupError || scriptChat?.signal.aborted) return { workspace, launchError: setupError || 'Setup cancelled. Workspace kept.' }
   if (owner) {
     return { workspace, agent: { id: randomUUID(), workspaceId: workspace.id, cwd: workspace.path, kindId: req.kindId } }
   }
@@ -137,6 +148,13 @@ async function createWorkspace(req: WorkspaceCreateRequest, clientId: string, pr
   } catch (err) {
     return { workspace, launchError: err instanceof Error ? err.message : String(err) }
   }
+}
+
+async function teardown(path: string, clientId: string): Promise<void> {
+  const root = await projectRootOf(path)
+  if (resolve(root) === resolve(path)) return
+  const run = await prepareScript('teardown', root, basename(path), getConfig().shell || defaultShell(), clientId)
+  await run(path)
 }
 
 let service: ChatService | undefined
@@ -173,8 +191,8 @@ function chat(): ChatService {
         broadcast('state:changed', null)
         return result
       },
-      start: async (req, prompt, owner) => {
-        const result = await createWorkspace(req, DESKTOP, prompt, owner)
+      start: async (req, prompt, owner, scriptChat) => {
+        const result = await createWorkspace(req, DESKTOP, prompt, owner, scriptChat)
         broadcast('state:changed', null)
         return result
       }
@@ -199,6 +217,7 @@ export function stopChats(): void {
 
 export function createHandlers(win: BrowserWindow): Record<string, Handler> {
   return {
+    'script:decide': (p, clientId) => decideScript(clientId, p.id, p.value),
     'chat:models': () => chat().provider.models(),
     'chat:pending': () => chat().pending(),
     'chat:get': (p) => chat().get(p.scope),
@@ -322,7 +341,7 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
         return { workspace, launchError: err instanceof Error ? err.message : String(err) }
       }
     },
-    'workspace:delete': async (req: WorkspaceDeleteRequest) => {
+    'workspace:delete': async (req: WorkspaceDeleteRequest, clientId) => {
       const state = await loadState()
       const workspace = state.workspaces.find((w) => w.id === req.workspaceId)
       if (!workspace) throw new Error('Workspace not found')
@@ -330,9 +349,14 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
       if (service?.busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
       const info = await worktreeStatus(workspace.path, workspace.baseSha)
       if ((info.dirty || info.hasOwnCommits) && !req.force) throw new Error('Workspace has changes or commits; force confirmation required')
-      const owned = state.agents.filter((a) => a.workspaceId === workspace.id)
+      await teardown(workspace.path, clientId)
+      const current = await loadState()
+      if (!current.workspaces.some((w) => w.id === workspace.id) || service?.busy(workspace.id)) throw new Error('Workspace changed during teardown')
+      const after = await worktreeStatus(workspace.path, workspace.baseSha)
+      if ((after.dirty || after.hasOwnCommits) && !req.force) throw new Error('Workspace changed during teardown. Review before deleting.')
+      const owned = current.agents.filter((a) => a.workspaceId === workspace.id)
       for (const agent of owned) await killPty(agent.id)
-      const result = await removeWorktree({ path: workspace.path, branch: workspace.branch, force: info.dirty, deleteBranch: req.deleteBranch })
+      const result = await removeWorktree({ path: workspace.path, branch: workspace.branch, force: after.dirty, deleteBranch: req.deleteBranch })
       removeBrowserWorkspace(workspace.id)
       const latest = await loadState()
       saveState({ ...latest, workspaces: latest.workspaces.filter((w) => w.id !== workspace.id), agents: latest.agents.filter((a) => a.workspaceId !== workspace.id) })
@@ -341,7 +365,8 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
     'recent:load': () => loadRecent(),
     'recent:save': (dirs: RecentDir[]) => saveRecent(dirs),
     'agent:worktreeStatus': (p: { path: string; baseSha?: string }) => worktreeStatus(p.path, p.baseSha),
-    'agent:kill': async (req: KillRequest) => {
+    'agent:kill': async (req: KillRequest, clientId) => {
+      if (req.worktree) await teardown(req.worktree.path, clientId)
       await killPty(req.agentId)
       const state = await loadState()
       saveState({ ...state, agents: state.agents.filter((a) => a.id !== req.agentId) })
@@ -350,8 +375,9 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
     },
     'git:orphanWorktrees': (p: { cwd: string; livePaths: string[] }) => loadState().then((state) =>
       orphanWorktrees(p.cwd, [...p.livePaths, ...state.workspaces.filter((w) => w.chatOwner).map((w) => w.path)])),
-    'git:deleteOrphan': async (p: { path: string }) => {
+    'git:deleteOrphan': async (p: { path: string }, clientId) => {
       if ((await loadState()).workspaces.some((w) => w.path === p.path && service?.busy(w.id))) throw new Error('Stop the chat worker first')
+      await teardown(p.path, clientId)
       await removeWorktree({ path: p.path, force: true, deleteBranch: false })
       const state = await loadState()
       saveState({ ...state, workspaces: state.workspaces.filter((w) => w.path !== p.path) })

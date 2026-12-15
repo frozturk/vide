@@ -2,6 +2,7 @@ import type { ChatMessage } from '../shared/chat'
 import type { AgentKind, PersistedState, SessionAgent, TaskReference, Workspace, WorkspaceCreateRequest } from '../shared/types'
 import { checkoutStatus, getDiff, originRepository } from './git'
 import { matchReference, parseReferences, startReferences } from './taskReferences'
+import type { ScriptChat } from './lifecycle'
 
 const referenceSchema = {
   type: 'array',
@@ -37,7 +38,7 @@ export interface Workers {
   kinds(): AgentKind[]
   describe(agent: SessionAgent): { state: string; activity?: string | null; reply?: string; replyAt?: number; external?: boolean; task?: string }
   send(agent: SessionAgent, prompt: string): Promise<void>
-  start(req: WorkspaceCreateRequest, prompt: string, owner?: string): Promise<{ workspace: Workspace; agent?: SessionAgent; launchError?: string }>
+  start(req: WorkspaceCreateRequest, prompt: string, owner?: string, chat?: ScriptChat): Promise<{ workspace: Workspace; agent?: SessionAgent; launchError?: string }>
 }
 
 export function acceptsPrompt(kind: AgentKind): boolean {
@@ -46,6 +47,7 @@ export function acceptsPrompt(kind: AgentKind): boolean {
 }
 
 interface Context {
+  scriptChat: ScriptChat
   native?: boolean
   scope: string
   workers: Workers
@@ -166,7 +168,7 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const details = warning + prompt + (sources && references.length ? '\n\nSave with workspace\n' + referenceDetails(references) : '')
       await ctx.approve(`Start ${kindId} in ${project.name} / ${name} (new worktree, ${ctx.native && kindId === 'codex' ? 'chat worker' : 'terminal'})`, details)
       signal.throwIfAborted()
-      const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, prompt)
+      const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, prompt, undefined, ctx.scriptChat)
       const { workspace, agent, launchError } = result
       ctx.notice({ text: `${project.name} / ${workspace.name} · ${agent ? kindId + ' started' : 'Launch failed'}`, workspaceId: workspace.id, agentId: agent?.id })
       return { workspaceId: workspace.id, branch: workspace.branch, agentId: agent?.id, launchError,

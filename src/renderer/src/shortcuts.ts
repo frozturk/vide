@@ -86,6 +86,7 @@ export function installKeyboard(): void {
   window.addEventListener(
     'keydown',
     (e) => {
+      if (e.target instanceof Element && e.target.closest('dialog[open]')) return
       const s = useStore.getState()
       if (e.key === 'Escape') {
         if (s.dialog) {

@@ -12,9 +12,18 @@ export interface ChatMessage {
 export interface ChatApproval {
   id: string
   title: string
+  script?: 'approve' | 'retry' | 'running'
+  command?: string
   question?: ChatQuestion
   agentId?: string
   text: string
+}
+
+// Require a script-specific action so older clients cannot approve a script
+// using the generic approval button without displaying the command.
+export function scriptDecision(script: ChatApproval['script'], value: unknown): boolean {
+  return value === false || (script === 'approve' && (value === 'run' || value === 'trust')) ||
+    (script === 'retry' && value === 'retry')
 }
 
 export interface ChatSnapshot {

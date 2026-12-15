@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { BrowserWindow } from 'electron'
@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
 import { configFor, wireIpc } from './ipc'
 import { attachPty, canResume, spawnPty } from './pty'
+import { DESKTOP, registerClient, unregisterClient } from './clients'
+import { cancelScripts } from './lifecycle'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
@@ -22,7 +24,7 @@ vi.mock('./state', () => ({
   updateAgents: vi.fn()
 }))
 vi.mock('./config', () => ({
-  getConfig: () => ({ agentKinds: [{ id: 'shell', command: '' }, { id: 'claude', command: 'claude {prompt}' }], shell: '/bin/zsh' }),
+  getConfig: () => ({ agentKinds: [{ id: 'shell', command: '' }, { id: 'claude', command: 'claude {prompt}' }], shell: '/bin/sh' }),
   configPath: vi.fn(), reloadConfig: vi.fn(), saveConfig: vi.fn()
 }))
 vi.mock('./pty', () => ({
@@ -39,7 +41,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   wireIpc({} as BrowserWindow)
 })
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(() => {
+  cancelScripts()
+  unregisterClient(DESKTOP)
+  rmSync(root, { recursive: true, force: true })
+})
 
 describe('conversation recovery', () => {
   it('keeps a failed resume for the next launch without relaunching on every attach', async () => {
@@ -65,6 +71,49 @@ describe('conversation recovery', () => {
 })
 
 describe('folder projects', () => {
+  it.runIf(process.platform !== 'win32')('waits for setup before launch and preserves the workspace when teardown fails', async () => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'vide@example.test')
+    git('config', 'user.name', 'Vide Test')
+    git('commit', '--allow-empty', '-m', 'base')
+    const { project } = await invoke('project:add', { path: root })
+    mkdirSync(join(root, '.vide'))
+    const config = join(root, '.vide/config.json')
+    writeFileSync(config, JSON.stringify({ scripts: {
+      setup: 'if [ ! -e ready ]; then echo prepared > ready; exit 1; fi',
+      teardown: 'echo teardown-error >&2; exit 2'
+    } }))
+    const answers: (string | false)[] = [false, 'run', 'retry', 'run', false, 'run']
+    const prompts: string[] = []
+    registerClient(DESKTOP, (channel, event: any) => {
+      if (channel !== 'script:prompt' || !event.card || event.card.script === 'running') return
+      prompts.push(event.card.text)
+      void invoke('script:decide', { id: event.id, value: answers.shift() })
+    })
+    const create = () => invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'test' })
+    await expect(create()).rejects.toThrow('declined')
+    expect(existsSync(join(root, '.vide/worktrees/test'))).toBe(false)
+    let prepared = ''
+    vi.mocked(spawnPty).mockImplementationOnce(async (_client, _id, _shell, _cmd, cwd) => {
+      prepared = readFileSync(join(cwd, 'ready'), 'utf8').trim()
+    })
+    const { workspace } = await create()
+    expect(prepared).toBe('prepared')
+    expect(workspace.name).toBe('test')
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, force: true, deleteBranch: false })
+    await expect(remove()).rejects.toThrow('teardown failed')
+    expect(prompts.at(-1)).toContain('teardown-error')
+    expect(existsSync(workspace.path)).toBe(true)
+    expect(mocks.state.agents).toHaveLength(1)
+    writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo done > "$VIDE_ROOT_PATH/removed"' } }))
+    await remove()
+    expect(existsSync(join(root, 'removed'))).toBe(true)
+    expect(existsSync(workspace.path)).toBe(false)
+    expect(answers).toHaveLength(0)
+  })
+
   it.each([
     ['workspace:create', 'feature/base'], ['agent:spawn', 'feature/base'],
     ['workspace:create', 'refs/remotes/origin/base'], ['agent:spawn', 'refs/remotes/origin/base']
@@ -101,7 +150,7 @@ describe('folder projects', () => {
     expect(await invoke('project:add', { path: join(root, '.') })).toEqual(added)
     const agent = await invoke('agent:spawn', { kindId: 'shell', cwd: root, workspaceId: added.workspace.id })
     expect(agent).toMatchObject({ cwd: root, repoRoot: null, projectRoot: root, workspaceId: added.workspace.id })
-    expect(spawnPty).toHaveBeenCalledWith('desktop', agent.id, '/bin/zsh', '', root, 'shell')
+    expect(spawnPty).toHaveBeenCalledWith('desktop', agent.id, '/bin/sh', '', root, 'shell')
     expect(mocks.state.projects).toHaveLength(1)
     expect(mocks.state.agents).toHaveLength(1)
   })

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import type { PersistedState } from '../shared/types'
 import { ChatService } from './chat'
 import type { ChatTurn } from './chatProvider'
 import type { Workers } from './chatTools'
+import { prepareScript } from './lifecycle'
 
 let dir: string
 let service: ChatService
@@ -376,6 +377,39 @@ it('links and unlinks only approved references and shows the stored details on r
   service.stop('one')
 })
 
+it.runIf(process.platform !== 'win32')('keeps script approvals and logs in the requesting chat until a successful retry', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'Start a task', { native: false })
+  const { call } = await started
+  mkdirSync(join(dir, '.vide'))
+  writeFileSync(join(dir, '.vide/config.json'), JSON.stringify({ scripts: {
+    setup: 'if [ ! -e ready ]; then touch ready; echo private-output; exit 1; fi'
+  } }))
+  vi.mocked(workers.start).mockImplementationOnce(async (_req, _prompt, _owner, chat) => {
+    const run = await prepareScript('setup', dir, 'fix', '/bin/sh', 'desktop', chat)
+    await run(dir)
+    return { workspace: state.workspaces[0], agent: state.agents[0] }
+  })
+  const task = call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix it' })
+  await service.decide('one', (await service.get('one')).approvals[0].id, true)
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  const approval = (await service.get('one')).approvals[0]
+  expect(approval.script).toBe('approve')
+  await expect(service.decide('one', approval.id, true)).rejects.toThrow('Invalid response')
+  await service.decide('one', approval.id, 'run')
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  const retry = (await service.get('one')).approvals[0]
+  expect(retry.text).toContain('private-output')
+  expect((await service.get('one')).jobs).toHaveLength(0)
+  expect((await service.get('all')).approvals).toHaveLength(0)
+  await service.decide('one', retry.id, 'retry')
+  expect(JSON.stringify(await task)).not.toContain('private-output')
+  const result = await service.get('one')
+  expect(result.jobs).toHaveLength(1)
+  expect(JSON.stringify(result.messages)).not.toContain('private-output')
+  service.stop('one')
+})
+
 it('shows task references and duplicate links before creating the workspace', async () => {
   const started = pendingTurn()
   const ref = { provider: 'tracker', id: 'APP-3', title: 'Fix the sidebar', url: 'https://tracker.test/APP-3' }
@@ -392,6 +426,6 @@ it('shows task references and duplicate links before creating the workspace', as
   expect(workers.start).not.toHaveBeenCalled()
   await service.decide('one', card.id, true)
   await task
-  expect(workers.start).toHaveBeenCalledWith(expect.objectContaining({ references: [ref] }), req.prompt, undefined)
+  expect(workers.start).toHaveBeenCalledWith(expect.objectContaining({ references: [ref] }), req.prompt, undefined, expect.objectContaining({ ask: expect.any(Function) }))
   service.stop('one')
 })

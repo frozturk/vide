@@ -230,6 +230,8 @@ export interface BrowserSnapshot { tabs: BrowserTab[]; active: Record<string, st
 export interface BrowserLayout { workspaceId: string | null; visible: boolean; x: number; y: number; width: number; height: number }
 
 export interface VideApi {
+  onScriptPrompt(cb: (event: { id: string; card?: import('./chat').ChatApproval }) => void): () => void
+  scriptDecide(id: string, value: string | boolean): Promise<void>
   chatModels(): Promise<import('./chat').ChatModel[]>
   chatPushInfo(): Promise<{ publicKey: string; enabled: boolean }>
   chatPushSet(subscription: { endpoint?: string; keys?: Record<string, string> } | null): Promise<void>
