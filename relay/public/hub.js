@@ -1,144 +1,123 @@
-const KEY = 'vide.instances'
-const NAMES = 'vide.names'
-
-function read(key, fallback) {
-  try {
-    return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback
-  } catch {
-    return fallback
-  }
+const el = id => document.getElementById(id)
+const form = document.querySelector('form')
+const activate = location.pathname === '/activate'
+const manage = location.pathname === '/manage'
+const id = location.hash.slice(1)
+if (location.hash) history.replaceState(null, '', location.pathname)
+const title = (heading, text) => {
+  el('title').textContent = heading
+  el('subtitle').textContent = text
 }
-
-function write(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {}
-}
-
-function load() {
-  return read(KEY, [])
-}
-
-function save(list) {
-  write(KEY, list)
-}
-
-function render() {
-  const list = load()
-  const ul = document.getElementById('list')
-  ul.replaceChildren()
-  document.getElementById('empty').hidden = list.length > 0
-  for (const id of list) {
-    const li = document.createElement('li')
-    const a = document.createElement('a')
-    a.href = `/i/${id}/`
-    const dot = document.createElement('span')
-    dot.className = 'dot'
-    const name = document.createElement('span')
-    name.className = 'name'
-    const custom = read(NAMES, {})[id]
-    name.textContent = custom || id
-    a.append(dot, name)
-    const rename = document.createElement('button')
-    rename.textContent = '✎'
-    rename.title = 'Rename'
-    rename.onclick = () => {
-      const next = prompt('Instance name (leave empty for the computer name)', name.textContent)
-      if (next === null) return
-      const names = read(NAMES, {})
-      if (next.trim()) names[id] = next.trim().slice(0, 64)
-      else delete names[id]
-      write(NAMES, names)
-      render()
-    }
-    const remove = document.createElement('button')
-    remove.textContent = '×'
-    remove.title = 'Remove'
-    remove.onclick = () => {
-      save(load().filter((x) => x !== id))
-      const names = read(NAMES, {})
-      delete names[id]
-      write(NAMES, names)
-      render()
-    }
-    li.append(a, rename, remove)
-    ul.append(li)
-    fetch(`/i/${id}/.relay`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((info) => {
-        if (info.name && !custom) name.textContent = info.name
-        dot.classList.toggle('on', info.online)
-      })
-      .catch(() => {})
-  }
-}
-
-function pairingLink(text) {
-  try {
-    const url = new URL(text.trim(), location.href)
-    return url.origin === location.origin && /^\/i\/[\w-]+\/$/.test(url.pathname) ? url.href : null
-  } catch {
-    return null
-  }
-}
-
-document.getElementById('add').addEventListener('submit', (e) => {
-  e.preventDefault()
-  const link = pairingLink(document.getElementById('link').value)
-  if (link) location.href = link
+const post = (action, data) => fetch('/api/' + action, {
+  method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(data), redirect: 'error', cache: 'no-store'
 })
-
-const scanner = document.getElementById('scanner')
-const video = document.getElementById('video')
-const scanMsg = document.getElementById('scan-msg')
-let stream = null
-
-function stopScan() {
-  for (const track of stream?.getTracks() ?? []) track.stop()
-  stream = null
-  video.srcObject = null
-  scanner.hidden = true
-}
-
-async function startScan() {
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-  } catch {
-    alert('vide needs camera access to scan the QR code.')
-    return
+function showForm() {
+  const join = !activate && !manage
+  form.hidden = false
+  el('list').replaceChildren()
+  el('leave').hidden = true
+  el('name-field').hidden = !join
+  el('name').required = join
+  el('code-field').hidden = !activate
+  el('code').required = activate
+  if (!join) {
+    el('nav').textContent = 'Back to devices'
+    el('nav').href = '/'
   }
-  scanMsg.textContent = 'Point at the QR code in vide → Settings → Web access'
-  scanner.hidden = false
-  video.srcObject = stream
-  await video.play().catch(() => {})
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  const tick = () => {
-    if (!stream) return
-    if (video.videoWidth) {
-      const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
-      canvas.width = Math.round(video.videoWidth * scale)
-      canvas.height = Math.round(video.videoHeight * scale)
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const code = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })
-      const link = code && pairingLink(code.data)
-      if (link) {
-        stopScan()
-        location.href = link
-        return
-      }
-      if (code) scanMsg.textContent = 'That QR code is not a pairing link for this relay.'
+  if (activate) {
+    title('Enroll your desktop', 'Only enter a code from a Vide window on your own computer. Session access starts off.')
+    el('submit').textContent = 'Enroll desktop'
+    if (!/^[a-f0-9]{32}$/.test(id)) {
+      form.hidden = true
+      title('Start enrollment in Vide', 'Open Settings → Remote access on your desktop and choose Enroll.')
     }
-    requestAnimationFrame(tick)
-  }
-  requestAnimationFrame(tick)
+  } else if (manage) {
+    title('Manage devices', 'Enter the group token to review or revoke enrolled devices.')
+    el('submit').textContent = 'View devices'
+  } else title('Join your relay', 'This browser can view approved computers. It won’t share sessions of its own.')
 }
-
-const scanButton = document.getElementById('scan')
-scanButton.hidden = !navigator.mediaDevices?.getUserMedia
-scanButton.addEventListener('click', () => void startScan())
-document.getElementById('scan-cancel').addEventListener('click', stopScan)
-addEventListener('pagehide', stopScan)
-
-render()
-addEventListener('pageshow', render)
+function row(item, admin) {
+  const li = document.createElement('li')
+  const label = document.createElement('span')
+  label.textContent = item.name
+  const hint = document.createElement('small')
+  label.append(hint)
+  if (admin) {
+    hint.textContent = (item.role === 'viewer' ? 'Viewer' : 'Desktop') + ' · ' + item.id
+    const button = document.createElement('button')
+    button.className = 'link danger'
+    button.textContent = 'Revoke'
+    button.onclick = () => {
+      if (!confirm('Remove ' + item.name + ' from the relay?')) return
+      form.dataset.revoke = item.id
+      showForm()
+      title('Revoke ' + item.name, 'Confirm with the relay token. This closes the device’s connections.')
+      el('submit').textContent = 'Revoke device'
+    }
+    li.append(label, button)
+  } else if (item.allowed) {
+    const link = document.createElement('a')
+    link.href = '/i/' + item.id + '/'
+    hint.textContent = 'Connected'
+    const open = document.createElement('em')
+    open.textContent = 'Open →'
+    link.append(label, open)
+    li.append(link)
+  } else {
+    hint.textContent = item.online ? 'Waiting for access' : 'Offline'
+    li.append(label)
+  }
+  return li
+}
+let timer
+async function refresh() {
+  clearTimeout(timer)
+  try {
+    const response = await fetch('/api/devices', { cache: 'no-store' })
+    if (response.status === 401) return showForm()
+    if (!response.ok) throw new Error()
+    const { device, hosts } = await response.json()
+    form.hidden = true
+    el('leave').hidden = false
+    title('Your computers', device.name + ' · ' + device.id + (hosts.some(h => h.allowed) ? '' : ' — Allow this device in Vide → Settings → Remote access on a computer.'))
+    el('list').replaceChildren(...hosts.map(h => row(h, false)))
+    el('error').textContent = ''
+  } catch { el('error').textContent = 'Unable to reach the relay. Retrying…' }
+  timer = setTimeout(refresh, 4000)
+}
+form.onsubmit = async event => {
+  event.preventDefault()
+  const token = el('token').value.trim()
+  el('token').value = ''
+  el('error').textContent = ''
+  el('submit').disabled = true
+  try {
+    const revoke = form.dataset.revoke
+    const action = revoke ? 'revoke' : activate ? 'activate' : manage ? 'manage' : 'join'
+    const res = await post(action, { id: revoke || id, name: el('name').value, code: el('code').value, token })
+    if (!res.ok) {
+      el('error').textContent = res.status === 503 ? 'Relay enrollment is not configured.' : 'Check your relay token' + (activate ? ' and desktop code. Codes expire in five minutes.' : '.')
+      return
+    }
+    form.hidden = true
+    if (revoke) {
+      delete form.dataset.revoke
+      title('Device removed', 'It can no longer connect with that enrollment.')
+    } else if (manage) {
+      title('Enrolled devices', 'Removing a device disconnects it from every computer in the group.')
+      el('list').replaceChildren(...(await res.json()).map(d => row(d, true)))
+    } else if (activate) title('Desktop enrolled', 'Return to Vide to choose which devices can access your sessions.')
+    else await refresh()
+  } catch { el('error').textContent = 'Could not reach the relay.' }
+  finally { el('submit').disabled = false }
+}
+el('leave').onclick = async () => {
+  if (!confirm('Remove this browser from the relay?')) return
+  try {
+    if (!(await post('leave', {})).ok) throw new Error()
+    location.reload()
+  } catch { el('error').textContent = 'Could not remove this device. Try again.' }
+}
+if (activate || manage) showForm()
+else refresh()

@@ -42,13 +42,17 @@ On Windows, use <kbd>Ctrl</kbd> + <kbd>Shift</kbd> in place of <kbd>⌘</kbd>.
 
 **Pick up where you left off.** Quit Vide with tabs open and [litemux](https://github.com/frozturk/litemux) keeps the terminals running. Reopen Vide to reconnect with scrollback intact. Closing a tab ends that terminal and keeps its workspace.
 
+## Vide on multiple computers
+
+[Connect desktops through a relay](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Files and processes stay on the computer running the session.
+
 ## Vide on your phone
 
 Open the workspace drawer to see who needs input, reply in the same terminal you left open on desktop, and review the diff from your phone.
 
 ![Vide’s mobile web app showing the workspace drawer, a reply to Claude Code, and the Git diff for quick-search](docs/assets/mobile.png)
 
-Keep Vide running on your computer, [set up remote access](docs/web-access.md#on-a-phone-or-another-computer), then scan the QR code in **Settings → Web access**. Add the page to your home screen for full-screen use.
+Keep Vide running on your computer, [enroll your phone](docs/web-access.md#on-a-phone-or-another-computer) at the relay URL, then allow it in **Settings → Remote access**. Add the page to your home screen for full-screen use.
 
 ## Shortcuts
 
@@ -71,7 +75,7 @@ Keep Vide running on your computer, [set up remote access](docs/web-access.md#on
 
 - [Workspaces and sessions](docs/workspaces.md) — branches, custom agents, hooks, and conversation recovery after a reboot.
 - [Workspace browser](docs/browser.md) — local servers, saved logins, and browser control for agents.
-- [Web and mobile access](docs/web-access.md) — device pairing, tunnels, and the Cloudflare relay.
+- [Web and mobile access](docs/web-access.md) — device enrollment, access controls, and the Cloudflare relay.
 - [Development](docs/development.md) — builds, tests, packaging, and releases.
 
 ## Build from source

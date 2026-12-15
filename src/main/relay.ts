@@ -1,188 +1,141 @@
-import { app } from 'electron'
-import { randomBytes } from 'crypto'
-import { readFileSync, writeFileSync } from 'fs'
-import { request, type IncomingHttpHeaders } from 'http'
-import { hostname } from 'os'
-import { join } from 'path'
 import { WebSocket } from 'ws'
-import { getConfig } from './config'
+import { PROTOCOL } from '../shared/protocol'
+import { openRemoteClient, allowPush } from './web'
 
-export interface RelayIdentity {
-  id: string
-  secret: string
+export interface RelayIdentity { base: string; id: string; secret: string }
+export interface Peer { id: string; name: string; session: string; role?: 'desktop' | 'viewer' }
+export type Packet = { t: string; [key: string]: any }
+export type PeerWrite = (body: Packet | Uint8Array) => void
+export interface RelayGroup {
+  scope(key: string): void
+  roster(peers: Peer[], write: (session: string, body: Packet | Uint8Array) => void, permit?: (ids: string[]) => void): void
+  receive(session: string, body: Packet | Uint8Array): void
 }
 
-export interface RelayConnection {
-  close(): void
-  connected(): boolean
-}
+let desktops: RelayGroup | undefined
+export function setRelayGroup(group: RelayGroup | undefined): void { desktops = group }
 
-type RelayMessage =
-  | { t: 'req'; id: string; method: string; path: string; headers: [string, string][]; body?: string }
-  | { t: 'open'; id: string; path: string; headers: [string, string][] }
-  | { t: 'msg'; id: string; data: string }
-  | { t: 'close'; id: string }
-
-const CHUNK = 256 * 1024
-const STREAM_ID = 36
-const DROP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length'])
-
-function identityPath(): string {
-  return join(app.getPath('userData'), 'relay.json')
-}
-
-export function relayIdentity(): RelayIdentity {
-  try {
-    const parsed = JSON.parse(readFileSync(identityPath(), 'utf8'))
-    if (typeof parsed.id === 'string' && typeof parsed.secret === 'string') return parsed
-  } catch {}
-  const identity = { id: randomBytes(16).toString('base64url'), secret: randomBytes(32).toString('base64url') }
-  writeFileSync(identityPath(), JSON.stringify(identity, null, 2), { encoding: 'utf8', mode: 0o600 })
-  return identity
-}
-
-export function relayBase(): string | null {
-  return getConfig().relayUrl?.trim().replace(/\/+$/, '') || null
-}
-
-export function toHeaders(pairs: [string, string][]): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of pairs) out[k] = k in out ? `${out[k]}, ${v}` : v
-  return out
-}
-
-export function fromHeaders(headers: IncomingHttpHeaders): [string, string][] {
-  return Object.entries(headers).flatMap(([k, v]) => (DROP.has(k) || v === undefined ? [] : Array.isArray(v) ? v.map((x): [string, string] => [k, x]) : [[k, v]]))
-}
-
-export function connectRelay(base: string, port: number, identity: RelayIdentity, name: string, token?: string): RelayConnection {
-  const locals = new Map<string, { ws: WebSocket; queue: (string | Buffer)[] }>()
-  let socket: WebSocket | null = null
-  let open = false
-  let alive = true
+export function connectRelay(identity: RelayIdentity, status: (state: 'online' | 'connecting' | 'revoked') => void) {
+  const { base, id, secret } = identity
+  const group = desktops!
+  group.scope(base + '/' + id)
+  const viewers = new Map<string, { id: string; client: ReturnType<typeof openRemoteClient> }>()
+  let permitted = new Set<string>()
+  let members: Peer[] = []
+  let socket: WebSocket | undefined
+  let alive = false
   let stopped = false
   let attempts = 0
   let retry: NodeJS.Timeout | undefined
 
-  const send = (msg: object): void => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg))
+  const send = (packet: Packet) => {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(packet))
   }
-
-  const forward = (msg: Extract<RelayMessage, { t: 'req' }>): void => {
-    const req = request({ host: '127.0.0.1', port, method: msg.method, path: msg.path, headers: toHeaders(msg.headers) }, (res) => {
-      send({ t: 'head', id: msg.id, status: res.statusCode ?? 502, headers: fromHeaders(res.headers) })
-      res.on('data', (chunk: Buffer) => {
-        for (let i = 0; i < chunk.length; i += CHUNK) send({ t: 'body', id: msg.id, data: chunk.subarray(i, i + CHUNK).toString('base64') })
-      })
-      res.on('end', () => send({ t: 'end', id: msg.id }))
-    })
-    req.on('error', () => {
-      send({ t: 'head', id: msg.id, status: 502, headers: [] })
-      send({ t: 'end', id: msg.id })
-    })
-    req.end(msg.body ? Buffer.from(msg.body, 'base64') : undefined)
+  const binary = (prefix: string, body: Uint8Array) => {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(Buffer.concat([Buffer.from(prefix), body]))
   }
-
-  const attach = (msg: Extract<RelayMessage, { t: 'open' }>): void => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${msg.path}`, { headers: toHeaders(msg.headers) })
-    const local = { ws, queue: [] as (string | Buffer)[] }
-    locals.set(msg.id, local)
-    ws.on('open', () => {
-      for (const data of local.queue.splice(0)) ws.send(data)
-    })
-    ws.on('message', (data: Buffer, binary) => {
-      if (!binary) return send({ t: 'msg', id: msg.id, data: data.toString() })
-      if (socket?.readyState === WebSocket.OPEN) socket.send(Buffer.concat([Buffer.from(msg.id), data]))
-    })
-    ws.on('close', (code) => {
-      if (locals.delete(msg.id)) send({ t: 'close', id: msg.id, code })
-    })
-    ws.on('error', () => {})
+  const write = (to: string, body: Packet | Uint8Array) => {
+    if (body instanceof Uint8Array) binary('!' + to, body)
+    else send({ t: 'peer', to, body })
   }
-
-  const deliver = (id: string, data: string | Buffer): void => {
-    const local = locals.get(id)
-    if (!local) return
-    if (local.ws.readyState === WebSocket.OPEN) local.ws.send(data)
-    else local.queue.push(data)
+  const detach = (stream: string) => {
+    viewers.get(stream)?.client.close()
+    viewers.delete(stream)
   }
-
-  const handle = (raw: string): void => {
-    if (raw === 'pong') {
-      alive = true
-      return
-    }
-    let msg: RelayMessage
-    try {
-      msg = JSON.parse(raw)
-    } catch {
-      return
-    }
-    if (msg.t === 'req') return forward(msg)
-    if (msg.t === 'open') return attach(msg)
-    if (msg.t === 'msg') return deliver(msg.id, msg.data)
-    const local = locals.get(msg.id)
-    if (!local) return
-    locals.delete(msg.id)
-    local.ws.close()
+  const permit = (ids: string[]) => {
+    permitted = new Set(members.filter(m => ids.includes(m.id)).map(m => m.id))
+    for (const [stream, viewer] of viewers) if (!permitted.has(viewer.id)) detach(stream)
+    allowPush(members.filter(m => m.role === 'viewer' && permitted.has(m.id)).map(m => m.id))
+    send({ t: 'access', ids: [...permitted] })
+  }
+  const leave = () => {
+    for (const stream of viewers.keys()) detach(stream)
+    members = []
+    permitted.clear()
+    allowPush([])
+    group.roster([], write)
+  }
+  const handle = (msg: Packet) => {
+    if (msg.t === 'peers' && Array.isArray(msg.peers)) {
+      members = msg.peers.filter((peer: Peer) => peer && typeof peer.name === 'string' &&
+        /^[a-f0-9]{32}$/.test(peer.id) && peer.id !== id && (peer.role === 'desktop' || peer.role === 'viewer') &&
+        (peer.session === '' || /^[a-f0-9-]{36}$/.test(peer.session)))
+      group.roster(members, write, permit)
+      status('online')
+    } else if (msg.t === 'peer' && msg.from && typeof msg.body?.t === 'string') {
+      group.receive(msg.from, msg.body)
+    } else if (msg.t === 'open' && /^[a-f0-9-]{36}$/.test(msg.id)) {
+      const stream = msg.id
+      if (!permitted.has(msg.viewer) || !members.some(m => m.id === msg.viewer && m.role === 'viewer')) {
+        return send({ t: 'close', id: stream })
+      }
+      const client = openRemoteClient(body => {
+        if (body instanceof Uint8Array) binary(stream, body)
+        else send({ t: 'msg', id: stream, data: JSON.stringify(body) })
+      }, msg.viewer)
+      viewers.set(stream, { id: msg.viewer, client })
+    } else if (msg.t === 'msg') {
+      const viewer = viewers.get(msg.id)
+      if (!viewer || !permitted.has(viewer.id)) return
+      let body
+      try { body = JSON.parse(msg.data) } catch { return }
+      if (body) void viewer.client.receive(body).catch(() => {})
+    } else if (msg.t === 'close') detach(msg.id)
   }
 
   const heartbeat = setInterval(() => {
-    if (!socket || !open) return
+    if (socket?.readyState !== WebSocket.OPEN) return
     if (!alive) return socket.terminate()
     alive = false
     socket.send('ping')
+    send({ t: 'check' })
   }, 25000)
 
-  const connect = (): void => {
-    const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/host/${identity.id}?name=${encodeURIComponent(name)}`, {
-      headers: { authorization: `Bearer ${identity.secret}`, ...(token ? { 'x-relay-token': token } : {}) }
+  const connect = () => {
+    status('connecting')
+    const ws = new WebSocket(base.replace(/^https:/, 'wss:') + '/host?v=' + PROTOCOL, {
+      headers: { authorization: 'Bearer ' + id + '.' + secret }, handshakeTimeout: 15000
     })
     socket = ws
-    ws.on('open', () => {
-      open = true
-      alive = true
-      attempts = 0
+    let revoked = false
+    ws.on('unexpected-response', (_, res) => {
+      revoked = res.statusCode === 401 || res.statusCode === 403
+      res.destroy()
+      ws.terminate()
     })
-    ws.on('message', (data: Buffer, binary) => {
-      if (binary) deliver(data.subarray(0, STREAM_ID).toString(), data.subarray(STREAM_ID))
-      else handle(data.toString())
-    })
-    ws.on('error', (err) => console.error('[vide/relay]', err.message))
-    ws.on('close', () => {
-      open = false
-      for (const local of locals.values()) local.ws.terminate()
-      locals.clear()
+    ws.on('open', () => { alive = true; attempts = 0 })
+    ws.on('message', (data: Buffer, isBinary) => {
       if (stopped || socket !== ws) return
+      if (isBinary) {
+        if (data[0] === 33 && data.length > 37) group.receive(data.subarray(1, 37).toString(), data.subarray(37))
+        return
+      }
+      const raw = data.toString()
+      if (raw === 'pong') { alive = true; return }
+      let msg
+      try { msg = JSON.parse(raw) } catch { return }
+      if (msg) handle(msg)
+    })
+    ws.on('error', () => {})
+    ws.on('close', (code) => {
+      if (stopped || socket !== ws) return
+      leave()
+      if (revoked || code === 4001) {
+        clearInterval(heartbeat)
+        status('revoked')
+        return
+      }
+      status('connecting')
       retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempts++))
     })
   }
-
   connect()
-  return {
-    close: () => {
-      stopped = true
-      clearInterval(heartbeat)
-      clearTimeout(retry)
-      socket?.terminate()
-    },
-    connected: () => open
+  return () => {
+    stopped = true
+    clearInterval(heartbeat)
+    clearTimeout(retry)
+    socket?.terminate()
+    leave()
+    group.scope('')
   }
-}
-
-let current: RelayConnection | null = null
-
-export function startRelay(port: number): void {
-  stopRelay()
-  const base = relayBase()
-  if (base) current = connectRelay(base, port, relayIdentity(), hostname().replace(/\.local$/, ''), getConfig().relayToken?.trim() || undefined)
-}
-
-export function stopRelay(): void {
-  current?.close()
-  current = null
-}
-
-export function relayConnected(): boolean {
-  return current?.connected() ?? false
 }

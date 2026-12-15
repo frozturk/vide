@@ -2,70 +2,87 @@
 
 # Web and mobile access
 
-While Vide runs, the desktop window and paired browsers share live terminals.
-Typing, launching an agent, or closing a tab on one device affects the others.
-Pair only devices you trust with access to your shell.
+Vide uses an HTTPS relay for all remote access. The desktop opens an outbound
+connection and can run local sessions even if the relay is offline. Keep the
+host computer awake with Vide running while you use it remotely.
 
-## On the same computer
+## Enroll a desktop
 
-1. Open **Settings → Web access** in Vide.
-2. Visit [localhost:7878](http://localhost:7878) in a browser on the same computer. Development builds use [localhost:7879](http://localhost:7879). You can change the port in Settings (`webPort`).
-3. Enter the one-time pairing code or use **Copy pairing link**.
+1. Set up the [Cloudflare relay](#cloudflare-relay) or get its HTTPS address and group token from the operator.
+2. In Vide, open **Settings → Remote access**, enter the relay URL and choose **Enroll**.
+3. Check the address in the browser that opens. Enter the eight-character code shown in Vide and the group token. Each code works once and expires after five minutes or five incorrect attempts.
+4. Return to Vide. When the status reads **Connected**, other devices in the group appear in Settings. Access starts off for every device.
 
-Each code works once and expires after five minutes. Pairing links put the code
-after `#`, keeping it out of the initial page request. The page submits the
-code to pair the device. Ten incorrect attempts pause pairing for a minute.
-Each paired browser gets its own HttpOnly cookie. Under **Paired devices**,
-check connection status and revoke one device or all of them.
+If you used an older version of Vide, upgrade the relay and desktop together,
+rotate any previously shared tokens and enroll each device again. Old pairings
+and grants do not carry over.
+
+## Connect another desktop
+
+Enroll both computers in the same group. On the computer hosting the sessions,
+open **Settings → Remote access**. Verify the other computer’s device ID against
+the ID shown in its settings, then enable **Allow** for that device.
+
+On the other desktop, choose a terminal or chat from the workspace sidebar.
+Select the computer name in the top bar to return to your own sessions.
+Access is one-way. To control both computers from each other, grant access
+on both. Each desktop uses its own installed interface. Files, accounts,
+processes and browser panes stay on their respective computers.
 
 ## On a phone or another computer
 
-Vide listens on `127.0.0.1`. Set up a tunnel or relay first, then scan the QR
-code in **Settings → Web access**. You can also open the remote address and
-enter the code manually.
+1. Open the relay URL in your browser. For home screen use, add the relay home page first and launch it from there. A standalone app may have its own cookies.
+2. Enter a device name and the group token. Each browser profile enrolls as a viewer and shares no sessions of its own.
+3. On the host, compare the ID on the phone with the device in **Settings → Remote access**. Enable **Allow** for that device.
+4. Tap **Open** next to the computer on the relay home page.
 
-### Tunnel
+## Access and revocation
 
-With Tailscale Funnel configured, run the following on the computer running Vide.
-Replace `7878` if you changed the port.
+An approved device can control the host’s terminals and chats, including
+running commands. Grant access only to devices you trust. Switching access off
+disconnects that device from this host. Commands already started can keep running.
 
-```sh
-tailscale funnel --bg 7878
-```
+- To leave the group, choose **Disconnect** in desktop Settings or **Remove this device** on the relay home page.
+- To remove a lost device from the whole group, open **Manage devices** at `/manage`, enter the group token, verify the device ID and confirm revocation.
+- Anyone with the group token can enroll devices and remove members. If it leaks, replace it in the Worker secret. A new token creates a different group, so enroll the remaining devices and grant access again.
 
-This publishes an HTTPS address on the internet. TLS terminates on the host
-computer. Vide detects the Tailscale address for the QR code. For a different
-tunnel, set **Public URL** in Settings.
+The desktop encrypts its own device credential with Electron’s OS-backed
+[`safeStorage`](https://www.electronjs.org/docs/latest/api/safe-storage).
+Enrollment requires a supported key store. A viewer uses a Secure, HttpOnly,
+SameSite=Strict cookie. Vide does not save the group token after enrollment.
+Someone controlling an unlocked device could still use its active session.
 
-### Cloudflare relay
+## Cloudflare relay
 
-The [relay](../relay) is a Cloudflare Worker. Vide makes an outbound connection
-to it, so you can use it without running a tunnel. Cloudflare can see relayed
-traffic. Each instance lives at `/i/<id>/`. The relay home page lists instances
-paired with the current device.
+The [relay](../relay) is a Cloudflare Worker. Traffic is encrypted in transit
+and the relay can read it, including terminal input and output. Use an operator
+and domain you trust.
 
 1. Install the [project dependencies](../README.md#build-from-source) in the repository root.
 2. Create the gitignored file `relay/.env` with `RELAY_DOMAIN=vide.example.com`, replacing the example with your domain.
-3. Deploy from the repository root using the commands below. The build bundles the web UI from this checkout.
-4. In Vide, set **Relay URL** to your deployed HTTPS address. This takes precedence over **Public URL**.
+3. From `relay/`, install dependencies and set the Worker secret `RELAY_TOKENS` to a JSON array. Use a unique random token of at least 32 characters without whitespace for each group. Missing, invalid or empty configuration disables enrollment.
+4. Deploy the relay. The build bundles the web UI from this checkout.
 
 ```sh
 cd relay
 npm install
+npx wrangler secret put RELAY_TOKENS
 npm run deploy
 ```
 
-To restrict which hosts may register, run `npx wrangler secret put RELAY_TOKEN`
-from `relay/` and enter the same value in **Relay Token** on each host. The
-first instance to claim an ID owns it. Devices still pair individually.
+Replace both placeholders before entering the array at the secret prompt.
+
+```json
+["<personal-group-token>", "<work-group-token>"]
+```
 
 ### Protocol compatibility
 
-The Worker serves the web UI and forwards pairing, `/ping`, and `/ws` to the
-desktop instance. It checks the protocol number in
-[`src/shared/protocol.ts`](../src/shared/protocol.ts). Bump `PROTOCOL` when an
-IPC channel, message shape, or terminal frame breaks compatibility between
-the web UI and desktop. Release Vide and redeploy the relay together.
+The Worker serves the web UI for approved viewers at `/i/<id>/` and checks
+the host’s protocol version against the bundled UI. Bump `PROTOCOL` in
+[`src/shared/protocol.ts`](../src/shared/protocol.ts) when changing an
+incompatible IPC channel, message shape or terminal frame. Release Vide and
+redeploy the relay together.
 
 ## Using the web client
 
@@ -77,4 +94,3 @@ to switch back to the terminal view.
 - To hide Claude Code’s input box behind the mobile composer, set `"hideClaudeInputBox": true` in [config.json](workspaces.md#configuration). This is experimental and off by default.
 - Browsers reserve shortcuts such as `⌘T`, `⌘W`, and `⌘N`. Use the command palette or on-screen controls instead.
 - The [desktop browser pane](browser.md) stays on the desktop. Open sites in your device’s browser.
-- Vide’s web server sends `X-Robots-Tag: noindex` and disallows crawling in `robots.txt`.

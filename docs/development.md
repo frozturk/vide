@@ -41,7 +41,7 @@ orphaned sessions on startup.
 | Terminal connection | `litemux.dev.json` | `litemux.json` |
 | Workspace state | `state.dev.json` | `state.json` |
 | Browser control | `browser-control.dev.json` | `browser-control.json` |
-| Default web port | `7879` | `7878` |
+| Relay enrollment | `relay.dev.json` | `relay.json` |
 
 Development and production keep their terminal sessions and browser partitions
 separate. Both use the same [agent configuration and hook locations](workspaces.md#configuration).

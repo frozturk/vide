@@ -5,6 +5,7 @@ import { AgentIcon } from './AgentIcon'
 import { StatusMark } from './StatusMark'
 import { LocalServers } from './LocalServers'
 import { ChatButton } from './Chat'
+import { MachineBadge } from './Machines'
 import { selectNextAttentionTerminal, setDiffFullFile, toggleOverlay } from '../actions'
 import { activityLabel } from '../activity'
 import logoWhite from '../assets/v-white.svg'
@@ -20,6 +21,8 @@ export function TopBar(): React.JSX.Element {
   const title = useStore((s) => (agent ? s.titles[agent.id] ?? null : null))
   const overlay = useStore((s) => s.overlay)
   const isWeb = useStore((s) => s.isWeb)
+  const nativeWindow = !isWeb || !!window.machines
+  const active = useStore((s) => s.machineActive && s.connection === 'online')
   const compact = useStore((s) => s.compact)
   const attention = useStore((s) => s.agents.some((a) => a.workspaceId !== s.selectedWorkspaceId && (s.unread[a.id] || s.statuses[a.id] === 'waiting')))
   const status = useStore((s) => (agent ? s.statuses[agent.id] ?? 'idle' : null))
@@ -37,7 +40,7 @@ export function TopBar(): React.JSX.Element {
     return () => { useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, branches: false } })) }
   }, [branchesOpen])
 
-  const cwd = workspace?.path ?? null
+  const cwd = active ? workspace?.path ?? null : null
 
   useEffect(() => {
     setBranchesOpen(false)
@@ -100,10 +103,11 @@ export function TopBar(): React.JSX.Element {
       style={{
         height: 'var(--toolbar-h)',
         paddingTop: compact ? 'env(safe-area-inset-top)' : 3,
-        WebkitAppRegion: isWeb ? undefined : 'drag',
-        ...(!isWeb ? { left: 'env(titlebar-area-x, 0px)', right: 'auto', width: 'env(titlebar-area-width, 100%)' } : {})
+        WebkitAppRegion: nativeWindow ? 'drag' : undefined,
+        ...(nativeWindow ? { left: 'env(titlebar-area-x, 0px)', right: 'auto', width: 'env(titlebar-area-width, 100%)' } : {})
       } as React.CSSProperties}
     >
+      {compact && nativeWindow && /mac/i.test(navigator.platform) && <div className="w-[86px] shrink-0" />}
       {compact ? (
         <button
           onClick={() => useStore.setState((s) => ({ drawerOpen: !s.drawerOpen }))}
@@ -114,8 +118,9 @@ export function TopBar(): React.JSX.Element {
           {attention && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-zinc-900" />}
         </button>
       ) : (
-        <div style={{ width: !isWeb && /mac/i.test(navigator.platform) ? 88 : 14, flexShrink: 0 }} />
+        <div style={{ width: nativeWindow && /mac/i.test(navigator.platform) ? 88 : 14, flexShrink: 0 }} />
       )}
+      <MachineBadge />
 
       <div className="flex min-w-0 flex-1 items-center gap-3 h-full">
         {workspace ? (

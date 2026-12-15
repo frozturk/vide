@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Project, Workspace } from '../../shared/types'
-import { applyAgentState, createWorkspace, dropAgent, requestClose, selectSibling, selectWorkspace } from './actions'
+import { applyAgentState, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace } from './actions'
 import { dispatch } from './shortcuts'
 import { useStore } from './store'
-import { activateVisual } from './terminals'
+import { activateVisual, createTerminal } from './terminals'
 import { sidebarWorkspaces, terminalNavigation, workspaceNavigation, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
 
 vi.hoisted(() => {
@@ -33,6 +33,19 @@ beforeEach(() => {
     agents: [agent('a-terminal', 'a-main'), agent('b-terminal', 'b-main')],
     selectedWorkspaceId: 'a-main', selectedId: 'a-terminal'
   }, true)
+})
+
+it('lists remote sessions without attaching terminals or changing the selected workspace', async () => {
+  const previous = window
+  const terminalAttach = vi.fn()
+  vi.stubGlobal('window', { machines: { current: 'studio' }, vide: { terminalAttach } })
+  try {
+    await restoreAgent({ id: 'remote', workspaceId: 'b-main', kindId: 'shell', cwd: '/b', title: 'Build' })
+    expect(useStore.getState().agents.find((a) => a.id === 'remote')?.title).toBe('Build')
+    expect(useStore.getState().selectedId).toBe('a-terminal')
+    expect(terminalAttach).not.toHaveBeenCalled()
+    expect(createTerminal).not.toHaveBeenCalled()
+  } finally { vi.stubGlobal('window', previous) }
 })
 
 it.each(['click', 'keyboard'] as const)('clears only the opened terminal on workspace selection via %s', (via) => {

@@ -59,9 +59,10 @@ export function openChat(scope = 'all'): void {
 }
 
 export function closeChat(): void {
+  const s = useStore.getState()
+  if (!s.selectedWorkspaceId && s.workspaces[0]) return selectWorkspace(s.workspaces[0].id, 'click')
   useStore.setState({ chatScope: null })
-  const id = useStore.getState().selectedId
-  if (id) activateVisual(id)
+  if (s.selectedId) activateVisual(s.selectedId)
 }
 
 export function selectAgent(id: string, via: 'keyboard' | 'click'): void {
@@ -203,6 +204,16 @@ export function showInterrupted(agentId: string): void {
 }
 
 export async function restoreAgent(saved: SessionAgent, select = true): Promise<void> {
+  // Remote inventory is metadata. Attach the PTY only when selected.
+  if (window.machines && window.machines.current !== 'local') {
+    const s = useStore.getState()
+    const workspace = s.workspaces.find((w) => w.id === saved.workspaceId)
+    if (!workspace) return
+    const project = s.projects.find((p) => p.id === workspace.projectId)
+    addAgent({ ...saved, workspaceId: workspace.id, sessionName: '', title: saved.title || saved.kindId,
+      projectRoot: project?.rootPath ?? saved.cwd, repoRoot: project?.rootPath ?? null, createdAt: saved.createdAt ?? 0 }, false)
+    return
+  }
   const agent = await window.vide.terminalAttach({
     id: saved.id,
     workspaceId: saved.workspaceId,

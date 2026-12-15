@@ -12,6 +12,9 @@ export type DialogState =
   | { kind: 'delete-workspace'; workspaceId: string; dirty: boolean; hasOwnCommits: boolean }
 
 export interface VideStore {
+  machines: import('../../shared/machines').Machine[]
+  machineActive: boolean
+  collapsedMachines: string[]
   browserMenus: Record<string, boolean>
   browserTabs: BrowserTab[]
   browserOpen: boolean
@@ -54,6 +57,9 @@ export interface VideStore {
 const compactQuery = window.matchMedia('(max-width: 768px)')
 
 export const useStore = create<VideStore>(() => ({
+  machines: [],
+  collapsedMachines: [],
+  machineActive: !window.machines || window.machines.current === 'local',
   browserMenus: {},
   browserTabs: [],
   browserOpen: false,
