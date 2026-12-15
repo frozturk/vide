@@ -101,6 +101,11 @@ html.web body {
   padding: 6px;
 }
 
+/* xterm 6 draws its own scrollbar above this empty native viewport. */
+.xterm .xterm-viewport {
+  scrollbar-width: none;
+}
+
 .hide-scrollbar::-webkit-scrollbar {
   display: none;
 }

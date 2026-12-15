@@ -193,6 +193,9 @@ export function attachTerminal(agentId: string, container: HTMLElement): void {
     requestAnimationFrame(() => fitIfVisible(agentId))
   })
   ro.observe(container)
+  // Display scaling can resize the character grid without resizing its host.
+  const screen = e.term.element?.querySelector('.xterm-screen')
+  if (screen) ro.observe(screen)
   e.observer = ro
 }
 
@@ -322,14 +325,14 @@ export function activateVisual(agentId: string): void {
     if (useStore.getState().selectedId !== agentId) return
     const e = terminals.get(agentId)
     if (!e) return
-    fitIfVisible(agentId)
-    refit(agentId)
     if (!e.webgl && !e.hidesInputBox) {
       try {
         const gl = new WebglAddon()
         gl.onContextLoss(() => {
+          if (e.webgl !== gl) return
           gl.dispose()
-          if (e.webgl === gl) e.webgl = null
+          e.webgl = null
+          fitIfVisible(agentId)
         })
         e.term.loadAddon(gl)
         e.webgl = gl
@@ -337,6 +340,9 @@ export function activateVisual(agentId: string): void {
         e.webgl = null
       }
     }
+    // WebGL rounds cell widths differently from the DOM renderer.
+    fitIfVisible(agentId)
+    refit(agentId)
     if (!useStore.getState().compact) e.term.focus()
   })
 }
