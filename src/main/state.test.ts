@@ -1,6 +1,34 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { describe, expect, it, vi } from 'vitest'
 import type { SessionAgent } from '../shared/types'
-import { mergeAgents, migrateLegacySessions } from './state'
+import { loadState, mergeAgents, migrateLegacySessions, saveState, saveWorkspaceReferences } from './state'
+import { runtimeStateFile } from './runtime'
+
+const mock = vi.hoisted(() => ({ dir: '' }))
+vi.mock('electron', () => ({ app: { getPath: () => mock.dir } }))
+
+it('persists approved links across unrelated changes and rejects outdated workspace approvals', async () => {
+  mock.dir = mkdtempSync(join(tmpdir(), 'vide-links-'))
+  try {
+    const workspace = { id: 'w', projectId: 'p', path: mock.dir, kind: 'main' as const, name: 'Main', createdAt: 0 }
+    const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
+    saveState({ version: 2, projects: [], agents: [], workspaces: [workspace] })
+    const original = (await loadState()).workspaces[0]
+    const agent = { id: 'a', workspaceId: 'w', kindId: 'codex', cwd: mock.dir }
+    saveState({ ...await loadState(), agents: [agent] })
+    saveWorkspaceReferences(original, [issue])
+    expect(() => saveWorkspaceReferences(original, [])).toThrow('Workspace changed')
+    const saved = JSON.parse(readFileSync(join(mock.dir, runtimeStateFile('state')), 'utf8'))
+    expect(saved).toMatchObject({ agents: [agent], workspaces: [{ references: [issue] }] })
+    saveState({ ...await loadState(), workspaces: [] })
+    expect(() => saveWorkspaceReferences(original, [issue])).toThrow('Workspace changed')
+    expect((await loadState()).workspaces).toEqual([])
+  } finally {
+    rmSync(mock.dir, { recursive: true, force: true })
+  }
+})
 
 describe('legacy state migration', () => {
   it('groups repositories, creates Main, and shares a worktree workspace', async () => {

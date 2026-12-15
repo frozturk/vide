@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { basename, join, resolve } from 'path'
-import type { PersistedState, Project, SessionAgent, Workspace } from '../shared/types'
+import type { PersistedState, Project, SessionAgent, TaskReference, Workspace } from '../shared/types'
 import { currentBranch, projectRootOf } from './git'
 import { loadSession } from './session'
 import { runtimeStateFile } from './runtime'
@@ -105,9 +105,17 @@ export async function loadState(): Promise<PersistedState> {
 }
 
 export function saveState(state: PersistedState): PersistedState {
-  current = state
   writeState(state)
+  current = state
   return state
+}
+
+// The approval may have waited while another chat updated or deleted the workspace.
+// Compare the immutable snapshot and commit against the latest state synchronously.
+export function saveWorkspaceReferences(expected: Workspace, references: TaskReference[]): void {
+  if (!current?.workspaces.includes(expected)) throw new Error('Workspace changed. Check its current links first.')
+  const workspaces = current.workspaces.map((w) => w === expected ? { ...w, references } : w)
+  saveState({ ...current, workspaces })
 }
 
 export function mergeAgents(current: SessionAgent[], updates: SessionAgent[]): SessionAgent[] {

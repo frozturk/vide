@@ -14,6 +14,8 @@ export function parseReferences(value: unknown, limit = 8): TaskReference[] {
   const refs: TaskReference[] = []
   for (const raw of value) {
     const provider = label(raw?.provider, 64).toLowerCase()
+    const type = raw.type
+    if (type !== undefined && type !== 'issue' && type !== 'pr' && type !== 'other') throw new Error('Invalid task reference type')
     const id = label(raw?.id, 160)
     const title = label(raw?.title, 300)
     const url = new URL(label(raw?.url, 2048))
@@ -22,7 +24,7 @@ export function parseReferences(value: unknown, limit = 8): TaskReference[] {
     }
     if (seen.has(url.href)) continue
     seen.add(url.href)
-    refs.push({ provider, id, title, url: url.href })
+    refs.push({ provider, id, title, url: url.href, ...(type && { type }) })
   }
   return refs
 }

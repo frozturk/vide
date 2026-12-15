@@ -1,7 +1,6 @@
-import { resolve } from 'path'
 import type { ChatMessage } from '../shared/chat'
-import type { AgentKind, PersistedState, SessionAgent, Workspace, WorkspaceCreateRequest } from '../shared/types'
-import { checkoutBranches, getDiff } from './git'
+import type { AgentKind, PersistedState, SessionAgent, TaskReference, Workspace, WorkspaceCreateRequest } from '../shared/types'
+import { checkoutStatus, getDiff, originRepository } from './git'
 import { matchReference, parseReferences, startReferences } from './taskReferences'
 
 const referenceSchema = {
@@ -9,18 +8,23 @@ const referenceSchema = {
   description: 'External tasks from the user or MCP. Use the canonical issue or PR URL and a qualified ID such as ENG-142 or org/repo#42. Use [] for unrelated requests.',
   items: {
     type: 'object', additionalProperties: false, required: ['provider', 'id', 'url', 'title'],
-    properties: { provider: { type: 'string' }, id: { type: 'string' }, url: { type: 'string' }, title: { type: 'string' } }
+    properties: {
+      provider: { type: 'string' }, id: { type: 'string' }, url: { type: 'string' }, title: { type: 'string' },
+      type: { type: 'string', enum: ['issue', 'pr', 'other'] }
+    }
   }
 }
 
 function tool(name: string, description: string, fields: string[]) {
   const properties: Record<string, object> = Object.fromEntries(fields.map((key) => [key, { type: 'string' }]))
-  if (name === 'vide_list' || name === 'vide_start') properties.references = referenceSchema
+  if (name === 'vide_list' || name === 'vide_start' || name === 'vide_link') properties.references = referenceSchema
+  if (name === 'vide_link') properties.action = { type: 'string', enum: ['link', 'unlink'] }
   return { name, description, inputSchema: { type: 'object', properties, required: fields, additionalProperties: false } }
 }
 
 export const tools = [
-  tool('vide_list', 'List scoped workspaces, branches, links, saved tasks and agent status. Pass up to 50 references to match external issues or PRs against local work.', []),
+  tool('vide_list', 'List scoped projects with origin repository, workspaces, local Git status, saved tasks and agents. Pass up to 50 references to match external issues or PRs against local work.', []),
+  tool('vide_link', 'Propose linking or unlinking issues or PRs on an existing workspace. For unlink, copy saved references from vide_list. Only changes local metadata. Up to 8 links per workspace.', ['workspaceId', 'action', 'references']),
   tool('vide_diff', 'Inspect changes since worktree creation, or uncommitted changes on Main. Returns limited patch excerpts.', ['workspaceId']),
   tool('vide_start', 'Propose a new worktree and coding task. kindId is codex or claude. Use a short slug for name. Include up to 8 source references to save with this workspace.', ['projectId', 'name', 'kindId', 'prompt']),
   tool('vide_send', 'Propose a follow-up message for an idle coding agent. Never use to approve terminal prompts.', ['agentId', 'prompt'])
@@ -29,6 +33,7 @@ export const tools = [
 export interface Workers {
   transfer?(agent: SessionAgent, scope: string, threadId?: string): Promise<{ threadId: string; task?: string; reply?: string }>
   state(): Promise<PersistedState>
+  saveReferences(workspace: Workspace, references: TaskReference[]): void
   kinds(): AgentKind[]
   describe(agent: SessionAgent): { state: string; activity?: string | null; reply?: string; replyAt?: number; external?: boolean; task?: string }
   send(agent: SessionAgent, prompt: string): Promise<void>
@@ -49,6 +54,24 @@ interface Context {
   signal: AbortSignal
 }
 
+function referenceDetails(refs: TaskReference[]): string {
+  return refs.map((r) => [r.provider, r.type, r.id, r.title].filter(Boolean).join(' · ') + '\n' + r.url).join('\n')
+}
+
+// Bound Git subprocesses even when All projects contains many worktrees.
+async function inspect<T, R>(items: T[], read: (item: T) => Promise<R>, signal: AbortSignal): Promise<R[]> {
+  const results: R[] = []
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
+    while (next < items.length) {
+      signal.throwIfAborted()
+      const i = next++
+      results[i] = await read(items[i])
+    }
+  }))
+  return results
+}
+
 export async function callTool(ctx: Context, tool: string, args: unknown): Promise<unknown> {
   const { scope, workers, signal } = ctx
   const state = await workers.state()
@@ -65,13 +88,10 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
   switch (tool) {
     case 'vide_list': {
       const queries = parseReferences(sources, 50)
-      const branches = new Map<string, Map<string, string>>()
-      await Promise.all(projects.map(async (p) => {
-        const checkouts = await checkoutBranches(p.rootPath).catch(() => undefined)
-        if (checkouts) branches.set(p.id, checkouts)
-      }))
+      const repositories = await inspect(projects, (p) => originRepository(p.rootPath), signal)
+      const statuses = await inspect(workspaces, (w) => checkoutStatus(w.path), signal)
       signal.throwIfAborted()
-      const inventory = workspaces.map((w) => {
+      const inventory = workspaces.map((w, index) => {
         const agents = state.agents.filter((a) => a.workspaceId === w.id).map((a) => {
           const info = workers.describe(a)
           return {
@@ -79,14 +99,15 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
             link: info.external ? undefined : '#agent/' + a.id
           }
         })
-        const branch = branches.get(w.projectId)?.get(resolve(w.path)) ?? w.branch
+        const git = statuses[index]
+        const branch = git ? git.branch ?? undefined : w.branch
         const assignments = agents.flatMap((agent) => [agent.task ?? '', agent.title ?? ''])
         const matches = queries.flatMap((ref) => {
           const match = matchReference(ref, { ...w, branch, assignments })
           return match ? [{ id: ref.id, url: ref.url, match }] : []
         })
         return {
-          id: w.id, projectId: w.projectId, name: w.name, branch, kind: w.kind, agents,
+          id: w.id, projectId: w.projectId, name: w.name, branch, git, kind: w.kind, agents,
           references: w.references ?? [], matches, workspaceLink: '#workspace/' + w.id, diffLink: '#diff/' + w.id
         }
       })
@@ -94,7 +115,32 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
         const tasks = w.references.map((r) => r.id).join(', ')
         return [w.name, w.branch, tasks, w.agents.map((a) => a.kindId + ' ' + a.state).join(', ') || 'No agents'].filter(Boolean).join(' · ')
       }).join('\n') || 'No workspaces' })
-      return { kinds, projects: projects.map(({ id, name }) => ({ id, name })), workspaces: inventory }
+      return { kinds, projects: projects.map(({ id, name }, i) => ({ id, name, repository: repositories[i] })), workspaces: inventory }
+    }
+    case 'vide_link': {
+      const workspace = workspaces.find((w) => w.id === field('workspaceId'))
+      if (!workspace) throw new Error('Workspace unavailable in this chat')
+      const project = projects.find((p) => p.id === workspace.projectId)!
+      const action = field('action')
+      const requested = parseReferences(sources)
+      if (!requested.length || (action !== 'link' && action !== 'unlink')) throw new Error('Choose references to link or unlink')
+      const saved = workspace.references ?? []
+      const linking = action === 'link'
+      const changes = linking
+        ? requested.filter((r) => !saved.some((s) => s.url === r.url))
+        : saved.filter((s) => requested.some((r) => r.url === s.url))
+      const result = { workspaceId: workspace.id, workspaceLink: '#workspace/' + workspace.id }
+      if (!changes.length) return { ...result, changed: false, references: saved }
+      const references = linking ? [...saved, ...changes] : saved.filter((s) => !changes.includes(s))
+      if (references.length > 8) throw new Error('A workspace can have up to 8 links. Unlink an existing reference first.')
+      const others = linking ? workspaces.filter((w) => w.projectId === project.id && w.id !== workspace.id &&
+        changes.some((r) => matchReference(r, w) === 'linked')) : []
+      const warning = others.length ? 'Also linked to ' + others.map((w) => w.name).join(', ') + '.\n\n' : ''
+      await ctx.approve(`${linking ? 'Link to' : 'Unlink from'} ${project.name} / ${workspace.name}`, warning + referenceDetails(changes))
+      signal.throwIfAborted()
+      workers.saveReferences(workspace, references)
+      ctx.notice({ text: `${linking ? 'Linked' : 'Unlinked'} ${changes.map((r) => r.id).join(', ')} · ${workspace.name}`, workspaceId: workspace.id })
+      return { ...result, changed: true, references }
     }
     case 'vide_diff': {
       const workspace = workspaces.find((w) => w.id === field('workspaceId'))
@@ -117,8 +163,7 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const references = startReferences(sources, prompt)
       const linked = workspaces.filter((w) => w.projectId === project.id && references.some((r) => matchReference(r, w) === 'linked'))
       const warning = linked.length ? 'Already linked to ' + linked.map((w) => w.name).join(', ') + '. This creates another workspace.\n\n' : ''
-      const links = references.map((r) => r.provider + ' · ' + r.id + ' · ' + r.title + '\n' + r.url)
-      const details = warning + prompt + (sources && links.length ? '\n\nSave with workspace\n' + links.join('\n') : '')
+      const details = warning + prompt + (sources && references.length ? '\n\nSave with workspace\n' + referenceDetails(references) : '')
       await ctx.approve(`Start ${kindId} in ${project.name} / ${name} (new worktree, ${ctx.native && kindId === 'codex' ? 'chat worker' : 'terminal'})`, details)
       signal.throwIfAborted()
       const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, prompt)
