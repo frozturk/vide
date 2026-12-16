@@ -1,8 +1,10 @@
 import { spawn } from 'child_process'
+import { realpathSync } from 'fs'
 import { createInterface } from 'readline'
 import { defaultShell } from './platform'
 
 import type { ChatTurn, ChatProvider } from './chatProvider'
+import type { HistoryBatch, HistoryEvent } from './chatReads'
 import type { Attachment, ChatModel } from '../shared/chat'
 
 function userInput(text: string, files: Attachment[] = []): object[] {
@@ -20,15 +22,19 @@ function server(cwd: string) {
 }
 
 // Short, read-only requests use their own connection, like coordinator turns.
-function query<T>(cwd: string, method: string, params: object, read: (result: any) => T): Promise<T> {
+function query<T>(cwd: string, method: string, params: object, read: (result: any) => T, page?: { threadId: string; signal: AbortSignal }): Promise<T> {
+  page?.signal.throwIfAborted()
   const child = server(cwd)
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => finish('Codex lookup timed out'), 15000)
     const input = createInterface({ input: child.stdout })
     let done = false
+    const stop = () => finish('Stopped')
+    page?.signal.addEventListener('abort', stop, { once: true })
     function finish(error?: string, value?: T): void {
       if (done) return
       done = true
+      page?.signal.removeEventListener('abort', stop)
       clearTimeout(timer)
       input.close()
       child.stdin.end()
@@ -44,12 +50,16 @@ function query<T>(cwd: string, method: string, params: object, read: (result: an
     input.on('line', (line) => {
       try {
         const { id, error, result, method: incoming } = JSON.parse(line)
-        if (error) return finish(error.message || 'Codex lookup failed')
+        if (error) return finish(page ? 'Could not load Codex history' : error.message || 'Codex lookup failed')
         if (incoming || !result) return
-        if (id === 1) send({ method: 'initialized' })
-        else {
+        if (id === 1) {
+          send({ method: 'initialized' })
+          if (page) return send({ id: 2, method: 'thread/read', params: { threadId: page.threadId, includeTurns: false } })
+        } else if (page && id === 2) {
+          if (result.thread.id !== page.threadId || realpathSync(result.thread.cwd) !== realpathSync(cwd)) return finish('Codex thread does not match this checkout')
+        } else {
           const value = read(result)
-          if (!result.nextCursor) return finish(undefined, value)
+          if (page || !result.nextCursor) return finish(undefined, value)
           params = { ...params, cursor: result.nextCursor }
         }
         send({ id: id + 1, method, params })
@@ -80,6 +90,52 @@ export function readConversation(cwd: string, threadId: string): Promise<{ task?
     }
     return { task, reply }
   })
+}
+
+// Allow only visible conversation items. Never dump a raw Codex response,
+// reasoning, binary attachments, provider metadata or MCP argument objects.
+function historyEvent(item: any): HistoryEvent | undefined {
+  const textBlocks = (parts: { type: string; text?: string }[] = []) =>
+    parts.filter((p) => ['text', 'inputText', 'input_text'].includes(p?.type) && typeof p.text === 'string').map((p) => p.text).join('\n')
+  switch (item.type) {
+    case 'userMessage': return { kind: 'user', text: textBlocks(item.content) || '[attachment]' }
+    case 'agentMessage': return { kind: 'assistant', text: item.text }
+    case 'plan': return { kind: 'plan', text: item.text }
+    case 'commandExecution': return {
+      kind: 'command', text: [item.command, item.status, item.exitCode != null ? 'exit ' + item.exitCode : '', item.aggregatedOutput].filter(Boolean).join('\n')
+    }
+    case 'fileChange': return { kind: 'files', text: [item.status, ...item.changes.map((c: { path: string }) => c.path)].join('\n') }
+    case 'mcpToolCall': return {
+      kind: 'mcp', text: [item.server + ' · ' + item.tool, item.status, item.error?.message, textBlocks(item.result?.content)].filter(Boolean).join('\n')
+    }
+    case 'dynamicToolCall': return { kind: 'tool', text: [item.tool, item.status, textBlocks(item.contentItems ?? [])].filter(Boolean).join('\n') }
+    case 'functionCallOutput': return {
+      kind: 'tool', text: [item.name, typeof item.output === 'string' ? item.output : textBlocks(item.output)].filter(Boolean).join('\n')
+    }
+    case 'webSearch': return { kind: 'search', text: item.query }
+  }
+}
+
+export function readCodexHistory(cwd: string, threadId: string, cursor: string | undefined, signal: AbortSignal): Promise<HistoryBatch> {
+  return query(cwd, 'thread/turns/list', { threadId, cursor, sortDirection: 'desc', limit: 3, itemsView: 'full' }, (result) => {
+    const events: HistoryEvent[] = []
+    let remaining = 256000
+    for (const turn of result.data) {
+      for (let i = turn.items.length - 1; i >= 0; i--) {
+        const event = historyEvent(turn.items[i])
+        if (!event?.text) continue
+        if (event.text.length > remaining) {
+          if (remaining > 0) events.push({ ...event, text: event.text.slice(-remaining) })
+          events.push({ kind: 'notice', text: 'Older content in this turn batch was omitted.' })
+          return { events: events.reverse(), cursor: result.nextCursor ?? undefined }
+        }
+        remaining -= event.text.length
+        events.push(event)
+      }
+      events.push({ kind: 'turn', text: [turn.status, turn.error?.message].filter(Boolean).join('\n') })
+    }
+    return { events: events.reverse(), cursor: result.nextCursor ?? undefined }
+  }, { threadId, signal })
 }
 
 const initialize = { id: 1, method: 'initialize', params: { clientInfo: { name: 'vide', title: 'Vide', version: '1' }, capabilities: { experimentalApi: true } } }

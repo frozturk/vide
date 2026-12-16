@@ -148,6 +148,6 @@ recovery.
 Vide can reopen Claude Code and Codex conversations in their
 original tabs and folders. Check the last turn before continuing.
 
-- Use the default launch commands and open a fresh tab after upgrading. On session start and prompt submission, the hook saves the provider’s conversation ID for that tab in Vide’s data folder. The CLI keeps the conversation history.
+- Use the default launch commands and open a fresh tab after upgrading. On session start and prompt submission, the hook saves the provider’s conversation ID for that tab in Vide’s data folder. For Claude Code it also saves the transcript location so [Vide Chat](chat.md#inspect-a-worker) can read the selected session on demand. The CLI keeps the conversation history.
 - If the terminal is gone, Vide uses `claude --resume <id>` or `codex --no-daemon resume <id>`. If recovery fails, Vide keeps the tab for another attempt on the next launch.
 - Shells, other agents, custom commands, and tabs without a saved ID can only reattach while their original terminal is still running.

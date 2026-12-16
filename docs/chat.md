@@ -61,8 +61,7 @@ Check the workspace, titles and URLs before approving. To remove an
 association, ask “Unlink PR #42 from @quick-search.” Both actions only
 change the links stored by Vide. Each workspace can hold up to eight links.
 Older Codex conversations may lack the linking tool. You can use a fresh
-conversation in another scope that includes the workspace, or choose
-**New chat** if you're ready to clear that conversation and its task cards.
+coordinator with **Refresh chat tools** in Chat settings.
 
 Ask “Which of my tasks have a failing check or need review?” Vide reads
 the current branch, commit and working tree status locally. It shares the
@@ -165,6 +164,30 @@ Expand inspection results to see patch excerpts. Use **View diff** for the
 workspace diff. **All changes vs base** includes committed changes since the
 workspace was created when its starting commit is known.
 
+## Inspect a worker
+
+Ask “What did the Codex worker try in @quick-search?” or “What error is
+visible in the test terminal?” The coordinator starts with short previews
+and can look up details for a specific agent in the selected scope.
+
+- **Conversation history** includes saved Codex and Claude Code messages,
+  commands and recorded text results. The coordinator can page backwards.
+  Terminal sessions need the recovery hook. Claude Code runs in its terminal
+  and must have a saved transcript for that checkout. A running session may
+  have newer output than its saved history.
+- **Terminal output** includes the active screen and up to 1,000 recent
+  rows from the host desktop, including Claude Code and shell tabs. Full
+  screen programs may expose only the current screen. Reading sends no
+  input and leaves focus and scroll position unchanged.
+
+Automatic group summaries can consult recorded conversations for workers
+in that group. They cannot read live terminal screens.
+
+Older coordinator threads keep their original tools. Select the model name
+below the composer and choose **Refresh chat tools** if offered. This starts
+a new coordinator context. Previous messages stay visible, and worker cards
+and their conversations remain available.
+
 ## History and access
 
 Keep Vide running and your computer awake while using [web access](web-access.md).
@@ -186,8 +209,10 @@ thread IDs in the app data folder under `chats/`. **New chat** clears this
 conversation and its task cards in Vide. Worktrees stay on disk. Codex
 manages its own conversation history separately.
 
-Messages, attachments, worker results and requested diff excerpts can go to
-the configured Codex provider. Vide's transcript stores attachment names.
+Messages, attachments, requested worker history, terminal output and diff
+excerpts can go to the configured Codex provider. Terminal output may include
+sensitive data. Vide records a notice for each read in the local chat,
+and replies can quote the material. Vide's transcript stores attachment names.
 Use **All projects** only when you want the same conversation to have context
 from different projects. Devices allowed to control this computer can read chats and approve
 requests.

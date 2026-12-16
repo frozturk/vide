@@ -2,12 +2,12 @@ import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
 import { spawn, type ChildProcess } from 'child_process'
 import { expect, it, vi } from 'vitest'
-import { runCodex } from './chatCodex'
+import { readCodexHistory, runCodex } from './chatCodex'
 import type { ChatTurn } from './chatProvider'
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
 
-function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: object = {}) {
+function fakeServer() {
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn()
   })
@@ -16,6 +16,11 @@ function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: obje
   child.stdin.on('data', (data) => packets.push(JSON.parse(data.toString())))
   const fromServer = (data: object) => child.stdout.write(JSON.stringify(data) + '\n')
   const controller = new AbortController()
+  return { child, controller, packets, fromServer }
+}
+
+function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: object = {}) {
+  const { child, controller, packets, fromServer } = fakeServer()
   const turn: ChatTurn = {
     cwd: '/example', prompt: 'Hello', tools: [], instructions: 'Example', signal: controller.signal, threadId,
     call: vi.fn(async () => ({ projects: [] })), started: vi.fn(), message: vi.fn(), mcp: true, ...options
@@ -25,6 +30,47 @@ function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: obje
   if (!turn.worker) fromServer({ id: 0, result: { config: { mcp_servers: servers } } })
   return { child, controller, packets, fromServer, turn, done }
 }
+
+it('reads one recorded turn page in chronological order without resuming or forwarding private item fields', async () => {
+  const { controller, packets, fromServer } = fakeServer()
+  const cwd = process.cwd()
+  const page = readCodexHistory(cwd, 'thread', 'prior', controller.signal)
+  fromServer({ id: 1, result: {} })
+  expect(packets.at(-1)).toMatchObject({ method: 'thread/read', params: { threadId: 'thread', includeTurns: false } })
+  fromServer({ id: 2, result: { thread: { id: 'thread', cwd } } })
+  expect(packets.at(-1)).toMatchObject({ method: 'thread/turns/list', params: { threadId: 'thread', cursor: 'prior', sortDirection: 'desc', itemsView: 'full' } })
+  fromServer({ id: 3, result: { nextCursor: 'older', data: [
+    { status: 'inProgress', items: [{ type: 'agentMessage', text: 'following up' }] },
+    { status: 'completed', items: [
+      { type: 'userMessage', content: [{ type: 'text', text: 'run tests' }, { type: 'image', url: 'omitted' }] },
+      { type: 'reasoning', text: 'omitted' },
+      { type: 'commandExecution', command: 'npm test', status: 'completed', exitCode: 0, aggregatedOutput: 'tests passed' },
+      { type: 'fileChange', changes: [{ path: 'example.ts', diff: 'omitted' }], status: 'completed' },
+      { type: 'mcpToolCall', server: 'demo', tool: 'read', arguments: { internal: 'omitted' }, result: { content: [{ type: 'text', text: 'success' }] } }
+    ] }
+  ] } })
+  expect(await page).toEqual({ cursor: 'older', events: [
+    { kind: 'turn', text: 'completed' }, { kind: 'user', text: 'run tests' },
+    { kind: 'command', text: 'npm test\ncompleted\nexit 0\ntests passed' },
+    { kind: 'files', text: 'completed\nexample.ts' }, { kind: 'mcp', text: 'demo · read\nsuccess' },
+    { kind: 'turn', text: 'inProgress' }, { kind: 'assistant', text: 'following up' }
+  ] })
+  expect(packets.map((p) => p.method)).toEqual(['initialize', 'initialized', 'thread/read', 'thread/turns/list'])
+})
+
+it('rejects mismatched worker checkouts and stops canceled history lookups', async () => {
+  const server = fakeServer()
+  const page = readCodexHistory(process.cwd(), 'thread', undefined, server.controller.signal)
+  server.fromServer({ id: 1, result: {} })
+  server.fromServer({ id: 2, result: { thread: { id: 'thread', cwd: '..' } } })
+  await expect(page).rejects.toThrow('checkout')
+  expect(server.packets.at(-1)?.method).toBe('thread/read')
+  const retry = fakeServer()
+  const pending = readCodexHistory(process.cwd(), 'thread', undefined, retry.controller.signal)
+  retry.controller.abort()
+  await expect(pending).rejects.toThrow('Stopped')
+  expect(retry.child.kill).toHaveBeenCalledOnce()
+})
 
 it('routes tool calls and streamed messages only for the active turn', async () => {
   const { packets, fromServer, done, turn } = start()

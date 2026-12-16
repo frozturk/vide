@@ -29,6 +29,15 @@ const api = createApi(
   sub
 )
 
+if (!remote) {
+  api.onTerminalSnapshot = (cb) => sub<{ id: string; agentId: string }>('chat:readTerminal', ({ id, agentId }) => {
+    void cb(agentId).then(
+      (snapshot) => ipcRenderer.send('chat:terminalResult', { id, snapshot }),
+      () => ipcRenderer.send('chat:terminalResult', { id, snapshot: null })
+    )
+  })
+}
+
 if (remote) {
   api.pickDirectory = async () => null
   api.clipboardReadText = async () => ''

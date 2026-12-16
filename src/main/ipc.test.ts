@@ -5,7 +5,7 @@ import { join } from 'path'
 import type { BrowserWindow } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
-import { configFor, wireIpc } from './ipc'
+import { configFor, readTerminal, wireIpc } from './ipc'
 import { attachPty, canResume, spawnPty } from './pty'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { cancelScripts } from './lifecycle'
@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   state: { version: 2, projects: [], workspaces: [], agents: [] } as PersistedState
 }))
 vi.mock('electron', () => ({
-  ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler), on: vi.fn() },
+  ipcMain: {
+    handle: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler),
+    on: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler)
+  },
   clipboard: {}, dialog: {}, shell: {}
 }))
 vi.mock('./state', () => ({
@@ -45,6 +48,29 @@ afterEach(() => {
   cancelScripts()
   unregisterClient(DESKTOP)
   rmSync(root, { recursive: true, force: true })
+})
+
+it('reads terminal snapshots only from the host renderer and cancels outstanding requests', async () => {
+  const agent = { id: 'tab', cwd: root, kindId: 'claude' }
+  const remote = vi.fn()
+  registerClient('other', remote)
+  const renderer = vi.fn()
+  registerClient(DESKTOP, renderer)
+  try {
+    const controller = new AbortController()
+    const pending = readTerminal(agent, controller.signal)
+    expect(renderer).toHaveBeenCalledWith('chat:readTerminal', { id: expect.any(String), agentId: agent.id })
+    const { id } = renderer.mock.calls[0][1]
+    const reply = mocks.handlers.get('chat:terminalResult')!
+    reply({ sender: 'other' }, { id, snapshot: { lines: ['unrelated'] } })
+    const snapshot = { lines: ['ready'], clipped: false }
+    reply({ sender: undefined }, { id, snapshot })
+    await expect(pending).resolves.toEqual(snapshot)
+    expect(remote).not.toHaveBeenCalled()
+    const next = readTerminal(agent, controller.signal)
+    controller.abort()
+    await expect(next).rejects.toThrow('Stopped')
+  } finally { unregisterClient('other') }
 })
 
 describe('conversation recovery', () => {

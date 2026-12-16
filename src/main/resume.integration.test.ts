@@ -1,15 +1,41 @@
 import { randomUUID } from 'crypto'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { execFileSync } from 'child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { expect, it, vi } from 'vitest'
 import { listSessions, request } from './litemux'
-import { attachPty, detachAll, killPty, nativeBinary, resumeConversations, sessionName, spawnPty } from './pty'
-import { conversationId } from './resume'
+import { attachPty, detachAll, killPty, nativeBinary, readClaudeTerminal, resumeConversations, sessionName, spawnPty, terminalReadTarget } from './pty'
+import { conversationId, resumeEnv } from './resume'
 import { runtimeStateFile } from './runtime'
 
 const mock = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => mock.dir, getAppPath: () => process.cwd(), isPackaged: false } }))
+
+it.runIf(existsSync(nativeBinary('session-hook')))('reads the Claude history selected by the real session hook', async () => {
+  const dir = mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-claude-hook-')))
+  vi.stubEnv('CLAUDE_CONFIG_DIR', dir)
+  try {
+    const info = runtimeStateFile(join(dir, 'litemux'))
+    const agent = { id: randomUUID(), cwd: dir, kindId: 'claude' }
+    const sessionId = randomUUID()
+    const project = join(dir, 'projects', 'custom')
+    mkdirSync(project, { recursive: true })
+    const path = join(project, sessionId + '.jsonl')
+    writeFileSync(path, JSON.stringify({ type: 'assistant', cwd: dir, sessionId, message: { role: 'assistant', content: 'Ready' } }))
+    execFileSync(nativeBinary('session-hook'), ['claude'], {
+      env: { ...process.env, LITEMUX_SESSION: 'test', ...resumeEnv(info, agent.id, 'claude', 'claude') },
+      input: JSON.stringify({ session_id: sessionId, transcript_path: path })
+    })
+    const target = terminalReadTarget(agent)
+    expect(target.threadId).toBe(sessionId)
+    const batch = await readClaudeTerminal(agent, target.threadId!, undefined, new AbortController().signal)
+    expect(batch.events).toEqual([{ kind: 'assistant', text: 'Ready' }])
+  } finally {
+    vi.unstubAllEnvs()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 const available = process.platform !== 'win32' && existsSync(nativeBinary('litemux')) && existsSync(nativeBinary('session-hook'))
 it.runIf(available)('reattaches live sessions and cold-starts distinct conversations in their original tabs', async () => {

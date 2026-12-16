@@ -19,6 +19,7 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     chatSwitch: (scope, agentId, destination) => invoke('chat:switch', { scope, agentId, destination }),
     chatWorkerSend: (scope, agentId, text) => invoke('chat:workerSend', { scope, agentId, text }),
     chatReset: (scope) => invoke('chat:reset', { scope }),
+    chatRefreshTools: (scope) => invoke('chat:refreshTools', { scope }),
     chatDecide: (scope, id, allow) => invoke('chat:decide', { scope, id, allow }),
     onChatChanged: (cb) => on('chat:changed', cb),
     browserSnapshot: () => invoke('browser:snapshot'),

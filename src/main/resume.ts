@@ -18,6 +18,16 @@ function resumeFile(info: string, agentId: string): string {
   return `${info}.${agentId}.resume`
 }
 
+function transcriptFile(info: string, agentId: string): string {
+  return `${info}.${agentId}.transcript`
+}
+
+export function claudeTranscriptHint(info: string, agentId: string): string | undefined {
+  if (!UUID.test(agentId)) return
+  try { return readFileSync(transcriptFile(info, agentId), 'utf8') }
+  catch { return undefined }
+}
+
 export function resumeEnv(info: string, agentId: string, kindId: string, command: string): Record<string, string> {
   if (!UUID.test(agentId) || !resumePrefix({ id: kindId, command })) return {}
   return { VIDE_RESUME_FILE: resumeFile(info, agentId), VIDE_AGENT_KIND: kindId }
@@ -46,9 +56,9 @@ export function resumeCommand(info: string, agentId: string, kind: Pick<AgentKin
 
 export function forgetConversation(info: string, agentId: string): void {
   if (!UUID.test(agentId)) return
-  try {
-    unlinkSync(resumeFile(info, agentId))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[vide/resume] Cleanup failed', error)
+  for (const path of [resumeFile(info, agentId), transcriptFile(info, agentId)]) {
+    try { unlinkSync(path) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[vide/resume] Cleanup failed', error)
+    }
   }
 }
