@@ -218,7 +218,7 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
       else if (!compact) input.current?.focus()
     })
   }
-  const quick = ['Which agents need my input?', 'Summarize recent agent replies', 'Start a new coding task']
+  const quick = ['Which agents need my input?', 'Give me a daily summary', 'Start a new coding task']
   return <section aria-label={startup ? 'Start' : 'Chat conversation'} className="flex h-full flex-col bg-zinc-950" style={startup ? { paddingBottom: 'var(--kb-h)' } : undefined}>
     {showLauncher ? <div className="min-h-0 flex-1">{children}</div> : <ChatJobsContext.Provider value={jobs}>
       <AgentUpdates scope={scope} />
@@ -293,7 +293,7 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
         </button>}
       </div>
       <div className="mt-2 flex justify-between px-3 text-xs text-zinc-500">
-        <Options provider={snapshot?.provider ?? 'Codex'} settings={settings} change={setOptions} />
+        <Options provider={snapshot?.provider ?? 'Codex'} settings={settings} change={setOptions} mcpIssues={snapshot?.mcpIssues} />
         {running && <select aria-label="Follow-up mode" value={delivery} disabled={!canSteer} className="shrink-0 bg-zinc-950 text-zinc-300"
           onChange={(e) => { const next = e.target.value === 'queue' ? 'queue' : 'steer'; setMode(next); localStorage.setItem('vide.followUp', next) }}>
           <option value="steer">Steer now</option><option value="queue">Queue next</option>

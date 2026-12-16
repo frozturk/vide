@@ -1,4 +1,4 @@
-import type { ChatModel, ChatQuestion, ChatSettings, Attachment } from '../shared/chat'
+import type { ChatModel, ChatQuestion, ChatSettings, Attachment, McpIssue } from '../shared/chat'
 
 export interface ChatProvider {
   name: string
@@ -14,6 +14,7 @@ export interface ChatTurn {
   worker?: boolean
   mcp?: boolean
   mcpActivity?: (label: string) => void
+  mcpStatus?: (server: string, issue?: McpIssue['reason']) => void
   ask?: (question: ChatQuestion, cancel: AbortSignal) => Promise<string>
   approve?: (title: string, text: string, cancel: AbortSignal) => Promise<boolean>
   activity?: (label: string) => void

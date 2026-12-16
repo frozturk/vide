@@ -149,6 +149,33 @@ it('allows a follow-up to a tracked worker only after approval', async () => {
   service.stop('one')
 })
 
+it('keeps one transient MCP issue per server in the active scope and only records tool calls', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'check Linear')
+  const turn = await started
+  turn.mcpStatus!('github', 'unavailable')
+  const count = changed.mock.calls.length
+  turn.mcpStatus!('github', 'unavailable')
+  expect(changed).toHaveBeenCalledTimes(count)
+  turn.mcpStatus!('demo', 'sign-in')
+  turn.mcpStatus!('demo')
+  turn.mcpActivity!('linear · list_issues')
+  const issues = [{ server: 'github', reason: 'unavailable' }]
+  const snapshot = await service.get('one')
+  expect(snapshot.mcpIssues).toEqual(issues)
+  expect(snapshot.messages.map((m) => m.text)).toEqual(['check Linear', 'linear · list_issues'])
+  expect((await service.get('all')).mcpIssues).toEqual([])
+  expect(await turn.call('vide_list', {})).toMatchObject({ mcpIssues: issues })
+  service.stop('one')
+  await vi.waitFor(async () => expect((await service.get('one')).running).toBe(false))
+  const restored = await create().get('one')
+  expect(restored.mcpIssues).toEqual([])
+  expect(JSON.stringify(restored.messages)).not.toContain('github')
+  await service.send('one', 'next')
+  turn.mcpStatus!('late', 'unavailable')
+  expect((await service.get('one')).mcpIssues).toEqual([])
+})
+
 it('waits for the whole group, ignores stale replies and summarizes once without allowing more work', async () => {
   const started = pendingTurn()
   await service.send('all', 'compare these tasks', { native: false })
@@ -160,6 +187,9 @@ it('waits for the whole group, ignores stale replies and summarizes once without
     await service.decide('all', (await service.get('all')).approvals[0].id, true)
     await sent
   }
+  const inventory = await call('vide_list', {}) as { workspaces: { agents: { reply?: string; runStatus?: string }[] }[] }
+  expect(inventory.workspaces[0].agents[0].reply).toBeUndefined()
+  expect(inventory.workspaces[0].agents[0].runStatus).toBe('starting')
   service.stop('all')
   await service.tick()
   expect((await service.get('all')).jobs.map((j) => j.status)).toEqual(['starting', 'starting'])
@@ -172,6 +202,10 @@ it('waits for the whole group, ignores stale replies and summarizes once without
   await service.tick()
   const turn = await summary
   expect(turn.mcp).toBe(false)
+  expect(turn.mcpStatus).toBeUndefined()
+  expect(turn.instructions).toContain('Needs review')
+  expect(turn.instructions).toContain('Blocked')
+  expect(turn.prompt).toContain('"runStatus":"finished"')
   expect(turn.approve).toBeUndefined()
   expect(turn.prompt).toContain('built')
   expect(turn.prompt).toContain('done')
@@ -244,11 +278,15 @@ it('does not relaunch interrupted chat workers and exposes progress to All proje
   await task
   const turn = await worker
   turn.started('test')
+  turn.message('m', 'Investigating. '.repeat(30), false)
   const global = pendingTurn()
   await service.send('all', 'progress')
   const other = await global
-  const result = await other.call('vide_list', {}) as { workspaces: { agents: { external: boolean }[] }[] }
-  expect(result.workspaces[0].agents.some((a) => a.external)).toBe(true)
+  const result = await other.call('vide_list', {}) as { localDayStart: number; workspaces: { agents: { external: boolean; replyAt: number; reply: string }[] }[] }
+  const external = result.workspaces[0].agents.find((a) => a.external)!
+  expect(external).toMatchObject({ runStatus: 'busy', replyTruncated: true })
+  expect(external.reply).toHaveLength(280)
+  expect(external.replyAt).toBeGreaterThanOrEqual(result.localDayStart)
   const fresh = create()
   await fresh.restore()
   await fresh.tick()
@@ -426,6 +464,26 @@ it('shows task references and duplicate links before creating the workspace', as
   expect(workers.start).not.toHaveBeenCalled()
   await service.decide('one', card.id, true)
   await task
-  expect(workers.start).toHaveBeenCalledWith(expect.objectContaining({ references: [ref] }), req.prompt, undefined, expect.objectContaining({ ask: expect.any(Function) }))
+  expect(workers.start).toHaveBeenCalledWith(expect.objectContaining({ references: [ref] }), req.prompt + '\n\n' + ref.url, undefined, expect.objectContaining({ ask: expect.any(Function) }))
+  service.stop('one')
+})
+
+it('passes only missing source links to a chat worker and preserves the request', async () => {
+  const started = pendingTurn()
+  const ref = { provider: 'linear', id: 'APP-3', title: 'Fix sidebar', url: 'https://linear.app/team/issue/APP-3' }
+  const related = { ...ref, id: 'APP-30', url: ref.url + '0', title: 'Related issue' }
+  const prompt = `Fix APP-3 like [APP-30](${related.url})`
+  await service.send('one', prompt, { native: true })
+  const { call } = await started
+  const worker = pendingTurn()
+  const req = { projectId: 'one', kindId: 'codex', name: 'fix', prompt, references: [ref, related] }
+  await expect(call('vide_start', { ...req, prompt: 'x'.repeat(8000) })).rejects.toThrow('8000')
+  const task = call('vide_start', req)
+  await vi.waitFor(() => expect(service.pending().one).toBe(1))
+  const card = (await service.get('one')).approvals[0]
+  expect(card.text).toContain('Send links to worker')
+  await service.decide('one', card.id, true)
+  await task
+  expect((await worker).prompt).toBe(prompt + '\n\n' + ref.url)
   service.stop('one')
 })

@@ -22,6 +22,11 @@ the conversation's working directory. For example, with Linear connected,
 ask “Which of my open Linear issues are urgent?” Existing conversations
 pick up the configuration on the next message.
 
+Open **Chat settings** below the composer to see any MCP connection
+problems from the latest message in this chat. Each service appears once.
+The transcript shows tool calls. The coordinator explains connection
+problems when they affect your request.
+
 Tools marked read-only by the server can run without a prompt. Vide asks
 for one-time approval of writes and unmarked tools. Stricter prompt settings
 still apply. Check the server, tool and arguments before approving. Only
@@ -79,6 +84,7 @@ to its chat workers.
 Try these messages after opening a project.
 
 - “Which agents need my input?”
+- “Give me a daily summary.”
 - “Summarize the changes in @quick-search.”
 - “Start two Codex workers to try different ways of fixing sidebar scrolling. Compare their results when both are finished.”
 - “Ask Claude in @map-layers to run the tests.”
@@ -107,6 +113,10 @@ desktop app discards the queue, including unsent attachments.
 Vide shows the destination and prompt before starting a worker or sending
 a follow-up. **Approve** runs the action once. **Decline** cancels that
 request. Approved browsers and the desktop share these decisions.
+
+The coordinator passes along your request and relevant links, then asks
+for a brief status. The worker decides how to do and verify the work.
+Opening a linked issue depends on the worker's own access to the service.
 
 New tasks start in a fresh Git worktree based on Main's current commit.
 If the project defines a [setup command](workspaces.md#project-lifecycle-scripts),
@@ -138,8 +148,18 @@ Vide tracks tasks delegated in a single message as a group. When the group
 finishes, Vide requests one extra model turn to summarize results in the
 original chat. This turn cannot start or message workers through Vide.
 Turn off **Summarize each group when finished** before sending to skip it.
-An unconfirmed result means the terminal didn't provide a completion signal.
-Verify the diff and tests before relying on a worker's report.
+
+**Run ended** means the worker finished its turn. The
+coordinator checks the available evidence against your request and
+distinguishes completed work from work that needs review, is blocked or
+failed. An unconfirmed run means the terminal didn't provide a completion
+signal. The coordinator can inspect a diff and relay test results reported
+by the worker. It cannot run tests itself.
+
+Ask for a daily summary to see decisions and reviews first, followed by
+ongoing work and completed tasks. Vide uses the latest available reply per
+worker and the day on the computer running Vide. Older replies may lack
+timestamps. Daily summaries run on request and cover the selected chat scope.
 
 Expand inspection results to see patch excerpts. Use **View diff** for the
 workspace diff. **All changes vs base** includes committed changes since the

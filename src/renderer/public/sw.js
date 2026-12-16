@@ -15,7 +15,7 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   const { scope, alert } = event.data?.json() || {}
-  const body = alert === 'input' ? 'A task needs your input.' : alert === 'finished' ? 'A task finished.' : 'A task needs review.'
+  const body = alert === 'input' ? 'A task needs your input.' : alert === 'finished' ? 'A worker run ended.' : 'A task needs review.'
   event.waitUntil(self.registration.showNotification('Vide Chat', {
     body, data: { scope }, icon: 'icon-192.png', tag: 'vide-' + scope + '-' + alert
   }))

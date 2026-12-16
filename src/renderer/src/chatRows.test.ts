@@ -13,12 +13,23 @@ it('collapses consecutive calls in saved chats and counts repeated tools in orde
   expect(calls).toHaveLength(7)
 })
 
+it('hides saved MCP startup noise without hiding actual calls or failures', () => {
+  const failed = notice('github · MCP connection failed')
+  const auth = notice('linear · Sign in again through Codex')
+  const error = { ...failed, retry: true }
+  const reply = { ...failed, role: 'assistant' as const }
+  const call = notice('linear · list_issues')
+  expect(chatRows([failed, failed, auth, call, reply, error])).toEqual([
+    { role: 'calls', server: 'linear', count: 1, tools: [{ name: 'list_issues', count: 1 }] }, reply, error
+  ])
+})
+
 it('keeps messages, decisions, failures and workspace actions outside groups', () => {
   const call = notice('linear · get_issue')
   const boundaries = [
     { role: 'assistant' as const, text: call.text }, { role: 'user' as const, text: call.text },
     notice('Codex · Yes'), notice('Approved · Update'), notice('Declined · Save'),
-    notice('linear · MCP connection failed'), { ...call, retry: true }, { ...call, workspaceId: 'w' }
+    notice('linear · Tool failed'), { ...call, retry: true }, { ...call, workspaceId: 'w' }
   ]
   for (const boundary of boundaries) {
     const rows = chatRows([call, boundary, call])
