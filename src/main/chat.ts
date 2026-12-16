@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { ATTACHMENT_LIMIT, scriptDecision, type Attachment, type ChatApproval, type ChatMessage, type ChatSettings, type ChatSnapshot, type ChatUpdate, type McpIssue } from '../shared/chat'
+import { ATTACHMENT_LIMIT, scriptDecision, type Attachment, type ChatApproval, type ChatMessage, type ChatSettings, type ChatSnapshot, type ChatUpdate, type McpIssue, type WorkerPage, type WorkerTab } from '../shared/chat'
 import { active, ChatJobs, type Ask, type TrackedJob } from './chatJobs'
 import type { ChatProvider, ChatTurn } from './chatProvider'
 import type { SessionAgent } from '../shared/types'
@@ -9,6 +9,7 @@ import { callTool, tools, type Workers } from './chatTools'
 import { ChatReads } from './chatReads'
 
 interface History {
+  workerModeVersion?: number
   toolVersion?: number
   messages: ChatMessage[]
   jobs: TrackedJob[]
@@ -83,7 +84,14 @@ Only suggest cleanup of a worktree after verifying its PR merged at the current 
 Offer to remember likely matches. Only on explicit request, use vide_link to link or unlink references on an existing workspace. Clarify ambiguous targets first. This only changes Vide. If vide_link is unavailable in an older conversation, suggest Refresh chat tools in Chat settings.
 Before starting work on an external task, look for existing work. Offer to continue a match instead of duplicating it unless a new worktree was explicitly requested. For vide_link and vide_start include provider, qualified id, canonical URL, title and type (issue, pr or other) when supported. Never fabricate a reference. If vide_start has no references field, append a line to the prompt for each source like "Reference: [linear:ENG-142](https://example.org/issue/ENG-142) Fix sidebar".`
 
+function tabs(scope: string, c: Conversation): WorkerTab[] {
+  return c.history.jobs.filter((job) => job.native).map(({ agentId, workspaceId, kindId, status, activity, task }) => ({
+    scope, agentId, workspaceId, kindId, status, activity, title: task.trim().split('\n')[0].slice(0, 100)
+  }))
+}
+
 export class ChatService {
+  private workerReads = new ChatReads()
   private chats = new Map<string, Conversation>()
   private closed = false
   private switching = new Set<string>()
@@ -133,7 +141,13 @@ export class ChatService {
     const file = join(this.directory, scope + '.json')
     const history: History = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { messages: [] }
     history.jobs ??= []
-    history.settings ??= { native: true, summarize: true }
+    history.settings ??= { summarize: true }
+    // Older versions saved native=true even if the user never chose chat.
+    // Reset the launch preference once, leaving existing sessions untouched.
+    if (!history.workerModeVersion) {
+      history.settings.native = false
+      history.workerModeVersion = 1
+    }
     if (history.interrupted) {
       history.messages.push({ role: 'notice', text: 'Interrupted when Vide closed. Check progress before trying again.' })
       history.interrupted = false
@@ -165,7 +179,7 @@ export class ChatService {
   private notify(scope: string, c: Conversation, streaming?: ChatMessage, alert?: ChatUpdate['alert']): void {
     clearTimeout(c.timer)
     c.timer = undefined
-    this.changed({ scope, running: !!c.run, pending: c.pending.size, streaming, alert })
+    this.changed({ scope, running: !!c.run, pending: c.pending.size, streaming, alert, workers: streaming ? undefined : tabs(scope, c) })
   }
 
   pending(): Record<string, number> {
@@ -191,7 +205,7 @@ export class ChatService {
     if (c.run && mode !== 'queue' && mode !== 'steer') throw new Error('A reply is already in progress')
     validate(settings ?? {}, files)
     if (c.queue.length >= 10) throw new Error('Queue full. Remove a message first.')
-    const options = settings ? { model: settings.model, effort: settings.effort, native: settings.native !== false, summarize: settings.summarize !== false } : c.history.settings
+    const options = settings ? { model: settings.model, effort: settings.effort, native: settings.native === true, summarize: settings.summarize !== false } : c.history.settings
     const entry = { id: randomUUID(), text: text.trim(), files, settings: options }
     c.queue.push(entry)
     if (!c.run && c.queue.length === 1) {
@@ -345,6 +359,24 @@ export class ChatService {
       typeof value === 'string' ? p.card.title + ' · ' + (value || 'Skipped') : `${value ? 'Approved' : 'Declined'} · ${p.card.title}` })
     p.resolve(value)
     this.persist(scope, c)
+  }
+
+  workerTabs(): WorkerTab[] {
+    return [...this.chats].flatMap(([scope, c]) => tabs(scope, c))
+  }
+
+  async workerHistory(scope: string, agentId: string, before?: string): Promise<WorkerPage> {
+    const c = await this.open(scope)
+    const state = await this.workers.state()
+    const job = c.history.jobs.find((j) => j.native && j.agentId === agentId)
+    const workspace = state.workspaces.find((w) => w.id === job?.workspaceId)
+    if (!job || !workspace || (scope !== 'all' && workspace.projectId !== scope)) throw new Error('Worker unavailable')
+    const agent = { id: agentId, workspaceId: workspace.id, cwd: workspace.path, kindId: job.kindId }
+    const workers = c.tracker.workersFor(job.group, job.settings)
+    const page = await this.workerReads.page('vide_read', agent, { before, limit: 50 }, workers, AbortSignal.timeout(15000))
+    if (!job.native || !c.history.jobs.includes(job) || !(await this.workers.state()).workspaces.some((w) =>
+      w.id === workspace.id && w.path === workspace.path && w.projectId === workspace.projectId)) throw new Error('Worker changed during read')
+    return { events: 'events' in page ? page.events : [], nextBefore: page.nextBefore, preview: page.source !== 'codex' }
   }
 
   async workerSend(scope: string, agentId: string, text: string): Promise<void> {

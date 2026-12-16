@@ -24,7 +24,7 @@ export function TopBar(): React.JSX.Element {
   const nativeWindow = !isWeb || !!window.machines
   const active = useStore((s) => s.machineActive && s.connection === 'online')
   const compact = useStore((s) => s.compact)
-  const attention = useStore((s) => s.agents.some((a) => a.workspaceId !== s.selectedWorkspaceId && (s.unread[a.id] || s.statuses[a.id] === 'waiting')))
+  const attention = useStore((s) => s.workerTabs.some((w) => w.status === 'waiting' && w.workspaceId !== s.selectedWorkspaceId) || s.agents.some((a) => a.workspaceId !== s.selectedWorkspaceId && (s.unread[a.id] || s.statuses[a.id] === 'waiting')))
   const status = useStore((s) => (agent ? s.statuses[agent.id] ?? 'idle' : null))
   const activity = useStore((s) => (agent ? s.activities[agent.id] ?? null : null))
   const fullFile = useStore((s) => s.diffFullFile)

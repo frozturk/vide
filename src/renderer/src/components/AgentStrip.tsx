@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChatButton } from './Chat'
 import { MachineList } from './Machines'
-import { openChat, openSpawnDialog, panelHoverEnter, panelHoverLeave, requestDeleteWorkspace, selectAgent, selectWorkspace, togglePanelPinned } from '../actions'
+import { openChat, openSpawnDialog, panelHoverEnter, panelHoverLeave, requestDeleteWorkspace, selectAgent, selectWorker, selectWorkspace, togglePanelPinned } from '../actions'
 import { activityLabel } from '../activity'
-import { kindOf, useStore } from '../store'
-import { sidebarWorkspaces, terminalNavigation, workspaceNavigation, workspaceStatus, workspaceTerminals } from '../workspaceNavigation'
+import { kindOf, selectedWorkerTab, useStore } from '../store'
+import { sidebarWorkspaces, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from '../workspaceNavigation'
 import type { Agent, Workspace } from '../../../shared/types'
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, RAIL_WIDTH } from '../../../shared/layout'
 import { AgentIcon } from './AgentIcon'
@@ -24,20 +24,27 @@ export function AgentStrip(): React.JSX.Element | null {
   const open = useStore((s) => s.panelPinned || s.panel !== 'closed')
   const [resizing, setResizing] = useState(false)
   const compact = useStore((s) => s.compact)
+  const workers = useStore((s) => s.workerTabs)
+  const selectedWorker = useStore((s) => !s.chatScope && selectedWorkerTab(s))
   if (compact) return <CompactDrawer />
 
-  const navigation = workspaceNavigation(projects, workspaces, agents)
-  const railAgents = terminalNavigation(navigation, agents)
+  const navigation = workspaceNavigation(projects, workspaces, agents, workers)
+  const railAgents = navigation.flatMap((w) => [
+    ...workers.filter((worker) => worker.workspaceId === w.id).map((worker) => ({
+      id: worker.agentId, title: worker.title, workspaceId: worker.workspaceId, worker
+    })),
+    ...workspaceTerminals(agents, w.id).map((agent) => ({ ...agent, worker: undefined }))
+  ])
   const projectByWorkspace = new Map(navigation.map((w) => [w.id, w.projectId]))
 
   return <>
     <div className="fixed left-0 z-50 flex flex-col items-center bg-zinc-900 pt-3" style={{ width: RAIL_WIDTH, top: 'var(--toolbar-h)', bottom: 0 }} onMouseEnter={panelHoverEnter} onMouseLeave={panelHoverLeave}>
       {railAgents.map((agent, index) => {
-        const status = statuses[agent.id] ?? 'idle'
+        const status = agent.worker ? workerStatus(agent.worker) : statuses[agent.id] ?? 'idle'
         const previous = railAgents[index - 1]
         const newProject = previous && projectByWorkspace.get(previous.workspaceId) !== projectByWorkspace.get(agent.workspaceId)
-        const selected = agent.id === selectedId
-        return <button key={agent.id} onClick={(event) => { selectAgent(agent.id, 'click'); event.currentTarget.blur() }} aria-label={`${agent.title}: ${status}`} className="relative flex w-full items-center justify-center py-3" style={{ marginTop: newProject ? 10 : 0, borderRadius: '0 6px 6px 0', background: selected ? 'rgba(255,255,255,0.08)' : 'transparent' }} title={`${agent.title} · ${status}`}><StatusMark status={status} unread={unread[agent.id]} /></button>
+        const selected = agent.worker ? selectedWorker && agent.id === selectedWorker.agentId : agent.id === selectedId
+        return <button key={agent.id} onClick={(event) => { if (agent.worker) selectWorker(agent.id); else selectAgent(agent.id, 'click'); event.currentTarget.blur() }} aria-label={`${agent.title}: ${status}`} className="relative flex w-full items-center justify-center py-3" style={{ marginTop: newProject ? 10 : 0, borderRadius: '0 6px 6px 0', background: selected ? 'rgba(255,255,255,0.08)' : 'transparent' }} title={`${agent.title} · ${status}`}><StatusMark status={status} unread={unread[agent.id]} /></button>
       })}
     </div>
     <div className={`fixed z-40 flex flex-col border-r border-zinc-800 bg-zinc-950/95 backdrop-blur ${resizing ? '' : 'transition-transform duration-150'} ${open ? 'translate-x-0' : '-translate-x-full'}`} style={{ top: 'var(--toolbar-h)', bottom: 0, left: RAIL_WIDTH, width: panelWidth }} onMouseEnter={panelHoverEnter} onMouseLeave={panelHoverLeave}>
@@ -98,7 +105,8 @@ function WorkspaceList({ touch = false }: { touch?: boolean }): React.JSX.Elemen
   const agents = useStore((s) => s.agents)
   const browserTabs = useStore((s) => s.browserTabs)
   const listed = sidebarWorkspaces(projects, workspaces, agents, browserTabs.map((t) => t.workspaceId))
-  const navigation = workspaceNavigation(projects, workspaces, agents)
+  const workers = useStore((s) => s.workerTabs)
+  const navigation = workspaceNavigation(projects, workspaces, agents, workers)
   const visible = projects.filter((p) => listed.some((w) => w.projectId === p.id))
 
   return <MachineList>
@@ -125,7 +133,9 @@ function WorkspaceRow({ workspace, index, touch }: { workspace: Workspace; index
   const unread = useStore((s) => s.unread)
   const active = useStore((s) => !s.chatScope && s.selectedWorkspaceId === workspace.id)
   const terminals = workspaceTerminals(agents, workspace.id)
-  const status = workspaceStatus(terminals, statuses)
+  const workers = useStore((s) => s.workerTabs).filter((w) => w.workspaceId === workspace.id)
+  const status = workspaceStatus([...terminals, ...workers.map((w) => ({ id: w.agentId }))],
+    { ...statuses, ...Object.fromEntries(workers.map((w) => [w.agentId, workerStatus(w)])) })
   const hasUnread = terminals.some((a) => unread[a.id])
   const rowClass = touch
     ? `block w-full rounded-xl px-3 py-2.5 text-left text-[15px] transition active:scale-[0.98] ${active ? 'bg-white/[0.08] text-zinc-50' : 'text-zinc-300 active:bg-white/[0.05]'}`
@@ -135,11 +145,19 @@ function WorkspaceRow({ workspace, index, touch }: { workspace: Workspace; index
     <button onClick={() => selectWorkspace(workspace.id, 'click')} className={`flex w-full items-center text-left ${touch ? 'gap-3' : 'gap-2'}`}>
       <StatusMark status={status} unread={hasUnread} size={touch ? 12 : 10} />
       <span className="min-w-0 flex-1 truncate">{workspace.kind === 'main' ? 'Main' : workspace.name}</span>
-      {workspace.chatOwner && <span className="text-[11px] text-sky-400">Chat</span>}
+      {workers.length > 0 && <span className="text-[11px] text-sky-400">Chat</span>}
       <BrowserTabCount workspaceId={workspace.id} />
       {!touch && workspace.kind === 'worktree' && <span role="button" title="Delete workspace" onClick={(e) => { e.stopPropagation(); void requestDeleteWorkspace(workspace.id) }} className="opacity-0 text-zinc-600 hover:text-red-400 group-hover:opacity-100">×</span>}
       {!touch && index >= 0 && index < 9 && <kbd className="rounded border border-zinc-700/60 px-1 text-[10px] text-zinc-600">{shortcutLabel(String(index + 1))}</kbd>}
     </button>
+    {workers.map((worker) => <button key={worker.agentId} onClick={() => selectWorker(worker.agentId)} title={worker.title}
+      className="mt-1 flex w-full items-center gap-1.5 pl-[18px] text-left text-xs text-zinc-400 hover:text-white">
+      <AgentIcon kindId={worker.kindId} size={13} />
+      <span className="min-w-0 flex-1 truncate">{worker.title}</span>
+      <span className={'max-w-[48%] truncate ' + (worker.status === 'waiting' ? 'text-amber-400' : workerStatus(worker) === 'busy' ? 'text-sky-400' : 'text-zinc-500')}>
+        {worker.status === 'waiting' ? 'Needs input' : worker.status === 'busy' ? worker.activity || 'Working' : worker.status}
+      </span>
+    </button>)}
     {terminals.map((agent) => <AgentLine key={agent.id} agent={agent} touch={touch} />)}
   </div>
 }

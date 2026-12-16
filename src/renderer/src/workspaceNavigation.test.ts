@@ -4,7 +4,7 @@ import { applyAgentState, createWorkspace, dropAgent, requestClose, restoreAgent
 import { dispatch } from './shortcuts'
 import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
-import { sidebarWorkspaces, terminalNavigation, workspaceNavigation, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
+import { sidebarWorkspaces, terminalNavigation, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null })
@@ -211,4 +211,20 @@ describe('workspace status', () => {
     expect(workspaceStatus(agents, { one: 'exited', two: 'exited' })).toBe('exited')
     expect(workspaceStatus([], {})).toBe('idle')
   })
+})
+
+it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent of terminal focus', () => {
+  const w = { ...workspace('plan', 'a'), chatOwner: 'all' }
+  const worker = { scope: 'all', agentId: 'worker', workspaceId: w.id, title: 'Plan', kindId: 'codex', status: 'waiting' as const }
+  useStore.setState({ workspaces: [...useStore.getState().workspaces, w], workerTabs: [worker] })
+  dispatch('jump-2')
+  expect(useStore.getState()).toMatchObject({ selectedWorkspaceId: 'plan', selectedId: null, chatScope: null })
+  expect(activateVisual).not.toHaveBeenCalled()
+  expect(workerStatus(worker)).toBe('waiting')
+  useStore.setState({ agents: [...useStore.getState().agents, agent('shell', 'plan')] })
+  dispatch('next-terminal')
+  expect(useStore.getState().selectedId).toBe('shell')
+  dispatch('next-terminal')
+  expect(useStore.getState()).toMatchObject({ selectedId: null, selectedWorkerId: 'worker' })
+  expect(activateVisual).toHaveBeenCalledTimes(1)
 })

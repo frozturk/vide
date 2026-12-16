@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { openChat, openAddTerminalDialog, openSpawnDialog, requestClose, selectAgent, spawnInDir } from '../actions'
-import { useStore } from '../store'
+import { WorkerPane } from './WorkerPane'
+import { openChat, selectWorker, syncState, openAddTerminalDialog, openSpawnDialog, requestClose, selectAgent, spawnInDir } from '../actions'
+import { selectedWorkerTab, useStore } from '../store'
 import { attachTerminal } from '../terminals'
 import { workspaceTerminals } from '../workspaceNavigation'
 import { AgentIcon } from './AgentIcon'
@@ -19,7 +20,14 @@ export function TerminalPane(): React.JSX.Element {
   const chatOwner = useStore((s) => s.workspaces.find((w) => w.id === s.selectedWorkspaceId)?.chatOwner)
   const showStartup = useStore((s) => !s.booting && !s.chatScope && !s.agents.length) && !chatOwner
   const workspaceAgents = workspaceTerminals(agents, selectedWorkspaceId)
-  const empty = showStartup ? <Chat scope="all" startup><EmptyState /></Chat>
+  const workers = useStore((s) => s.workerTabs).filter((w) => w.workspaceId === selectedWorkspaceId)
+  const inChat = useStore((s) => !!s.chatScope)
+  const current = useStore(selectedWorkerTab)
+  const workerTabs = workers.map((worker) => <button key={worker.agentId} title={worker.title} onClick={() => selectWorker(worker.agentId)}
+    className={`flex h-6 max-w-48 shrink-0 items-center gap-1.5 rounded px-2 text-xs ${current === worker ? 'bg-zinc-700 text-zinc-100' : 'text-zinc-400 hover:bg-zinc-800'}`}>
+    <AgentIcon kindId={worker.kindId} size={13} /><span className="truncate">{worker.title}</span>
+  </button>)
+  const empty = current ? (!inChat && <WorkerPane key={current.agentId} worker={current} />) : showStartup ? <Chat scope="all" startup><EmptyState /></Chat>
     : selectedWorkspaceId && workspaceAgents.length === 0 ? <WorkspaceEmpty owner={chatOwner} /> : null
   const projectId = useStore((s) => s.workspaces.find((w) => w.id === s.selectedWorkspaceId)?.projectId)
   const idle = useStore((s) => selectedId && s.statuses[selectedId] === 'idle')
@@ -29,7 +37,12 @@ export function TerminalPane(): React.JSX.Element {
       disabled={!idle || switching} title="Continue an idle Codex session in Vide Chat" onClick={async () => {
         if (!confirm('Close this idle Codex tab and continue the same conversation in Vide Chat? Any unsent terminal input will be lost.')) return
         setSwitching(true)
-        try { openChat(await window.vide.chatSwitch(projectId, selectedId, 'chat')) }
+        try {
+          const scope = await window.vide.chatSwitch(projectId, selectedId, 'chat')
+          await syncState()
+          if (useStore.getState().workerTabs.some((w) => w.agentId === selectedId)) selectWorker(selectedId)
+          else openChat(scope)
+        }
         catch (e) { alert(String(e)) }
         finally { setSwitching(false) }
       }}>Chat</button>
@@ -38,6 +51,7 @@ export function TerminalPane(): React.JSX.Element {
   if (compact) return <div className="relative h-full w-full">
     {selectedWorkspaceId && <div className="absolute inset-x-0 top-0 flex h-9 items-center border-b border-zinc-800/80 bg-zinc-900">
       <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2">
+        {workerTabs}
         {workspaceAgents.map((agent) => { const kind = config?.agentKinds.find((k) => k.id === agent.kindId); const title = titles[agent.id] || agent.title; const active = agent.id === selectedId; return <button key={agent.id} ref={active ? selectedTab : undefined} onClick={() => selectAgent(agent.id, 'click')} className={`flex h-7 max-w-44 shrink-0 items-center gap-1.5 rounded-lg pl-2.5 text-[13px] transition active:scale-95 ${active ? 'bg-zinc-700/80 pr-1 text-zinc-50' : 'pr-2.5 text-zinc-500'}`}><span style={{ color: kind?.color }}><AgentIcon kindId={agent.kindId} size={13} /></span><span className="truncate">{title}</span>{active && <span role="button" aria-label="Close terminal" onClick={(e) => { e.stopPropagation(); void requestClose() }} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-zinc-400 active:bg-zinc-600">×</span>}</button> })}
       </div>
       {switchChat}
@@ -50,7 +64,8 @@ export function TerminalPane(): React.JSX.Element {
     </div>
   </div>
   return <div className="relative h-full w-full">
-    {selectedWorkspaceId && <div className="absolute inset-x-0 top-0 flex h-8 items-center gap-1 border-b border-zinc-800 bg-zinc-900 px-2">
+    {selectedWorkspaceId && <div className="no-scrollbar absolute inset-x-0 top-0 flex h-8 items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-zinc-900 px-2">
+      {workerTabs}
       {workspaceAgents.map((agent) => { const kind = config?.agentKinds.find((k) => k.id === agent.kindId); const title = titles[agent.id] || agent.title; return <button key={agent.id} title={title} onClick={() => selectAgent(agent.id, 'click')} className={`group relative flex h-6 max-w-48 items-center gap-1.5 rounded px-2 text-xs ${agent.id === selectedId ? 'bg-zinc-700 text-zinc-100' : 'text-zinc-500 hover:bg-zinc-800'}`}><span style={{ color: kind?.color }}><AgentIcon kindId={agent.kindId} size={12} /></span><span className="truncate">{title}</span><span role="button" aria-label="Close terminal" title="Close terminal" onClick={(e) => { e.stopPropagation(); selectAgent(agent.id, 'click'); void requestClose() }} className={`invisible absolute right-1 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-zinc-400 hover:bg-zinc-600 hover:text-zinc-100 group-hover:visible ${agent.id === selectedId ? 'bg-zinc-700' : 'bg-zinc-800'}`}>×</span></button> })}
       <button onClick={openAddTerminalDialog} title={`Add terminal (${shortcutLabel('T')})`} className="flex h-6 w-6 items-center justify-center rounded text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200">+</button>
       {switchChat}

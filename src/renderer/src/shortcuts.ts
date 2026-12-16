@@ -35,7 +35,7 @@ export function dispatch(chord: ChordId | BrowserShortcut): void {
   if (s.chatScope && ['browser', 'diff', 'find'].includes(chord)) return
   if (chord.startsWith('jump-')) {
     const idx = Number(chord.slice(5)) - 1
-    const workspace = workspaceNavigation(s.projects, s.workspaces, s.agents)[idx]
+    const workspace = workspaceNavigation(s.projects, s.workspaces, s.agents, s.workerTabs)[idx]
     if (workspace) selectWorkspace(workspace.id, 'click')
     return
   }
