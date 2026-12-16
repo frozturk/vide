@@ -113,8 +113,8 @@ Vide shows the destination and prompt before starting a worker or sending
 a follow-up. **Approve** runs the action once. **Decline** cancels that
 request. Approved browsers and the desktop share these decisions.
 
-The coordinator passes along your request and relevant links, then asks
-for a brief status. The worker decides how to do and verify the work.
+The coordinator passes along only your request and relevant links.
+The worker decides how to do and verify the work.
 Opening a linked issue depends on the worker's own access to the service.
 
 New tasks start in a fresh Git worktree based on Main's current commit.
