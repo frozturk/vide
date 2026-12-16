@@ -20,11 +20,8 @@ function showForm() {
   el('name').required = join
   el('code-field').hidden = !activate
   el('code').required = activate
-  if (!join) {
-    el('nav').textContent = 'Back to devices'
-    el('nav').href = '/'
-  }
   if (activate) {
+    el('nav').hidden = false
     title('Enroll your desktop', 'Only enter a code from a Vide window on your own computer. Session access starts off.')
     el('submit').textContent = 'Enroll desktop'
     if (!/^[a-f0-9]{32}$/.test(id)) {
