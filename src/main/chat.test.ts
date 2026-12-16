@@ -113,6 +113,7 @@ it('waits for one explicit decision and rejects duplicate or stale approvals', a
   expect(workers.start).toHaveBeenCalledTimes(1)
   expect(vi.mocked(workers.start).mock.calls[0][2]).toBeUndefined()
   expect(service.workerTabs()).toEqual([])
+  expect((await service.get('all')).messages.at(-1)).toMatchObject({ workerEvent: 'started', agentId: 'one' })
   const followup = call('vide_send', { agentId: 'one', prompt: 'check it' })
   await vi.waitFor(() => expect(service.pending().all).toBe(1))
   const id = (await service.get('all')).approvals[0].id
@@ -260,6 +261,7 @@ it('routes worker questions separately from the coordinator and restores a nativ
   await service.decide('one', (await service.get('one')).approvals[0].id, true)
   await followup
   expect((await resumed).threadId).toBe('worker-thread')
+  expect((await service.get('one')).messages.at(-1)).toMatchObject({ workerEvent: 'sent', agentId: 'one' })
   expect(workers.send).not.toHaveBeenCalled()
   service.stop('one', 'one')
   service.stop('one')
@@ -611,6 +613,7 @@ it('opens a scoped worker tab with paged history and closes it on terminal hando
     return { threadId: 'original', task: 'inspect plan', reply: 'ready' }
   })
   await service.switchMode('one', 'one', 'chat')
+  expect((await service.get('one')).messages.at(-1)).toMatchObject({ workerEvent: 'switched', agentId: 'one' })
   const tabs = service.workerTabs()
   expect(tabs).toEqual([expect.objectContaining({ scope: 'one', agentId: 'one', workspaceId: 'one', title: 'inspect plan', status: 'idle' })])
   expect(tabs[0]).not.toHaveProperty('threadId')

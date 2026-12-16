@@ -208,7 +208,8 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       signal.throwIfAborted()
       const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, task, undefined, ctx.scriptChat)
       const { workspace, agent, launchError } = result
-      ctx.notice({ text: `${project.name} / ${workspace.name} · ${agent ? kindId + ' started' : 'Launch failed'}`, workspaceId: workspace.id, agentId: agent?.id })
+      ctx.notice({ text: `${project.name} / ${workspace.name} · ${agent ? kindId + ' started' : 'Launch failed'}`,
+        workspaceId: workspace.id, agentId: agent?.id, workerEvent: agent ? 'started' : undefined })
       return { workspaceId: workspace.id, branch: workspace.branch, agentId: agent?.id, launchError,
         workspaceLink: '#workspace/' + workspace.id, diffLink: '#diff/' + workspace.id, references: workspace.references }
     }
@@ -228,7 +229,7 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       signal.throwIfAborted()
       if (!current || current.kindId !== agent.kindId || !workers.kinds().some((k) => k.id === current.kindId && acceptsPrompt(k))) throw new Error('Agent changed')
       await workers.send(current, prompt)
-      ctx.notice({ text: `Sent to ${workspace.name}`, workspaceId: workspace.id, agentId: agent.id })
+      ctx.notice({ text: `Sent to ${workspace.name}`, workspaceId: workspace.id, agentId: agent.id, workerEvent: 'sent' })
       return { sent: true }
     }
     default:

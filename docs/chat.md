@@ -121,6 +121,11 @@ New tasks start in a fresh Git worktree based on Main's current commit.
 If the project defines a [setup command](workspaces.md#project-lifecycle-scripts),
 Vide asks for script approval separately and waits for setup to succeed.
 You can review failed output and retry in the same worktree.
+A worker's status updates where it first appears in the conversation.
+Expand the row to review the latest task, reply and controls. Pending
+questions and approvals appear below the latest messages. You can also
+open the worker from the sidebar after its launch scrolls out of history.
+
 New Codex and Claude Code workers start in **real terminals** by default.
 Open a terminal from the sidebar or the task card to take over and answer
 permission prompts. Terminal follow-ups require an idle session with
