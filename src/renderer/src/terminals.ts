@@ -333,7 +333,8 @@ export function activateVisual(agentId: string): void {
     if (id !== agentId) dropWebgl(e)
   }
   requestAnimationFrame(() => {
-    if (useStore.getState().chatScope || useStore.getState().selectedId !== agentId) return
+    const s = useStore.getState()
+    if (!s.machineActive || s.chatScope || s.selectedId !== agentId) return
     const e = terminals.get(agentId)
     if (!e) return
     if (!e.webgl && !e.hidesInputBox) {
@@ -392,7 +393,8 @@ export function onSearchResults(
 }
 
 export function focusTerminal(agentId: string | null): void {
-  if (!agentId || useStore.getState().chatScope) return
+  const s = useStore.getState()
+  if (!agentId || !s.machineActive || s.chatScope) return
   terminals.get(agentId)?.term.focus()
 }
 

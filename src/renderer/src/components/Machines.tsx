@@ -8,8 +8,9 @@ const statusLabel = { online: 'Online', locked: 'No access', offline: 'Offline' 
 const dotColor = { online: 'bg-emerald-400', locked: 'bg-zinc-500', offline: 'bg-zinc-700' }
 
 function select(target: Destination): void {
-  const { panelPinned, panelWidth, collapsedMachines } = useStore.getState()
-  void window.machines?.select({ ...target, sidebar: { panelPinned, panelWidth, collapsedMachines } })
+  if (!useStore.getState().machineActive) return
+  const { panelPinned, panelWidth, expandedMachines } = useStore.getState()
+  void window.machines?.select({ ...target, sidebar: { panelPinned, panelWidth, expandedMachines } })
     .catch((e) => alert(e.message))
 }
 
@@ -30,9 +31,9 @@ export function MachineList({ children }: { children: ReactNode }): React.JSX.El
 }
 
 function MachineGroup({ machine: m, children }: { machine: Machine; children: ReactNode }): React.JSX.Element {
-  const collapsed = useStore((s) => s.collapsedMachines.includes(m.id))
-  const toggle = () => useStore.setState(({ collapsedMachines }) => ({
-    collapsedMachines: collapsed ? collapsedMachines.filter((id) => id !== m.id) : [...collapsedMachines, m.id]
+  const expanded = useStore((s) => s.expandedMachines.includes(m.id))
+  const toggle = () => useStore.setState(({ expandedMachines }) => ({
+    expandedMachines: expanded ? expandedMachines.filter((id) => id !== m.id) : [...expandedMachines, m.id]
   }))
   const here = m.id === current
   const online = m.status === 'online'
@@ -42,16 +43,16 @@ function MachineGroup({ machine: m, children }: { machine: Machine; children: Re
   const row = 'flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50'
   return <section className="mb-2 border-b border-zinc-800/80 pb-2 last:border-b-0">
     <div className="mb-1 flex min-w-0 items-center gap-1 rounded-lg px-1 hover:bg-zinc-900">
-      <button disabled={!online} title={m.status === 'locked' ? 'Allow this computer in Remote access settings on ' + m.name : m.id} className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-1.5 text-left" aria-expanded={!collapsed}
+      <button disabled={!online} title={m.status === 'locked' ? 'Allow this computer in Remote access settings on ' + m.name : m.id} className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-1.5 text-left" aria-expanded={expanded}
         onClick={toggle}>
-        <svg className={`h-3 w-3 shrink-0 text-zinc-500 ${online ? '' : 'invisible'} ${collapsed ? '-rotate-90' : ''}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m2 4 4 4 4-4" /></svg>
+        <svg className={`h-3 w-3 shrink-0 text-zinc-500 ${online ? '' : 'invisible'} ${expanded ? '' : '-rotate-90'}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m2 4 4 4 4-4" /></svg>
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor[m.status]}`} />
         <span className={`truncate text-[13px] font-semibold ${here ? 'text-zinc-100' : 'text-zinc-400'}`}>{m.name}</span>
       </button>
       {here ? <span className="pr-1 text-[11px] text-sky-400">Current</span>
         : <button disabled={!online} className="p-1 text-[11px] text-zinc-400 enabled:hover:text-white" onClick={() => open({})}>{online ? 'Open' : statusLabel[m.status]}</button>}
     </div>
-    {!collapsed && (here ? children : online && <>
+    {expanded && (here ? children : online && <>
       <button className={row} onClick={() => open({ chat: 'all' })}>Vide Chat{pending && <span className="h-2 w-2 rounded-full bg-amber-400" />}</button>
       {data?.projects.map((p) => {
         const spaces = data.workspaces.filter((w) => w.projectId === p.id)

@@ -14,7 +14,7 @@ export type DialogState =
 export interface VideStore {
   machines: import('../../shared/machines').Machine[]
   machineActive: boolean
-  collapsedMachines: string[]
+  expandedMachines: string[]
   browserMenus: Record<string, boolean>
   browserTabs: BrowserTab[]
   browserOpen: boolean
@@ -60,7 +60,7 @@ const compactQuery = window.matchMedia('(max-width: 768px)')
 
 export const useStore = create<VideStore>(() => ({
   machines: [],
-  collapsedMachines: [],
+  expandedMachines: [],
   machineActive: !window.machines || window.machines.current === 'local',
   browserMenus: {},
   browserTabs: [],

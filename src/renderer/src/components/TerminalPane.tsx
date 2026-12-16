@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WorkerPane } from './WorkerPane'
 import { openChat, selectWorker, syncState, openAddTerminalDialog, openSpawnDialog, requestClose, selectAgent, spawnInDir } from '../actions'
 import { selectedWorkerTab, useStore } from '../store'
@@ -82,7 +82,7 @@ function TerminalHost({ id, visible }: { id: string; visible: boolean }): React.
   const ref = useRef<HTMLDivElement>(null)
   const mount = useStore((s) => !window.machines || window.machines.current === 'local' ||
     (visible && s.machineActive && s.connection === 'online' && !s.chatScope))
-  useEffect(() => { if (ref.current && mount) attachTerminal(id, ref.current) }, [id, mount])
+  useLayoutEffect(() => { if (ref.current && mount) attachTerminal(id, ref.current) }, [id, mount])
   return <div ref={ref} className="absolute inset-0" style={{ display: visible ? 'block' : 'none' }} />
 }
 

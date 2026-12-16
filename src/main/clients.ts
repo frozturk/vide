@@ -1,6 +1,7 @@
 export type Sink = (channel: string, payload: unknown) => void
 
 export const DESKTOP = 'desktop'
+export const DESKTOP_PEER_PREFIX = 'peer-'
 
 const sinks = new Map<string, Sink>()
 

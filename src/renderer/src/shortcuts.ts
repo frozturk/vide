@@ -88,6 +88,7 @@ export function installKeyboard(): void {
     (e) => {
       if (e.target instanceof Element && e.target.closest('dialog[open]')) return
       const s = useStore.getState()
+      if (!s.machineActive) return
       if (e.key === 'Escape') {
         if (s.dialog) {
           e.preventDefault()

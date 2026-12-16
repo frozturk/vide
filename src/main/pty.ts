@@ -7,7 +7,7 @@ import { claudeTranscriptHint, conversationId, forgetConversation, rememberConve
 import { readClaudeHistory } from './chatClaude'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
-import { DESKTOP, post } from './clients'
+import { DESKTOP, DESKTOP_PEER_PREFIX, post } from './clients'
 import { parseState, replyText, stateAfterInput, type Reply } from './agentHooks'
 
 function buildEnv(): Record<string, string> {
@@ -157,17 +157,24 @@ export async function spawnPty(
   const name = sessionName(agentId, kindId, cwd)
   await ensureServer(nativeBinary('litemux'), litemuxInfo())
   await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId ?? '', command), prompt)
-  // Chat launches broadcast state:changed. Each client will attach then,
-  // replaying scrollback after its tab is known.
-  if (!prompt) await attachInternal(clientId, agentId, name, kindId)
+  // Chat and peer desktops attach after learning the new terminal ID. An
+  // early, unviewed client would discard startup queries while preventing
+  // litemux from answering them, leaving the agent waiting on both machines.
+  if (!prompt && !clientId.startsWith(DESKTOP_PEER_PREFIX)) await attachInternal(clientId, agentId, name, kindId)
 }
 
-async function attachInternal(clientId: string, agentId: string, name: string, kindId?: string): Promise<void> {
+async function attachInternal(clientId: string, agentId: string, name: string, kindId?: string, replacing?: Entry): Promise<void> {
   const p = await attach(litemuxInfo(), name)
-  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, exited: false, size: null, stale: false }
+  // The client may have disconnected or completed another replay while we waited.
+  if (replacing && entryOf(clientId, agentId) !== replacing) {
+    p.kill()
+    return
+  }
+  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, exited: false, size: replacing?.size ?? null, stale: false }
   const clients = ptys.get(agentId) ?? new Map<string, Entry>()
   clients.set(clientId, entry)
   ptys.set(agentId, clients)
+  if (replacing) detachEntry(replacing)
   p.onData((data) => {
     if (!entry.alive) return
     if (clientId !== DESKTOP && views.get(clientId) !== agentId) {
@@ -240,22 +247,16 @@ export function resizePty(clientId: string, agentId: string, cols: number, rows:
   applySize(agentId)
 }
 
-async function refresh(old: Entry): Promise<void> {
-  old.stale = false
-  await attachInternal(old.clientId, old.agentId, old.sessionName, old.kindId)
-  const next = entryOf(old.clientId, old.agentId)
-  if (!next || next === old) return
-  next.size = old.size
-  detachEntry(old)
-}
-
-export function viewPty(clientId: string, agentId: string | null): void {
+export function viewPty(clientId: string, agentId: string | null, replay = false): void {
   const previous = views.get(clientId)
   views.set(clientId, agentId)
   if (previous && previous !== agentId) applySize(previous)
   if (!agentId) return
   const e = entryOf(clientId, agentId)
-  if (e?.stale && e.alive && !e.exited) void refresh(e).catch(() => {})
+  if (e?.alive && !e.exited && (e.stale || replay)) {
+    e.stale = false
+    void attachInternal(clientId, agentId, e.sessionName, e.kindId, e).catch(() => { e.stale = true })
+  }
   applySize(agentId)
 }
 

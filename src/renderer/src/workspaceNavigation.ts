@@ -1,15 +1,6 @@
 import type { WorkerTab } from '../../shared/chat'
 import type { Agent, AgentStatus, Project, Workspace } from '../../shared/types'
 
-export function sidebarWorkspaces(projects: Project[], workspaces: Workspace[], agents: Agent[], browserWorkspaceIds: string[] = []): Workspace[] {
-  const activeWorkspaceIds = new Set([...agents.map((agent) => agent.workspaceId), ...browserWorkspaceIds, ...workspaces.filter((w) => w.chatOwner).map((w) => w.id)])
-  const visibleProjectIds = new Set(workspaces.filter((workspace) => activeWorkspaceIds.has(workspace.id)).map((workspace) => workspace.projectId))
-  return projects.filter((project) => visibleProjectIds.has(project.id))
-    .flatMap((project) => workspaces.filter((workspace) =>
-      workspace.projectId === project.id && (workspace.kind === 'main' || activeWorkspaceIds.has(workspace.id))
-    ))
-}
-
 export function workerStatus(worker: WorkerTab): AgentStatus {
   if (worker.status === 'waiting') return 'waiting'
   if (worker.status === 'starting' || worker.status === 'busy') return 'busy'

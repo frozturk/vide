@@ -4,7 +4,9 @@ import { applyAgentState, createWorkspace, dropAgent, requestClose, restoreAgent
 import { dispatch } from './shortcuts'
 import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
-import { sidebarWorkspaces, terminalNavigation, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
+import { sidebarWorkspaces } from '../../shared/sidebar'
+import { overview } from '../../shared/machines'
+import { terminalNavigation, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null })
@@ -76,6 +78,22 @@ it('acknowledges the fallback terminal when the selected terminal closes', () =>
 })
 
 describe('workspace keyboard navigation', () => {
+  it('starts with machine groups collapsed and publishes only the workspaces in the sidebar', () => {
+    expect(useStore.getState().expandedMachines).toEqual([])
+    const projects = ['inactive', 'terminal', 'browser', 'chat'].map(project)
+    const workspaces: Workspace[] = [
+      ...projects.map((p): Workspace => ({ ...workspace(p.id, p.id), kind: 'main' })),
+      workspace('running', 'terminal'), workspace('idle', 'terminal'),
+      { ...workspace('worker', 'chat'), chatOwner: 'all' }
+    ]
+    const agents = [agent('live', 'running'), agent('orphan', 'removed')]
+    const summary = overview({ projects, workspaces, agents, version: 2 }, {}, undefined, ['browser'])
+    expect(summary.projects.map((p) => p.id)).toEqual(['terminal', 'browser', 'chat'])
+    expect(summary.workspaces.map((w) => w.id)).toEqual(['terminal', 'running', 'browser', 'chat', 'worker'])
+    expect(summary.agents.map((a) => a.id)).toEqual(['live'])
+    expect(summary.projects[0]).toEqual({ id: 'terminal', name: 'terminal' })
+  })
+
   it('keeps workspaces with browser tabs visible after their last terminal closes', () => {
     const projects = [project('a'), project('b')]
     const workspaces = [workspace('a-main', 'a'), workspace('b-main', 'b')]

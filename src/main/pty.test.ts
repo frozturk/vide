@@ -25,7 +25,7 @@ vi.mock('./litemux', () => ({
   })
 }))
 
-const { attachPty, detachAll, detachClient, resizePty, sessionName, smallestSize, spawnPty, startTitlePoller, viewPty, writePty } = await import('./pty')
+const { attachPty, detachAll, detachClient, liveCount, resizePty, sessionName, smallestSize, spawnPty, startTitlePoller, viewPty, writePty } = await import('./pty')
 const { registerClient, unregisterClient } = await import('./clients')
 const { listSessions } = await import('./litemux')
 
@@ -105,6 +105,38 @@ describe('pty sizing', () => {
     expect(attached).toHaveLength(2)
     attached[1].emit('\x1bc snapshot')
     expect(received).toEqual(['\x1bc snapshot'])
+  })
+
+  it('replays a quiet terminal into a new renderer without replacing the host or a cached view', async () => {
+    const received: string[] = []
+    registerClient('remote', (ch, payload) => {
+      if (ch === 'pty:data') received.push((payload as { data: string }).data)
+    })
+    try {
+      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp')
+      viewPty('remote', 'a', true)
+      await spawnPty('remote', 'a', '/bin/sh', '', '/tmp')
+      resizePty('remote', 'a', 100, 25)
+      viewPty('remote', null)
+      viewPty('remote', 'a')
+      expect(attached).toHaveLength(2)
+      viewPty('remote', null)
+      viewPty('remote', 'a', true)
+      await vi.waitFor(() => expect(attached[1].killed).toBe(true))
+      expect(attached[0].killed).toBe(false)
+      attached[1].emit('old')
+      attached[2].emit('\x1bc snapshot')
+      expect(received).toEqual(['\x1bc snapshot'])
+      expect(liveCount()).toBe(1)
+    } finally { unregisterClient('remote') }
+  })
+
+  it('drops a pending replay if the remote client has disconnected', async () => {
+    await spawnPty('remote', 'a', '/bin/sh', '', '/tmp')
+    viewPty('remote', 'a', true)
+    detachClient('remote')
+    await vi.waitFor(() => expect(attached[1].killed).toBe(true))
+    expect(liveCount()).toBe(0)
   })
 
   it('always streams to the desktop', async () => {

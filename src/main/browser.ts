@@ -86,6 +86,9 @@ export class BrowserManager {
       renameSync(`${file}.tmp`, file)
     } catch (error) { console.error('[browser] save failed', error) }
   }
+  workspaceIds(): string[] {
+    return Array.from(this.tabs.values(), (tab) => tab.workspaceId)
+  }
   snapshot(): BrowserSnapshot {
     return { tabs: [...this.tabs.values()].map((t): BrowserTab => {
       const wc = this.contents(t)

@@ -1,3 +1,4 @@
+import { sidebarWorkspaces } from './sidebar'
 import type { AgentStatus, PersistedState, SessionAgent } from './types'
 
 export type MachineStatus = 'locked' | 'online' | 'offline'
@@ -22,7 +23,7 @@ export interface Destination {
   workspace?: string
   agent?: string
   chat?: string
-  sidebar?: { panelPinned: boolean; panelWidth: number; collapsedMachines: string[] }
+  sidebar?: { panelPinned: boolean; panelWidth: number; expandedMachines: string[] }
 }
 export interface MachineApi {
   current: string
@@ -38,12 +39,15 @@ export interface MachineApi {
 // Send only the sidebar data to other desktop views. Paths, prompts, diffs
 // and terminal contents belong to the owning machine's renderer.
 export function overview(state: PersistedState, pending: Record<string, number> = {},
-  describe?: (agent: SessionAgent) => { state: string }): MachineOverview {
+  describe?: (agent: SessionAgent) => { state: string }, browserWorkspaceIds: string[] = []): MachineOverview {
+  const listed = sidebarWorkspaces(state.projects, state.workspaces, state.agents, browserWorkspaceIds)
+  const projectIds = new Set(listed.map((w) => w.projectId))
+  const workspaceIds = new Set(listed.map((w) => w.id))
   return {
-    projects: state.projects.map(({ id, name }) => ({ id, name })),
-    workspaces: state.workspaces.map(({ id, projectId, name, chatOwner }) => ({ id, projectId, name, chatOwner })),
+    projects: state.projects.filter((p) => projectIds.has(p.id)).map(({ id, name }) => ({ id, name })),
+    workspaces: listed.map(({ id, projectId, name, chatOwner }) => ({ id, projectId, name, chatOwner })),
     agents: state.agents.flatMap((agent) => {
-      if (!agent.workspaceId) return []
+      if (!agent.workspaceId || !workspaceIds.has(agent.workspaceId)) return []
       const status = describe?.(agent).state
       return [{ id: agent.id, workspaceId: agent.workspaceId, title: agent.title || agent.kindId,
         status: status === 'idle' || status === 'busy' || status === 'waiting' || status === 'exited' ? status : undefined }]
