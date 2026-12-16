@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSnapshot } from '../../../shared/types'
 import { useStore } from '../store'
 import { Resizer } from './Resizer'
@@ -18,6 +18,7 @@ export function BrowserPane(): React.JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const addressInput = useRef<HTMLInputElement>(null)
+  const activeTab = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const tabs = snapshot.tabs.filter((t) => t.workspaceId === workspaceId)
   const active = tabs.find((t) => t.id === snapshot.active[workspaceId ?? ''])
@@ -33,6 +34,9 @@ export function BrowserPane(): React.JSX.Element | null {
     return () => { off(); keys() }
   }, [isWeb])
   useEffect(() => { setAddress(null); setError(null) }, [active?.id, workspaceId])
+  useLayoutEffect(() => {
+    activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [visible, active?.id, active?.title, tabs.length, fraction])
   useEffect(() => {
     if (isWeb) return
     const update = (): void => {
@@ -73,13 +77,20 @@ export function BrowserPane(): React.JSX.Element | null {
         const next = Math.min(0.85, Math.max(0.25, (window.innerWidth - x) / window.innerWidth))
         useStore.setState({ browserFraction: next }); localStorage.setItem('browserFraction', String(next))
       }} style={{ position: 'absolute', top: 0, bottom: 0, left: -4, width: 8 }} />
-      <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-zinc-900 px-2 text-xs">
-        {tabs.map((t) => <div key={t.id} className={`flex max-w-44 shrink-0 items-center rounded px-2 py-1 ${t.id === active?.id ? 'bg-zinc-700' : 'text-zinc-400'}`}>
-          <button className="truncate" onClick={() => run(window.vide.browserSelect(workspaceId!, t.id))}>{t.title || (t.url === 'about:blank' ? 'New tab' : t.url)}</button>
-          <button className="ml-2" aria-label={`Close ${t.title || 'tab'}`} onClick={() => run(window.vide.browserClose(workspaceId!, t.id))}>×</button>
-        </div>)}
-        <button aria-label="New browser tab" className="px-2" onClick={() => run(window.vide.browserOpen(workspaceId!))}>+</button>
-        <button aria-label="Hide browser" className="ml-auto px-2" onClick={() => useStore.setState({ browserOpen: false })}>×</button>
+      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-zinc-800 bg-zinc-900 px-2 text-xs">
+        <div className="no-scrollbar flex min-w-0 items-center gap-1 self-stretch overflow-x-auto overflow-y-hidden"
+          onWheel={(e) => {
+            if (e.deltaX || e.shiftKey || e.ctrlKey) return
+            e.currentTarget.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1)
+          }}>
+          {tabs.map((t) => <div key={t.id} ref={t.id === active?.id ? activeTab : null}
+            className={`flex max-w-44 shrink-0 items-center rounded px-2 py-1 ${t.id === active?.id ? 'bg-zinc-700' : 'text-zinc-400'}`}>
+            <button className="truncate" onClick={() => run(window.vide.browserSelect(workspaceId!, t.id))}>{t.title || (t.url === 'about:blank' ? 'New tab' : t.url)}</button>
+            <button className="ml-2" aria-label={`Close ${t.title || 'tab'}`} onClick={() => run(window.vide.browserClose(workspaceId!, t.id))}>×</button>
+          </div>)}
+        </div>
+        <button aria-label="New browser tab" className="shrink-0 px-2" onClick={() => run(window.vide.browserOpen(workspaceId!))}>+</button>
+        <button aria-label="Hide browser" className="ml-auto shrink-0 px-2" onClick={() => useStore.setState({ browserOpen: false })}>×</button>
       </div>
       <form className="flex h-9 shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-2 text-xs" onSubmit={(e) => { e.preventDefault(); navigate() }}>
         <button type="button" aria-label="Back" disabled={!active?.canGoBack} className="disabled:opacity-30" onClick={() => command('back')}>←</button>
