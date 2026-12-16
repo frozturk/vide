@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../shared/chat'
+import type { ChatMessage, Job, McpIssue } from '../shared/chat'
 import type { AgentKind, PersistedState, SessionAgent, TaskReference, Workspace, WorkspaceCreateRequest } from '../shared/types'
 import { checkoutStatus, getDiff, originRepository } from './git'
 import { matchReference, parseReferences, startReferences } from './taskReferences'
@@ -27,7 +27,7 @@ export const tools = [
   tool('vide_list', 'List scoped projects with origin repository, workspaces, local Git status, saved tasks and agents. Pass up to 50 references to match external issues or PRs against local work.', []),
   tool('vide_link', 'Propose linking or unlinking issues or PRs on an existing workspace. For unlink, copy saved references from vide_list. Only changes local metadata. Up to 8 links per workspace.', ['workspaceId', 'action', 'references']),
   tool('vide_diff', 'Inspect changes since worktree creation, or uncommitted changes on Main. Returns limited patch excerpts.', ['workspaceId']),
-  tool('vide_start', 'Propose a new worktree and coding task. kindId is codex or claude. Use a short slug for name. Include up to 8 source references to save with this workspace.', ['projectId', 'name', 'kindId', 'prompt']),
+  tool('vide_start', 'Propose a new worktree and coding task. kindId is codex or claude. Use a short slug for name. Vide sends up to 8 reference URLs to the worker and saves the references with the workspace.', ['projectId', 'name', 'kindId', 'prompt']),
   tool('vide_send', 'Propose a follow-up message for an idle coding agent. Never use to approve terminal prompts.', ['agentId', 'prompt'])
 ]
 
@@ -36,7 +36,7 @@ export interface Workers {
   state(): Promise<PersistedState>
   saveReferences(workspace: Workspace, references: TaskReference[]): void
   kinds(): AgentKind[]
-  describe(agent: SessionAgent): { state: string; activity?: string | null; reply?: string; replyAt?: number; external?: boolean; task?: string }
+  describe(agent: SessionAgent): { state: string; runStatus?: Job['status']; activity?: string | null; reply?: string; replyAt?: number; external?: boolean; task?: string }
   send(agent: SessionAgent, prompt: string): Promise<void>
   start(req: WorkspaceCreateRequest, prompt: string, owner?: string, chat?: ScriptChat): Promise<{ workspace: Workspace; agent?: SessionAgent; launchError?: string }>
 }
@@ -47,6 +47,7 @@ export function acceptsPrompt(kind: AgentKind): boolean {
 }
 
 interface Context {
+  mcpIssues?: McpIssue[]
   scriptChat: ScriptChat
   native?: boolean
   scope: string
@@ -96,8 +97,10 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const inventory = workspaces.map((w, index) => {
         const agents = state.agents.filter((a) => a.workspaceId === w.id).map((a) => {
           const info = workers.describe(a)
+          const limit = info.external ? 280 : 350
           return {
-            id: a.id, kindId: a.kindId, title: a.title, ...info, reply: info.reply?.slice(0, 350),
+            id: a.id, kindId: a.kindId, title: a.title, ...info, reply: info.reply?.slice(0, limit),
+            replyTruncated: (info.reply?.length ?? 0) > limit || undefined,
             link: info.external ? undefined : '#agent/' + a.id
           }
         })
@@ -117,7 +120,10 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
         const tasks = w.references.map((r) => r.id).join(', ')
         return [w.name, w.branch, tasks, w.agents.map((a) => a.kindId + ' ' + a.state).join(', ') || 'No agents'].filter(Boolean).join(' · ')
       }).join('\n') || 'No workspaces' })
-      return { kinds, projects: projects.map(({ id, name }, i) => ({ id, name, repository: repositories[i] })), workspaces: inventory }
+      return {
+        kinds, projects: projects.map(({ id, name }, i) => ({ id, name, repository: repositories[i] })),
+        workspaces: inventory, localDayStart: new Date().setHours(0, 0, 0, 0), mcpIssues: ctx.mcpIssues
+      }
     }
     case 'vide_link': {
       const workspace = workspaces.find((w) => w.id === field('workspaceId'))
@@ -165,10 +171,14 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const references = startReferences(sources, prompt)
       const linked = workspaces.filter((w) => w.projectId === project.id && references.some((r) => matchReference(r, w) === 'linked'))
       const warning = linked.length ? 'Already linked to ' + linked.map((w) => w.name).join(', ') + '. This creates another workspace.\n\n' : ''
-      const details = warning + prompt + (sources && references.length ? '\n\nSave with workspace\n' + referenceDetails(references) : '')
+      const inline = new Set(prompt.split(/[\s()<>]+/))
+      const links = sources ? references.map((r) => r.url).filter((url) => !inline.has(url)) : []
+      const task = links.length ? prompt + '\n\n' + links.join('\n') : prompt
+      if (task.length > 8000) throw new Error('Worker prompt and links exceed 8000 characters')
+      const details = warning + prompt + (sources && references.length ? '\n\nSend links to worker and save with workspace\n' + referenceDetails(references) : '')
       await ctx.approve(`Start ${kindId} in ${project.name} / ${name} (new worktree, ${ctx.native && kindId === 'codex' ? 'chat worker' : 'terminal'})`, details)
       signal.throwIfAborted()
-      const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, prompt, undefined, ctx.scriptChat)
+      const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, task, undefined, ctx.scriptChat)
       const { workspace, agent, launchError } = result
       ctx.notice({ text: `${project.name} / ${workspace.name} · ${agent ? kindId + ' started' : 'Launch failed'}`, workspaceId: workspace.id, agentId: agent?.id })
       return { workspaceId: workspace.id, branch: workspace.branch, agentId: agent?.id, launchError,

@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ATTACHMENT_LIMIT, type Attachment, type ChatApproval, type ChatModel, type ChatSettings, type Job } from '../../../shared/chat'
+import { ATTACHMENT_LIMIT, type Attachment, type ChatApproval, type ChatModel, type ChatSettings, type Job, type McpIssue } from '../../../shared/chat'
 import { selectAgent, selectWorkspace, syncState, toggleOverlay } from '../actions'
 import { useStore } from '../store'
 import { ChatAlerts } from './ChatAlerts'
@@ -116,11 +116,11 @@ export function JobCard({ job, stop, draft, scope, disabled }: { job: Job; stop:
   const workspace = useStore((s) => s.workspaces.find((w) => w.id === job.workspaceId))
   const live = useStore((s) => s.agents.some((a) => a.id === job.agentId))
   const busy = ['starting', 'busy', 'waiting'].includes(job.status)
-  const tone = job.status === 'waiting' || job.status === 'unconfirmed' ? 'text-amber-400' : job.status === 'failed' ? 'text-red-400' : busy ? 'text-sky-400' : job.status === 'finished' ? 'text-emerald-400' : 'text-zinc-400'
+  const tone = job.status === 'waiting' || job.status === 'unconfirmed' ? 'text-amber-400' : job.status === 'failed' ? 'text-red-400' : busy ? 'text-sky-400' : 'text-zinc-400'
   return <article id={'chat-job-' + job.agentId} tabIndex={-1} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-sm [overflow-wrap:anywhere] focus:ring-1 focus:ring-sky-500">
     <div className="flex items-center justify-between gap-2">
       <strong className="truncate">{job.name} <span className="font-normal text-zinc-400">· {job.kindId}{job.native ? ' chat' : ''}</span></strong>
-      <span className={'text-xs ' + tone}>{job.status === 'busy' ? job.activity || 'Working' : job.status === 'waiting' ? 'Needs input' : job.status}</span>
+      <span className={'text-xs ' + tone}>{job.status === 'busy' ? job.activity || 'Working' : job.status === 'waiting' ? 'Needs input' : job.status === 'finished' ? 'Run ended' : job.status}</span>
     </div>
     <details className="my-2 text-zinc-400" open={job.status === 'idle'}><summary className="cursor-pointer truncate">{job.task}</summary>
       <div className="my-2 whitespace-pre-wrap">{job.task}</div>
@@ -144,7 +144,9 @@ export function JobCard({ job, stop, draft, scope, disabled }: { job: Job; stop:
   </article>
 }
 
-export function Options({ settings, change, provider }: { settings: ChatSettings; change: (s: ChatSettings) => void; provider: string }): React.JSX.Element {
+export function Options({ settings, change, provider, mcpIssues = [] }: {
+  settings: ChatSettings; change: (s: ChatSettings) => void; provider: string; mcpIssues?: McpIssue[]
+}): React.JSX.Element {
   const isWeb = useStore((s) => s.isWeb)
   const [show, setShow] = useState(false)
   const [models, setModels] = useState<ChatModel[]>()
@@ -177,6 +179,15 @@ export function Options({ settings, change, provider }: { settings: ChatSettings
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.native !== false} onChange={(e) => change({ ...settings, native: e.target.checked })} />Run new Codex workers in chat</label>
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.summarize !== false} onChange={(e) => change({ ...settings, summarize: e.target.checked })} />Summarize each group when finished</label>
       <p className="mt-2 text-xs text-zinc-400">Applies to your next message. Each summary uses one extra model turn.</p>
+      {mcpIssues.length > 0 && <section className="mt-3 border-t border-zinc-800 pt-3">
+        <h3 className="font-medium">MCP connections</h3>
+        <ul className="mt-1 space-y-1 text-xs text-zinc-400">
+          {mcpIssues.map(({ server, reason }) => <li key={server} className="[overflow-wrap:anywhere]">
+            <span className="text-zinc-200">{server}</span> · {reason === 'sign-in' ? 'Sign in again through Codex' : 'Connection failed'}
+          </li>)}
+        </ul>
+        <p className="mt-1 text-xs text-zinc-400">Vide retries on your next message.</p>
+      </section>}
       {isWeb && !window.machines && <ChatAlerts />}
     </div>}
   </>

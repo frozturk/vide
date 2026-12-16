@@ -260,8 +260,9 @@ export function runCodex(turn: ChatTurn): Promise<void> {
         if (turn.mcp && method === 'item/started' && params.item.type === 'mcpToolCall') {
           turn.mcpActivity?.(params.item.server + ' · ' + params.item.tool)
         }
-        if (turn.mcp && method === 'mcpServer/startupStatus/updated' && params.status === 'failed') {
-          turn.mcpActivity?.(params.name + (params.failureReason === 'reauthenticationRequired' ? ' · Sign in again through Codex' : ' · MCP connection failed'))
+        if (turn.mcp && method === 'mcpServer/startupStatus/updated' && typeof params.name === 'string') {
+          if (params.status === 'failed') turn.mcpStatus?.(params.name, params.failureReason === 'reauthenticationRequired' ? 'sign-in' : 'unavailable')
+          if (params.status === 'ready') turn.mcpStatus?.(params.name)
         }
         if (method === 'item/started' && turn.activity) {
           const label: Record<string, string> = { commandExecution: 'Running command', fileChange: 'Editing files', reasoning: 'Thinking', agentMessage: 'Replying' }

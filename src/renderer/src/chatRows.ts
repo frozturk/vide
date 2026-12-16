@@ -12,9 +12,11 @@ export interface CallGroup {
 export function chatRows(messages: ChatMessage[]): (ChatMessage | CallGroup)[] {
   const rows: (ChatMessage | CallGroup)[] = []
   for (const message of messages) {
-    const call = message.role === 'notice' && !message.workspaceId && !message.agentId &&
-      message.retry === undefined && message.detail === undefined && !message.patches &&
-      /^(?!Approved · |Declined · |Codex · )([\w.-]+) · ([\w.\/-]+)$/.exec(message.text)
+    const plain = message.role === 'notice' && !message.workspaceId && !message.agentId &&
+      message.retry === undefined && message.detail === undefined && !message.patches
+    // Older versions saved startup diagnostics as transcript notices.
+    if (plain && /^(?!Approved · |Declined · |Codex · )[\w.-]+ · (?:MCP connection failed|Sign in again through Codex)$/.test(message.text)) continue
+    const call = plain && /^(?!Approved · |Declined · |Codex · )([\w.-]+) · ([\w.\/-]+)$/.exec(message.text)
     if (!call) {
       rows.push(message)
       continue

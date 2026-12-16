@@ -26,7 +26,13 @@ export function scriptDecision(script: ChatApproval['script'], value: unknown): 
     (script === 'retry' && value === 'retry')
 }
 
+export interface McpIssue {
+  server: string
+  reason: 'sign-in' | 'unavailable'
+}
+
 export interface ChatSnapshot {
+  mcpIssues?: McpIssue[]
   queue: { id: string; text: string; files: string[]; delivering: boolean }[]
   canSteer: boolean
   scope: string

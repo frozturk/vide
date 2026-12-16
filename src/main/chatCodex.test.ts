@@ -142,6 +142,24 @@ it.each([undefined, 'thread'])('applies scoped MCP approvals without forwarding 
   await done
 })
 
+it('routes startup failures and recovery separately from MCP calls without exposing server errors', async () => {
+  const mcpActivity = vi.fn()
+  const mcpStatus = vi.fn()
+  const { fromServer, done } = start(undefined, { mcpActivity, mcpStatus }, servers)
+  fromServer({ id: 2, result: { thread: { id: 'thread' } } })
+  const method = 'mcpServer/startupStatus/updated'
+  const params = { threadId: 'thread', name: 'demo', status: 'failed', error: 'private connection details' }
+  fromServer({ method, params: { ...params, threadId: 'unrelated' } })
+  fromServer({ method, params })
+  fromServer({ method, params: { ...params, failureReason: 'reauthenticationRequired' } })
+  fromServer({ method, params: { ...params, status: 'ready' } })
+  expect(mcpStatus.mock.calls).toEqual([['demo', 'unavailable'], ['demo', 'sign-in'], ['demo']])
+  expect(mcpActivity).not.toHaveBeenCalled()
+  fromServer({ id: 3, result: { turn: { id: 'turn' } } })
+  fromServer({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } })
+  await done
+})
+
 it('disables configured servers for summaries and leaves worker settings alone', async () => {
   const summary = start('saved', { mcp: false }, servers)
   expect(summary.packets.at(-1)?.params).toMatchObject({ config: { mcp_servers: { demo: { enabled: false }, strict: { enabled: false } } } })
