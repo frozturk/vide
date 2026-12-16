@@ -13,7 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Keep the existing check names. If macOS 15 runs out of hosted capacity,
+    # rerunning the job requests the latest Apple Silicon image instead.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt == '1' && 'macos-15' || matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
