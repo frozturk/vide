@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../../shared/chat'
+import type { ChatMessage, Job } from '../../shared/chat'
 
 export interface CallGroup {
   role: 'calls'
@@ -7,11 +7,29 @@ export interface CallGroup {
   tools: { name: string; count: number }[]
 }
 
-// MCP activity is saved as a plain "server · tool" notice. Group only in
-// the transcript so existing conversations and streaming updates work alike.
-export function chatRows(messages: ChatMessage[]): (ChatMessage | CallGroup)[] {
-  const rows: (ChatMessage | CallGroup)[] = []
+type ChatRow = ChatMessage | CallGroup | { role: 'worker'; job: Job; text: string }
+
+// Older chats have the same IDs but no event marker. A proposed follow-up
+// also has both IDs, so only match notices confirming a completed action.
+function workerNotice(message: ChatMessage): boolean {
+  return !!message.workerEvent || message.text.endsWith(' started') ||
+    message.text.startsWith('Sent to ') || / · Continued in (chat|terminal)$/.test(message.text)
+}
+
+export function chatRows(messages: ChatMessage[], jobs: Job[] = []): ChatRow[] {
+  const rows: ChatRow[] = []
+  const unplaced = new Map(jobs.map((job) => [job.agentId, job]))
   for (const message of messages) {
+    // Keep a single live card at the first retained launch, handoff or send.
+    // If it has scrolled out of saved history, the sidebar still has the worker.
+    if (message.role === 'notice' && message.agentId && workerNotice(message)) {
+      const job = unplaced.get(message.agentId)
+      if (job && job.workspaceId === message.workspaceId) {
+        rows.push({ role: 'worker', job, text: message.text })
+        unplaced.delete(job.agentId)
+        continue
+      }
+    }
     const plain = message.role === 'notice' && !message.workspaceId && !message.agentId &&
       message.retry === undefined && message.detail === undefined && !message.patches
     // Older versions saved startup diagnostics as transcript notices.

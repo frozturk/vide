@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import type { ChatMessage, Job } from '../../shared/chat'
 import { chatRows } from './chatRows'
 
 const notice = (text: string) => ({ role: 'notice' as const, text })
@@ -37,4 +38,39 @@ it('keeps messages, decisions, failures and workspace actions outside groups', (
     expect(rows[1]).toBe(boundary)
   }
   expect(chatRows([call, notice('github · list_issues'), call])).toHaveLength(3)
+})
+
+const worker: Job = {
+  agentId: 'a', workspaceId: 'w', name: 'plan', kindId: 'codex', native: true, task: 'Review', status: 'busy'
+}
+const launch: ChatMessage = { ...notice('Started a worker'), agentId: 'a', workspaceId: 'w', workerEvent: 'started' }
+
+it('keeps each worker at its launch even when the jobs reorder and change mode', () => {
+  const other = { ...worker, native: false, agentId: 'b' }
+  const second = { ...launch, agentId: 'b' }
+  const reply = { role: 'assistant' as const, text: 'Started both.' }
+  const sent = { ...launch, workerEvent: 'sent' as const, text: 'Sent to plan' }
+  const switched = { ...launch, workerEvent: 'switched' as const, text: 'plan · Continued in terminal' }
+  const messages = [launch, second, reply, sent, switched, reply]
+  const finished = { ...worker, native: false, status: 'finished' as const }
+  expect(chatRows(messages, [other, finished])).toEqual([
+    { role: 'worker', job: finished, text: launch.text },
+    { role: 'worker', job: other, text: second.text }, reply, sent, switched, reply
+  ])
+  expect(chatRows(messages, [worker, other])[0]).toMatchObject({ role: 'worker', job: { status: 'busy' } })
+})
+
+it('matches older saved launches, handoffs and sends without turning a proposal into a live card', () => {
+  const proposal = { ...notice('vide / plan · codex'), agentId: 'a', workspaceId: 'w' }
+  for (const text of ['vide / plan · codex started', 'plan · Continued in chat', 'Sent to plan']) {
+    const confirmed = { ...proposal, text }
+    expect(chatRows([proposal, confirmed], [worker])).toEqual([proposal, { role: 'worker', job: worker, text }])
+  }
+})
+
+it('never appends unplaced jobs or replaces unrelated notices in trimmed history', () => {
+  const messages = [notice('Task update · plan'), { ...launch, workspaceId: 'elsewhere' }, notice('Launch failed')]
+  expect(chatRows(messages, [worker])).toEqual(messages)
+  expect(chatRows([], [worker])).toEqual([])
+  expect(chatRows([launch], [])).toEqual([launch])
 })

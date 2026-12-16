@@ -240,15 +240,16 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
               className="rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-left text-sm text-zinc-300 hover:border-zinc-600 hover:text-white"
               onClick={() => { draft(i === 2 ? 'Start a new task to ' : q); input.current?.focus() }}>{q}</button>)}</div>
           </div>}
-          {chatRows(snapshot?.messages ?? []).map((row, i) => row.role === 'calls'
-            ? <ToolCalls key={i} group={row} />
-            : <Message key={i} message={row} />)}
+          {chatRows(snapshot?.messages ?? [], jobs).map((row, i) => {
+            if (row.role === 'calls') return <ToolCalls key={i} group={row} />
+            if (row.role !== 'worker') return <Message key={i} message={row} />
+            const { job } = row
+            return <JobCard key={job.agentId} job={job} notice={row.text} scope={scope} disabled={!online || sending}
+              stop={() => void act(() => window.vide.chatStop(scope, job.agentId))}
+              draft={(value) => { draft(value); input.current?.focus() }} />
+          })}
           {snapshot?.messages.at(-1)?.retry && !running && <button className="self-start rounded-lg border border-zinc-700 px-3 py-1 text-sm"
             onClick={() => { const previous = [...snapshot.messages].reverse().find((m) => m.role === 'user'); if (previous) { draft(previous.text); input.current?.focus() } }}>Retry last prompt</button>}
-          {jobs.length > 0 && <div className="grid min-w-0 grid-cols-1 gap-2">
-            {jobs.map((j) => <JobCard key={j.agentId} scope={scope} job={j} disabled={!online || sending} stop={() => void act(() => window.vide.chatStop(scope, j.agentId))}
-              draft={(value) => { draft(value); input.current?.focus() }} />)}
-          </div>}
           {snapshot?.approvals.map((a) => <Decision key={a.id} card={a} disabled={sending || !online}
             decide={(value) => void act(() => window.vide.chatDecide(scope, a.id, value))} />)}
           {running && !waiting && <div className="flex items-center gap-2 text-sm text-zinc-400" role="status"><Spinner size={12} />Working…</div>}

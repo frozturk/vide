@@ -422,7 +422,7 @@ export class ChatService {
         if (job) c.history.jobs.splice(c.history.jobs.indexOf(job), 1)
         c.history.jobs.push(moved)
       } else throw new Error('This Codex session cannot switch modes')
-      c.history.messages.push({ role: 'notice', text: workspace.name + ' · Continued in ' + destination, workspaceId: workspace.id, agentId })
+      c.history.messages.push({ role: 'notice', text: workspace.name + ' · Continued in ' + destination, workspaceId: workspace.id, agentId, workerEvent: 'switched' })
       this.persist(target, c)
       return target
     } finally { this.switching.delete(agentId) }

@@ -23,8 +23,9 @@ function LocalLink({ type, id, children }: { type: string; id: string; children?
     if (tab) return selectWorker(tab.agentId)
     if (job) {
       const card = document.getElementById('chat-job-' + id)
-      card?.focus({ preventScroll: true })
-      card?.scrollIntoView({ block: 'center' })
+      if (!card) return selectWorkspace(job.workspaceId, 'click')
+      card.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'center' })
       return
     }
     selectWorkspace(id, 'click')
@@ -95,7 +96,7 @@ export function Decision({ card, disabled, decide }: { card: ChatApproval; disab
   </div>
 }
 
-export function JobCard({ job, stop, draft, scope, disabled }: { job: Job; stop: () => void; draft: (value: string) => void; scope: string; disabled: boolean }): React.JSX.Element {
+export function JobCard({ job, notice, stop, draft, scope, disabled }: { job: Job; notice: string; stop: () => void; draft: (value: string) => void; scope: string; disabled: boolean }): React.JSX.Element {
   const [reply, setReply] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -120,37 +121,40 @@ export function JobCard({ job, stop, draft, scope, disabled }: { job: Job; stop:
   const tab = useStore((s) => s.workerTabs.find((w) => w.agentId === job.agentId))
   const busy = ['starting', 'busy', 'waiting'].includes(job.status)
   const tone = job.status === 'waiting' || job.status === 'unconfirmed' ? 'text-amber-400' : job.status === 'failed' ? 'text-red-400' : busy ? 'text-sky-400' : 'text-zinc-400'
-  if (workspace && job.native && tab) return <article id={'chat-job-' + job.agentId} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2 text-sm">
-    <button className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left hover:text-white" onClick={() => selectWorker(job.agentId)}>
-      <strong className="truncate">{job.name}</strong>
-      <span className={'max-w-[50%] truncate text-xs ' + tone}>{job.status === 'waiting' ? 'Needs input' : busy ? job.activity || 'Working' : job.status}</span>
-    </button>
-    <button className={button} onClick={() => selectWorker(job.agentId)}>Open worker</button>
-    {busy && <button className={button} disabled={disabled} onClick={stop}>Stop</button>}
-  </article>
-  return <article id={'chat-job-' + job.agentId} tabIndex={-1} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-sm [overflow-wrap:anywhere] focus:ring-1 focus:ring-sky-500">
-    <div className="flex items-center justify-between gap-2">
-      <strong className="truncate">{job.name} <span className="font-normal text-zinc-400">· {job.kindId}{job.native ? ' chat' : ''}</span></strong>
-      <span className={'text-xs ' + tone}>{job.status === 'busy' ? job.activity || 'Working' : job.status === 'waiting' ? 'Needs input' : job.status === 'finished' ? 'Run ended' : job.status}</span>
+  const [expanded, setExpanded] = useState(false)
+  const project = useStore((s) => s.projects.find((p) => p.id === workspace?.projectId))
+  const name = scope === 'all' && project ? project.name + ' / ' + job.name : job.name
+  const label = job.status === 'waiting' ? 'Needs input' : busy ? job.activity || 'Working' : job.status === 'finished' ? 'Run ended' : job.status
+  return <article id={'chat-job-' + job.agentId} tabIndex={-1} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2 text-sm [overflow-wrap:anywhere] focus:ring-1 focus:ring-sky-500">
+    <div className="flex items-center gap-2">
+      <button className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left hover:text-white" title={notice}
+        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <svg aria-hidden className={'h-3 w-3 shrink-0 text-zinc-500 ' + (expanded ? 'rotate-90' : '')} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m4 2 4 4-4 4" /></svg>
+        <strong className="truncate">{name}</strong>
+        <span className={'max-w-[48%] shrink-0 truncate text-xs ' + tone}>{label}</span>
+      </button>
+      {live ? <button className={button} onClick={() => selectAgent(job.agentId, 'click')}>Open terminal</button>
+        : workspace && tab ? <button className={button} onClick={() => selectWorker(job.agentId)}>Open worker</button>
+        : workspace && <button className={button} onClick={() => selectWorkspace(workspace.id, 'click')}>Open workspace</button>}
     </div>
-    <details className="my-2 text-zinc-400" open={job.status === 'idle'}><summary className="cursor-pointer truncate">{job.task}</summary>
-      <div className="my-2 whitespace-pre-wrap">{job.task}</div>
+    {expanded && <div className="space-y-2 px-1 pt-2 text-zinc-400">
+      <p className="text-xs">{notice}</p>
+      <div className="whitespace-pre-wrap">{job.task}</div>
       {job.reply && <RichText text={job.reply} />}
-    </details>
-    {!busy && job.activity && <p className="mb-2 text-zinc-400">{job.activity}</p>}
-    <div className="flex flex-wrap gap-2">
-      {workspace?.references?.map((ref) => <a key={ref.url} className={button} href={ref.url} target="_blank" rel="noopener noreferrer" title={ref.title}>{ref.id} ↗</a>)}
-      {workspace && <button className={button} onClick={() => { selectWorkspace(job.workspaceId, 'click'); toggleOverlay('diff') }}>View diff</button>}
-      {live && <button className={button} onClick={() => selectAgent(job.agentId, 'click')}>Open terminal</button>}
-      {busy ? <button className={button} disabled={disabled} onClick={stop}>{job.native ? 'Stop worker' : 'Stop tracking'}</button>
-        : workspace && (job.native ? job.resumable && <button className={button} disabled={disabled || sending} onClick={() => void send(true)}>Continue in terminal</button>
-          : <button className={button} onClick={() => draft(`Ask @${job.name} to `)}>Follow up</button>)}
-    </div>
-    {!busy && workspace && job.native && <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) void send(false) }}>
-      <input className="min-w-0 flex-1 rounded-lg bg-zinc-950 px-3 py-2 text-base" aria-label={'Message ' + job.name} placeholder="Message this worker directly"
-        value={reply} maxLength={16000} disabled={disabled || sending} onChange={(e) => setReply(e.target.value)} />
-      <button className={button} disabled={disabled || sending || !reply.trim()}>Send</button>
-    </form>}
+      {!busy && job.activity && <p>{job.activity}</p>}
+      <div className="flex flex-wrap gap-2">
+        {workspace?.references?.map((ref) => <a key={ref.url} className={button} href={ref.url} target="_blank" rel="noopener noreferrer" title={ref.title}>{ref.id} ↗</a>)}
+        {workspace && <button className={button} onClick={() => { selectWorkspace(job.workspaceId, 'click'); toggleOverlay('diff') }}>View diff</button>}
+        {busy ? <button className={button} disabled={disabled} onClick={stop}>{job.native ? 'Stop worker' : 'Stop tracking'}</button>
+          : workspace && (job.native ? job.resumable && <button className={button} disabled={disabled || sending} onClick={() => void send(true)}>Continue in terminal</button>
+            : <button className={button} onClick={() => draft(`Ask @${job.name} to `)}>Follow up</button>)}
+      </div>
+      {!busy && workspace && job.native && !tab && <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) void send(false) }}>
+        <input className="min-w-0 flex-1 rounded-lg bg-zinc-950 px-3 py-2 text-base" aria-label={'Message ' + job.name} placeholder="Message this worker directly"
+          value={reply} maxLength={16000} disabled={disabled || sending} onChange={(e) => setReply(e.target.value)} />
+        <button className={button} disabled={disabled || sending || !reply.trim()}>Send</button>
+      </form>}
+    </div>}
     {error && <p role="alert" className="mt-2 text-xs text-red-400">{error}</p>}
   </article>
 }
