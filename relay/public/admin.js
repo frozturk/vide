@@ -155,6 +155,7 @@ el('copy').onclick = () => run(async () => {
 })
 el('dismiss').onclick = hideKey
 el('lock').onclick = lock
+el('resume').onclick = () => location.reload()
 window.addEventListener('pagehide', lock)
 void run(async () => {
   try { await overview() } catch (error) { lock(); throw error }
