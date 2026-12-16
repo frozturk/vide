@@ -215,7 +215,13 @@ export interface BrowserTab {
 export interface BrowserSnapshot { tabs: BrowserTab[]; active: Record<string, string> }
 export interface BrowserLayout { workspaceId: string | null; visible: boolean; x: number; y: number; width: number; height: number }
 
+export interface TerminalSnapshot {
+  lines: string[]
+  clipped: boolean
+}
+
 export interface VideApi {
+  onTerminalSnapshot?(cb: (agentId: string) => Promise<TerminalSnapshot | null>): () => void
   onScriptPrompt(cb: (event: { id: string; card?: import('./chat').ChatApproval }) => void): () => void
   scriptDecide(id: string, value: string | boolean): Promise<void>
   chatModels(): Promise<import('./chat').ChatModel[]>
@@ -229,6 +235,7 @@ export interface VideApi {
   chatSwitch(scope: string, agentId: string, destination: 'chat' | 'terminal'): Promise<string>
   chatWorkerSend(scope: string, agentId: string, text: string): Promise<void>
   chatReset(scope: string): Promise<void>
+  chatRefreshTools(scope: string): Promise<void>
   chatDecide(scope: string, id: string, allow: boolean | string): Promise<void>
   onChatChanged(cb: (update: import('./chat').ChatUpdate) => void): () => void
 

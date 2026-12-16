@@ -6,8 +6,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
-fn save(path: &Path, id: &str) -> io::Result<()> {
-    if fs::read_to_string(path).as_deref().ok() == Some(id) {
+fn save(path: &Path, value: &str) -> io::Result<()> {
+    if fs::read_to_string(path).as_deref().ok() == Some(value) {
         return Ok(());
     }
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -16,7 +16,7 @@ fn save(path: &Path, id: &str) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(&tmp)?;
-    file.write_all(id.as_bytes())?;
+    file.write_all(value.as_bytes())?;
     file.sync_all()?;
     drop(file);
     fs::rename(tmp, path)
@@ -40,7 +40,15 @@ fn main() {
                 _ => b.is_ascii_hexdigit(),
             })
         {
-            let _ = save(Path::new(&path), id);
+            let path = Path::new(&path);
+            let _ = save(path, id);
+            if kind == "claude" {
+                if let Some(file) = payload["transcript_path"].as_str() {
+                    if Path::new(file).is_absolute() && file.len() <= 32768 {
+                        let _ = save(&path.with_extension("transcript"), file);
+                    }
+                }
+            }
         }
     }
 }

@@ -3,7 +3,8 @@ import { basename, isAbsolute, join } from 'path'
 import { app } from 'electron'
 import { defaultShell, shellArgv } from './platform'
 import type { AgentKind, SessionAgent } from '../shared/types'
-import { conversationId, forgetConversation, rememberConversation, resumeCommand, resumeEnv } from './resume'
+import { claudeTranscriptHint, conversationId, forgetConversation, rememberConversation, resumeCommand, resumeEnv } from './resume'
+import { readClaudeHistory } from './chatClaude'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
 import { DESKTOP, post } from './clients'
@@ -28,6 +29,15 @@ export function nativeBinary(tool: 'litemux' | 'session-hook'): string {
 
 function litemuxInfo(): string {
   return runtimeStateFile(join(app.getPath('userData'), 'litemux'))
+}
+
+export function terminalReadTarget(agent: SessionAgent) {
+  const threadId = ['codex', 'claude'].includes(agent.kindId) ? conversationId(litemuxInfo(), agent.id) : null
+  return { native: false, threadId: threadId ?? undefined }
+}
+
+export function readClaudeTerminal(agent: SessionAgent, id: string, cursor: string | undefined, signal: AbortSignal) {
+  return readClaudeHistory(agent.cwd, id, cursor, signal, claudeTranscriptHint(litemuxInfo(), agent.id))
 }
 
 const INHERITED_SESSION_VAR = /^(VIDE_RESUME_FILE|VIDE_AGENT_KIND|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_SESSION|SESSION_\w+|MESSAGING_\w+))$/

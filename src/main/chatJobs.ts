@@ -45,6 +45,13 @@ export class ChatJobs {
     const native = (id: string) => this.jobs.find((j) => j.native && j.agentId === id)
     return {
       ...this.workers,
+      readTarget: (agent) => {
+        if (this.switching.has(agent.id)) throw new Error('Switch in progress')
+        const job = native(agent.id) ?? otherJobs().find((j) => j.native && j.agentId === agent.id)
+        if (!job) return this.workers.readTarget(agent)
+        if (job.workspaceId !== agent.workspaceId) throw new Error('Worker changed')
+        return { native: true, threadId: job.threadId, reply: job.reply }
+      },
       state: async () => {
         const state = await this.workers.state()
         const managed = [...this.jobs, ...otherJobs()].flatMap((job) => {

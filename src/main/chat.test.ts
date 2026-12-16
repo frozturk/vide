@@ -27,6 +27,9 @@ beforeEach(() => {
     agents: ['one', 'two'].map((id) => ({ id, kindId: 'codex', workspaceId: id, cwd: join(dir, id) }))
   }
   workers = {
+    readTarget: vi.fn(() => ({ native: false, threadId: 'terminal-thread' })),
+    history: vi.fn(async () => ({ events: [] })),
+    terminal: vi.fn(async () => ({ lines: ['test output'], clipped: false })),
     state: async () => state,
     saveReferences: vi.fn((workspace, references) => {
       state.workspaces = state.workspaces.map((w) => w === workspace ? { ...w, references } : w)
@@ -212,6 +215,9 @@ it('waits for the whole group, ignores stale replies and summarizes once without
   await expect(turn.call('vide_start', {})).rejects.toThrow('read-only')
   await expect(turn.call('vide_link', {})).rejects.toThrow('read-only')
   await expect(turn.call('vide_send', {})).rejects.toThrow('read-only')
+  await expect(turn.call('vide_terminal', { agentId: 'one' })).rejects.toThrow('read-only')
+  await expect(turn.call('vide_read', { agentId: 'unrelated' })).rejects.toThrow('limited to this group')
+  await expect(turn.call('vide_read', { agentId: 'one' })).resolves.toMatchObject({ source: 'codex' })
   service.stop('all')
   await service.tick()
   await create().tick()
@@ -486,4 +492,108 @@ it('passes only missing source links to a chat worker and preserves the request'
   await task
   expect((await worker).prompt).toBe(prompt + '\n\n' + ref.url)
   service.stop('one')
+})
+
+it('pages scoped terminal output from one snapshot and rejects stale or cross-agent cursors', async () => {
+  const started = pendingTurn()
+  await service.send('all', 'check the logs')
+  const turn = await started
+  expect(turn.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['vide_read', 'vide_terminal']))
+  vi.mocked(workers.terminal).mockResolvedValueOnce({ lines: ['first', 'second', 'last'], clipped: true })
+  const read = (agentId: string, before?: string, limit = 2) => turn.call('vide_terminal', { agentId, limit, before })
+  await expect(read('one', undefined, 241)).rejects.toThrow('limit')
+  const page = await read('one') as { nextBefore: string }
+  expect(page).toMatchObject({ text: 'second\nlast', clipped: true })
+  expect(page.nextBefore).toBeTruthy()
+  await expect(read('two', page.nextBefore)).rejects.toThrow('expired')
+  await expect(turn.call('vide_read', { agentId: 'one', before: page.nextBefore })).rejects.toThrow('expired')
+  expect(await read('one', page.nextBefore)).toMatchObject({ text: 'first', nextBefore: undefined })
+  await expect(read('one', page.nextBefore)).rejects.toThrow('expired')
+  expect(workers.terminal).toHaveBeenCalledTimes(1)
+  expect(workers.send).not.toHaveBeenCalled()
+  expect(JSON.stringify((await service.get('all')).messages)).not.toContain('second')
+})
+
+it('only reads agents in scope and binds Codex pagination to the recorded thread', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'What did the worker do?')
+  const { call } = await started
+  for (const name of ['vide_terminal', 'vide_read']) {
+    await expect(call(name, { agentId: 'two' })).rejects.toThrow('unavailable')
+    await expect(call(name, { agentId: 'unknown' })).rejects.toThrow('unavailable')
+  }
+  expect(workers.history).not.toHaveBeenCalled()
+  expect(workers.terminal).not.toHaveBeenCalled()
+  const events = ['request', 'output', 'answer'].map((text) => ({ kind: 'assistant', text }))
+  vi.mocked(workers.history).mockResolvedValueOnce({ events: [...events], cursor: 'provider-cursor' })
+  const page = await call('vide_read', { agentId: 'one', threadId: 'untrusted', limit: 2 }) as { nextBefore: string }
+  expect(page).toMatchObject({ events: events.slice(-2) })
+  expect(workers.history).toHaveBeenCalledWith(state.agents[0], 'terminal-thread', undefined, expect.any(AbortSignal))
+  expect(JSON.stringify(page)).not.toContain('provider-cursor')
+  const older = await call('vide_read', { agentId: 'one', before: page.nextBefore }) as { nextBefore: string }
+  expect(older).toMatchObject({ events: [events[0]] })
+  vi.mocked(workers.readTarget).mockReturnValueOnce({ native: false, threadId: 'new-thread' })
+  await expect(call('vide_read', { agentId: 'one', before: older.nextBefore })).rejects.toThrow('expired')
+  await call('vide_read', { agentId: 'one', before: older.nextBefore })
+  expect(workers.history).toHaveBeenLastCalledWith(state.agents[0], 'terminal-thread', 'provider-cursor', expect.any(AbortSignal))
+  expect(workers.history).toHaveBeenCalledTimes(2)
+})
+
+it('keeps worker cards when upgrading an existing coordinator and reads managed history across scopes', async () => {
+  mkdirSync(join(dir, 'history'))
+  const job = {
+    agentId: 'managed', workspaceId: 'one', name: 'Main', kindId: 'codex', native: true,
+    status: 'finished', threadId: 'managed-thread', task: 'fix branch', reply: 'done'
+  }
+  writeFileSync(join(dir, 'history/one.json'), JSON.stringify({ threadId: 'old', messages: [{ role: 'user', text: 'old request' }], jobs: [job] }))
+  expect((await service.get('one')).toolsOutdated).toBe(true)
+  await service.refreshTools('one')
+  const snapshot = await service.get('one')
+  expect(snapshot.toolsOutdated).toBe(false)
+  expect(snapshot.messages[0].text).toBe('old request')
+  expect(snapshot.jobs[0].task).toBe(job.task)
+  const long = 'a'.repeat(25000)
+  vi.mocked(workers.history).mockImplementation(async () => ({ events: [{ kind: 'assistant', text: long }] }))
+  for (const scope of ['one', 'all']) {
+    const started = pendingTurn()
+    await service.send(scope, 'what happened?')
+    const turn = await started
+    expect(turn.threadId).toBeUndefined()
+    turn.started('upgraded-' + scope)
+    await expect(turn.call('vide_terminal', { agentId: job.agentId })).rejects.toThrow('no terminal')
+    const first = await turn.call('vide_read', { agentId: job.agentId }) as { events: { text: string }[]; nextBefore: string }
+    expect(first.events[0].text).toHaveLength(24000)
+    const second = await turn.call('vide_read', { agentId: job.agentId, before: first.nextBefore }) as { events: { text: string }[] }
+    expect(second.events[0].text + first.events[0].text).toBe(long)
+    expect(workers.history).toHaveBeenLastCalledWith(expect.objectContaining({ id: job.agentId, cwd: state.workspaces[0].path }), job.threadId, undefined, expect.any(AbortSignal))
+    expect(JSON.stringify(await service.get(scope))).not.toContain('a'.repeat(50))
+    service.stop(scope)
+  }
+  expect((await create().get('one')).toolsOutdated).toBe(false)
+})
+
+it('discards a terminal read if the agent goes away before the snapshot arrives', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'read terminal')
+  vi.mocked(workers.terminal).mockImplementationOnce(async () => {
+    state.agents = []
+    return { lines: ['old output'], clipped: false }
+  })
+  await expect((await started).call('vide_terminal', { agentId: 'one' })).rejects.toThrow('changed')
+})
+
+it('routes Claude history to its bound session and supports terminal output when the hook is missing', async () => {
+  state.agents[0].kindId = 'claude'
+  const started = pendingTurn()
+  await service.send('one', 'what is Claude waiting for?')
+  const { call } = await started
+  vi.mocked(workers.readTarget).mockReturnValueOnce({ native: false })
+  await expect(call('vide_read', { agentId: 'one' })).rejects.toThrow('vide_terminal')
+  expect(workers.history).not.toHaveBeenCalled()
+  await expect(call('vide_terminal', { agentId: 'one' })).resolves.toMatchObject({ text: 'test output' })
+  const events = [{ kind: 'assistant', text: 'Please choose a branch' }]
+  vi.mocked(workers.history).mockResolvedValueOnce({ events: [...events] })
+  await expect(call('vide_read', { agentId: 'one', path: 'ignored' })).resolves.toMatchObject({ source: 'claude', events })
+  expect(workers.history).toHaveBeenCalledWith(state.agents[0], 'terminal-thread', undefined, expect.any(AbortSignal))
+  expect(workers.send).not.toHaveBeenCalled()
 })

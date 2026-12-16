@@ -32,6 +32,7 @@ export interface McpIssue {
 }
 
 export interface ChatSnapshot {
+  toolsOutdated?: boolean
   mcpIssues?: McpIssue[]
   queue: { id: string; text: string; files: string[]; delivering: boolean }[]
   canSteer: boolean

@@ -1,4 +1,4 @@
-import { codexProvider, readConversation } from './chatCodex'
+import { codexProvider, readCodexHistory, readConversation } from './chatCodex'
 import { ChatService } from './chat'
 import { acceptsPrompt } from './chatTools'
 import { parseReferences } from './taskReferences'
@@ -31,11 +31,11 @@ import {
   worktreeStatus
 } from './git'
 import { killLocalServer, listLocalServers } from './ports'
-import { describeWorker, sendWorkerMessage, attachPty, canResume, killPty, resizePty, sessionName, spawnPty, viewPty, writePty, resumeCodexPty, takeIdleCodex } from './pty'
+import { describeWorker, sendWorkerMessage, attachPty, canResume, killPty, resizePty, sessionName, spawnPty, viewPty, writePty, resumeCodexPty, takeIdleCodex, terminalReadTarget, readClaudeTerminal } from './pty'
 import { loadSession, loadRecent, saveRecent } from './session'
-import type { RecentDir, SessionAgent } from '../shared/types'
+import type { RecentDir, SessionAgent, TerminalSnapshot } from '../shared/types'
 import { loadState, saveState, saveWorkspaceReferences, updateAgents } from './state'
-import { broadcast, DESKTOP } from './clients'
+import { broadcast, DESKTOP, post } from './clients'
 import { getBrowser, removeBrowserWorkspace } from './browser'
 import { localFileUrl } from './browser-policy'
 import { notifyChat } from './web'
@@ -162,6 +162,28 @@ async function teardown(path: string, clientId: string): Promise<void> {
 
 let service: ChatService | undefined
 
+// Only the host's local renderer has the authoritative xterm buffers.
+// Attaching another PTY client would take over terminal replies.
+const terminalReads = new Map<string, (snapshot: TerminalSnapshot | null) => void>()
+export function readTerminal(agent: SessionAgent, signal: AbortSignal): Promise<TerminalSnapshot> {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const id = randomUUID()
+    const cancel = () => finish(null)
+    const timer = setTimeout(cancel, 4000)
+    function finish(snapshot: TerminalSnapshot | null) {
+      terminalReads.delete(id)
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
+      if (snapshot) resolve(snapshot)
+      else reject(new Error(signal.aborted ? 'Stopped' : 'Terminal screen unavailable on the host'))
+    }
+    terminalReads.set(id, finish)
+    signal.addEventListener('abort', cancel, { once: true })
+    post(DESKTOP, 'chat:readTerminal', { id, agentId: agent.id })
+  })
+}
+
 export async function machineOverview() {
   return overview(await loadState(), service?.pending(), describeWorker)
 }
@@ -177,6 +199,11 @@ function chat(): ChatService {
         broadcast('state:changed', null)
       },
       kinds: () => getConfig().agentKinds,
+      readTarget: terminalReadTarget,
+      history: (agent, id, cursor, signal) => agent.kindId === 'claude'
+        ? readClaudeTerminal(agent, id, cursor, signal)
+        : readCodexHistory(agent.cwd, id, cursor, signal),
+      terminal: readTerminal,
       describe: describeWorker,
       send: sendWorkerMessage,
       transfer: async (agent, scope, threadId) => {
@@ -234,6 +261,7 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
     'chat:workerSend': (p) => chat().workerSend(p.scope, p.agentId, p.text),
     'chat:stop': (p) => chat().stop(p.scope, p.agentId),
     'chat:reset': (p) => chat().reset(p.scope),
+    'chat:refreshTools': (p) => chat().refreshTools(p.scope),
     'chat:decide': (p) => chat().decide(p.scope, p.id, p.allow),
     'browser:snapshot': () => getBrowser().snapshot(),
     'browser:open': (p) => getBrowser().open(p.workspaceId, p.url),
@@ -433,6 +461,9 @@ export async function runHandler(handlers: Record<string, Handler>, channel: str
 
 export function wireIpc(win: BrowserWindow): Record<string, Handler> {
   const handlers = createHandlers(win)
+  ipcMain.on('chat:terminalResult', (e, { id, snapshot }) => {
+    if (e.sender === win.webContents) terminalReads.get(id)?.(snapshot)
+  })
   for (const channel of Object.keys(handlers)) {
     ipcMain.handle(channel, (e, arg) => { if (e.sender !== win.webContents) throw new Error('Invalid IPC sender'); return runHandler(handlers, channel, arg, DESKTOP) })
   }

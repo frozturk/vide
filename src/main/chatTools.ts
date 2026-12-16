@@ -3,6 +3,7 @@ import type { AgentKind, PersistedState, SessionAgent, TaskReference, Workspace,
 import { checkoutStatus, getDiff, originRepository } from './git'
 import { matchReference, parseReferences, startReferences } from './taskReferences'
 import type { ScriptChat } from './lifecycle'
+import type { ChatReads, HistoryBatch } from './chatReads'
 
 const referenceSchema = {
   type: 'array',
@@ -20,11 +21,17 @@ function tool(name: string, description: string, fields: string[]) {
   const properties: Record<string, object> = Object.fromEntries(fields.map((key) => [key, { type: 'string' }]))
   if (name === 'vide_list' || name === 'vide_start' || name === 'vide_link') properties.references = referenceSchema
   if (name === 'vide_link') properties.action = { type: 'string', enum: ['link', 'unlink'] }
+  if (name === 'vide_read' || name === 'vide_terminal') {
+    properties.limit = { type: 'integer', minimum: 1, maximum: name === 'vide_read' ? 50 : 240 }
+    properties.before = { type: 'string', description: 'For older content use nextBefore from the previous page for this agent in this turn.' }
+  }
   return { name, description, inputSchema: { type: 'object', properties, required: fields, additionalProperties: false } }
 }
 
 export const tools = [
   tool('vide_list', 'List scoped projects with origin repository, workspaces, local Git status, saved tasks and agents. Pass up to 50 references to match external issues or PRs against local work.', []),
+  tool('vide_read', 'Read recorded Codex or Claude Code messages and tool activity for one agent. Newest page first, chronological within pages. Defaults to 16 events.', ['agentId']),
+  tool('vide_terminal', 'Read the live terminal screen and recent scrollback for one terminal agent as plain text. Defaults to the last 80 rows. No input is sent.', ['agentId']),
   tool('vide_link', 'Propose linking or unlinking issues or PRs on an existing workspace. For unlink, copy saved references from vide_list. Only changes local metadata. Up to 8 links per workspace.', ['workspaceId', 'action', 'references']),
   tool('vide_diff', 'Inspect changes since worktree creation, or uncommitted changes on Main. Returns limited patch excerpts.', ['workspaceId']),
   tool('vide_start', 'Propose a new worktree and coding task. kindId is codex or claude. Use a short slug for name. Vide sends up to 8 reference URLs to the worker and saves the references with the workspace.', ['projectId', 'name', 'kindId', 'prompt']),
@@ -32,6 +39,9 @@ export const tools = [
 ]
 
 export interface Workers {
+  readTarget(agent: SessionAgent): { native: boolean; threadId?: string; reply?: string }
+  history(agent: SessionAgent, threadId: string, cursor: string | undefined, signal: AbortSignal): Promise<HistoryBatch>
+  terminal(agent: SessionAgent, signal: AbortSignal): Promise<{ lines: string[]; clipped: boolean }>
   transfer?(agent: SessionAgent, scope: string, threadId?: string): Promise<{ threadId: string; task?: string; reply?: string }>
   state(): Promise<PersistedState>
   saveReferences(workspace: Workspace, references: TaskReference[]): void
@@ -47,6 +57,7 @@ export function acceptsPrompt(kind: AgentKind): boolean {
 }
 
 interface Context {
+  reads: ChatReads
   mcpIssues?: McpIssue[]
   scriptChat: ScriptChat
   native?: boolean
@@ -89,6 +100,23 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
   }
   const sources = (args as { references?: unknown } | null)?.references
   switch (tool) {
+    case 'vide_read':
+    case 'vide_terminal': {
+      const id = field('agentId')
+      const agent = state.agents.find((a) => a.id === id)
+      const workspace = workspaces.find((w) => w.id === agent?.workspaceId)
+      if (!agent || !workspace || agent.cwd !== workspace.path) throw new Error('Agent unavailable in this chat')
+      const page = await ctx.reads.page(tool, agent, args, workers, signal)
+      const latest = await workers.state()
+      const current = latest.agents.find((a) => a.id === id)
+      signal.throwIfAborted()
+      if (current?.workspaceId !== workspace.id || current.cwd !== agent.cwd || current.kindId !== agent.kindId ||
+          !latest.workspaces.some((w) => w.id === workspace.id && w.projectId === workspace.projectId && w.path === workspace.path)) {
+        throw new Error('Agent changed during read')
+      }
+      ctx.notice({ text: (tool === 'vide_read' ? 'Read conversation in ' : 'Read terminal in ') + workspace.name })
+      return page
+    }
     case 'vide_list': {
       const queries = parseReferences(sources, 50)
       const repositories = await inspect(projects, (p) => originRepository(p.rootPath), signal)

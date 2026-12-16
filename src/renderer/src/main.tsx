@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { useStore } from './store'
 import { activateVisual, createTerminal, feedData, terminals, refit } from './terminals'
+import { terminalSnapshot } from './terminalSnapshot'
 import type { Machine } from '../../shared/machines'
 import { dispatch, installKeyboard } from './shortcuts'
 import * as actions from './actions'
@@ -158,6 +159,13 @@ async function bootstrap(): Promise<void> {
   useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })
 
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
+  window.vide.onTerminalSnapshot?.(async (agentId) => {
+    const term = terminals.get(agentId)?.term
+    if (!term) return null
+    // Wait for pending output to be parsed, without changing focus or scroll.
+    await new Promise<void>((done) => term.write('', done))
+    return terminals.get(agentId)?.term === term ? terminalSnapshot(term.buffer.active) : null
+  })
 
   window.vide.onPtyExit(({ agentId, resumable }) => {
     attached.delete(agentId)
