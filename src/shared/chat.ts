@@ -45,7 +45,19 @@ export interface ChatSnapshot {
   approvals: ChatApproval[]
 }
 
+export interface WorkerTab extends Pick<Job, 'agentId' | 'workspaceId' | 'status' | 'activity' | 'kindId'> {
+  scope: string
+  title: string
+}
+
+export interface WorkerPage {
+  events: { kind: string; text: string }[]
+  nextBefore?: string
+  preview: boolean
+}
+
 export interface ChatUpdate {
+  workers?: WorkerTab[]
   alert?: 'input' | 'finished' | 'failed'
   scope: string
   running: boolean

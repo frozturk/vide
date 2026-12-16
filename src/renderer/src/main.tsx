@@ -145,10 +145,21 @@ async function connectWeb(): Promise<void> {
   await ready
 }
 
+// A worker can change while the initial list is in flight, especially on reconnect.
+const workerUpdates = new Map<string, number>()
 async function refreshChatPending(): Promise<void> {
   const previous = useStore.getState().chatPending
+  const previousUpdates = new Map(workerUpdates)
+  const tabs = window.vide.chatWorkers().catch(() => null)
   const chatPending = await window.vide.chatPending().catch(() => null)
   if (chatPending && useStore.getState().chatPending === previous) useStore.setState({ chatPending })
+  const saved = await tabs
+  if (saved) {
+    const changed = (scope: string) => previousUpdates.get(scope) !== workerUpdates.get(scope)
+    useStore.setState((s) => ({ workerTabs: [
+      ...saved.filter((w) => !changed(w.scope)), ...s.workerTabs.filter((w) => changed(w.scope))
+    ] }))
+  }
 }
 
 async function bootstrap(): Promise<void> {
@@ -184,7 +195,11 @@ async function bootstrap(): Promise<void> {
   window.vide.onPtyState(({ agentId, state, activity }) => actions.applyAgentState(agentId, state, activity))
   window.vide.onPtyReply(({ agentId, text, at }) => useStore.setState((s) => ({ replies: { ...s.replies, [agentId]: { text, at } } })))
 
-  window.vide.onChatChanged(({ scope, pending }) => {
+  window.vide.onChatChanged(({ scope, pending, workers }) => {
+    if (workers) {
+      workerUpdates.set(scope, (workerUpdates.get(scope) ?? 0) + 1)
+      useStore.setState((s) => ({ workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers] }))
+    }
     const s = useStore.getState()
     if ((s.chatPending[scope] ?? 0) !== pending) useStore.setState({ chatPending: { ...s.chatPending, [scope]: pending } })
   })

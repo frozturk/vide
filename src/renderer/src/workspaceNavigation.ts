@@ -1,3 +1,4 @@
+import type { WorkerTab } from '../../shared/chat'
 import type { Agent, AgentStatus, Project, Workspace } from '../../shared/types'
 
 export function sidebarWorkspaces(projects: Project[], workspaces: Workspace[], agents: Agent[], browserWorkspaceIds: string[] = []): Workspace[] {
@@ -9,8 +10,14 @@ export function sidebarWorkspaces(projects: Project[], workspaces: Workspace[], 
     ))
 }
 
-export function workspaceNavigation(projects: Project[], workspaces: Workspace[], agents: Agent[]): Workspace[] {
-  const activeWorkspaceIds = new Set(agents.map((agent) => agent.workspaceId))
+export function workerStatus(worker: WorkerTab): AgentStatus {
+  if (worker.status === 'waiting') return 'waiting'
+  if (worker.status === 'starting' || worker.status === 'busy') return 'busy'
+  return worker.status === 'failed' ? 'exited' : 'idle'
+}
+
+export function workspaceNavigation(projects: Project[], workspaces: Workspace[], agents: Agent[], workers: WorkerTab[] = []): Workspace[] {
+  const activeWorkspaceIds = new Set([...agents, ...workers].map((agent) => agent.workspaceId))
   return projects.flatMap((project) => workspaces.filter((workspace) =>
     workspace.projectId === project.id && activeWorkspaceIds.has(workspace.id)
   ))
@@ -30,7 +37,7 @@ export function switchQueue(queue: string[], agents: Agent[]): string[] {
   return [...kept, ...ids.filter((id) => !kept.includes(id))]
 }
 
-export function workspaceStatus(agents: Agent[], statuses: Record<string, AgentStatus>): AgentStatus {
+export function workspaceStatus(agents: Pick<Agent, 'id'>[], statuses: Record<string, AgentStatus>): AgentStatus {
   const values = agents.map((agent) => statuses[agent.id] ?? 'idle')
   if (values.includes('waiting')) return 'waiting'
   if (values.includes('busy')) return 'busy'

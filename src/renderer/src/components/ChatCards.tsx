@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ATTACHMENT_LIMIT, type Attachment, type ChatApproval, type ChatModel, type ChatSettings, type Job, type McpIssue } from '../../../shared/chat'
-import { selectAgent, selectWorkspace, syncState, toggleOverlay } from '../actions'
+import { selectAgent, selectWorker, selectWorkspace, syncState, toggleOverlay } from '../actions'
 import { useStore } from '../store'
 import { ChatAlerts } from './ChatAlerts'
 
@@ -14,11 +14,13 @@ function LocalLink({ type, id, children }: { type: string; id: string; children?
   const jobs = useContext(ChatJobsContext)
   const terminal = useStore((s) => type === 'agent' ? s.agents.find((a) => a.id === id) : undefined)
   const job = type === 'agent' ? jobs.find((j) => j.native && j.agentId === id) : undefined
+  const tab = useStore((s) => s.workerTabs.find((w) => w.agentId === job?.agentId))
   const workspaceId = type === 'agent' ? terminal?.workspaceId ?? job?.workspaceId : id
   const workspace = useStore((s) => s.workspaces.find((w) => w.id === workspaceId && (s.chatScope === 'all' || w.projectId === s.chatScope)))
   if (!workspace) return <span className="text-zinc-500" title="Unavailable in this chat">{children}</span>
   function open(): void {
     if (terminal) return selectAgent(terminal.id, 'click')
+    if (tab) return selectWorker(tab.agentId)
     if (job) {
       const card = document.getElementById('chat-job-' + id)
       card?.focus({ preventScroll: true })
@@ -115,9 +117,18 @@ export function JobCard({ job, stop, draft, scope, disabled }: { job: Job; stop:
   }
   const workspace = useStore((s) => s.workspaces.find((w) => w.id === job.workspaceId))
   const live = useStore((s) => s.agents.some((a) => a.id === job.agentId))
+  const tab = useStore((s) => s.workerTabs.find((w) => w.agentId === job.agentId))
   const busy = ['starting', 'busy', 'waiting'].includes(job.status)
   const tone = job.status === 'waiting' || job.status === 'unconfirmed' ? 'text-amber-400' : job.status === 'failed' ? 'text-red-400' : busy ? 'text-sky-400' : 'text-zinc-400'
-  return <article id={'chat-job-' + job.agentId} tabIndex={-1} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-sm [overflow-wrap:anywhere] focus:ring-1 focus:ring-sky-500">
+  if (workspace && job.native && tab) return <article id={'chat-job-' + job.agentId} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2 text-sm">
+    <button className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left hover:text-white" onClick={() => selectWorker(job.agentId)}>
+      <strong className="truncate">{job.name}</strong>
+      <span className={'max-w-[50%] truncate text-xs ' + tone}>{job.status === 'waiting' ? 'Needs input' : busy ? job.activity || 'Working' : job.status}</span>
+    </button>
+    <button className={button} onClick={() => selectWorker(job.agentId)}>Open worker</button>
+    {busy && <button className={button} disabled={disabled} onClick={stop}>Stop</button>}
+  </article>
+  return <article id={'chat-job-' + job.agentId} tabIndex={-1} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-sm [overflow-wrap:anywhere] focus:ring-1 focus:ring-sky-500">
     <div className="flex items-center justify-between gap-2">
       <strong className="truncate">{job.name} <span className="font-normal text-zinc-400">· {job.kindId}{job.native ? ' chat' : ''}</span></strong>
       <span className={'text-xs ' + tone}>{job.status === 'busy' ? job.activity || 'Working' : job.status === 'waiting' ? 'Needs input' : job.status === 'finished' ? 'Run ended' : job.status}</span>
@@ -176,7 +187,7 @@ export function Options({ settings, change, provider, mcpIssues = [], refreshToo
           {selected?.efforts.map((effort) => <option key={effort}>{effort}</option>)}
         </select>
       </div>
-      <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.native !== false} onChange={(e) => change({ ...settings, native: e.target.checked })} />Run new Codex workers in chat</label>
+      <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.native === true} onChange={(e) => change({ ...settings, native: e.target.checked })} />Run new Codex workers in chat</label>
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.summarize !== false} onChange={(e) => change({ ...settings, summarize: e.target.checked })} />Summarize each group when finished</label>
       <p className="mt-2 text-xs text-zinc-400">Applies to your next message. Each summary uses one extra model turn.</p>
       {refreshTools && <div className="mt-3 border-t border-zinc-800 pt-3">

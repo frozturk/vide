@@ -19,6 +19,8 @@ export interface VideStore {
   browserTabs: BrowserTab[]
   browserOpen: boolean
   browserFraction: number
+  workerTabs: import('../../shared/chat').WorkerTab[]
+  selectedWorkerId: string | null
   chatScope: string | null
   lastChat: string
   chatPending: Record<string, number>
@@ -65,6 +67,8 @@ export const useStore = create<VideStore>(() => ({
   browserOpen: false,
   browserFraction: Math.max(0.25, Math.min(0.85, Number(localStorage.getItem('browserFraction')) || 0.55)),
   chatScope: null,
+  workerTabs: [],
+  selectedWorkerId: null,
   lastChat: 'all',
   chatPending: {},
   booting: true,
@@ -109,6 +113,12 @@ useStore.subscribe((state) => {
 })
 
 compactQuery.addEventListener('change', (e) => useStore.setState({ compact: e.matches, drawerOpen: false }))
+
+export function selectedWorkerTab(s: VideStore) {
+  if (s.selectedId) return undefined
+  return s.workerTabs.find((w) => w.workspaceId === s.selectedWorkspaceId && w.agentId === s.selectedWorkerId)
+    ?? s.workerTabs.find((w) => w.workspaceId === s.selectedWorkspaceId)
+}
 
 export function selectedAgent(s: VideStore): Agent | null {
   return s.agents.find((a) => a.id === s.selectedId) ?? null

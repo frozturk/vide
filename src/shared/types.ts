@@ -228,6 +228,8 @@ export interface VideApi {
   chatPushInfo(): Promise<{ publicKey: string; enabled: boolean }>
   chatPushSet(subscription: { endpoint?: string; keys?: Record<string, string> } | null): Promise<void>
   chatPending(): Promise<Record<string, number>>
+  chatWorkers(): Promise<import('./chat').WorkerTab[]>
+  chatWorkerHistory(scope: string, agentId: string, before?: string): Promise<import('./chat').WorkerPage>
   chatGet(scope: string): Promise<import('./chat').ChatSnapshot>
   chatSend(scope: string, text: string, settings?: import('./chat').ChatSettings, attachments?: import('./chat').Attachment[], mode?: 'queue' | 'steer'): Promise<void>
   chatQueue(scope: string, id: string, action: 'remove' | 'steer' | 'send'): Promise<void>

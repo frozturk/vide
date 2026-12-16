@@ -138,6 +138,7 @@ export class ChatJobs {
           if (!delta) {
             job.reply = text.slice(0, 8000)
             job.replyAt = Date.now()
+            this.changed()
           }
         },
         ask: async (question, signal) => String(await request({ title: 'Question', text: question.question, question }, signal)),

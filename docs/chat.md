@@ -121,27 +121,36 @@ New tasks start in a fresh Git worktree based on Main's current commit.
 If the project defines a [setup command](workspaces.md#project-lifecycle-scripts),
 Vide asks for script approval separately and waits for setup to succeed.
 You can review failed output and retry in the same worktree.
-By default, new Codex workers run in chat. Open their cards to see results,
-answer questions or stop a worker. Type in the worker card to send a
-follow-up straight to that worker. Workers can edit their own checkout.
-Review command requests before approving. The coordinator uses read-only
-mode. **Stop** in the composer interrupts only its current turn.
+New Codex and Claude Code workers start in **real terminals** by default.
+Open a terminal from the sidebar or the task card to take over and answer
+permission prompts. Terminal follow-ups require an idle session with
+[status and recovery hooks](workspaces.md#status-and-hooks). **Stop tracking**
+leaves the terminal running.
 
-Claude Code and existing terminal agents continue in their terminals.
-Turn off **Run new Codex workers in chat** under the model name to launch
-Codex in a terminal too. Terminal follow-ups require an idle session with
-[status and recovery hooks](workspaces.md#status-and-hooks). Answer terminal
-permission prompts there. **Stop tracking** leaves the terminal running.
+To start Codex workers in chat, select the model name below the composer,
+enable **Run new Codex workers in chat**, and send your next message. This
+preference is saved per coordinator chat. When upgrading from versions that
+started Codex workers in chat by default, select the option again if you
+want to keep that behavior. Existing workers stay in their current mode.
+
+### Open a worker chat
+
+Select the worker in the sidebar or choose **Open worker** in Vide Chat.
+The workspace opens the worker's own tab alongside any terminals. You can
+review recorded messages, expand commands and results, load earlier
+activity, view the diff, answer questions, and send a follow-up directly
+when the worker is idle. If history is unavailable, Vide can show the latest
+saved request and reply. The worker can edit its own checkout. Review
+command requests before approving. **Stop worker** interrupts its current
+turn. The coordinator stays in Vide Chat.
 
 ### Switch a Codex session
 
 For an idle built-in Codex terminal with recovery hooks, select **Chat** in
 the terminal tab bar. After confirmation, Vide closes the terminal and opens
-a worker card in its original chat or the current project chat. Unsent terminal
-input is lost. The card shows the latest exchange. Codex keeps the thread
-and working directory, including when you started the terminal on Main.
-Select **Continue in terminal** on an idle worker card to resume that thread
-in a terminal. The coordinator stays in Vide Chat.
+the worker conversation in that workspace. Unsent terminal input is lost.
+Choose **Continue in terminal** in an idle worker's tab to resume its Codex
+thread in a real terminal in the same directory.
 
 Vide tracks tasks delegated in a single message as a group. When the group
 finishes, Vide requests one extra model turn to summarize results in the

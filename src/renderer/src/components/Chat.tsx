@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Attach, ChatJobsContext, Decision, JobCard, Options, RichText } from './ChatCards'
 import { chatRows, type CallGroup } from '../chatRows'
 import type { Attachment, ChatSettings, ChatMessage, ChatSnapshot } from '../../../shared/chat'
-import { closeChat, openChat, selectAgent, selectWorkspace, toggleOverlay } from '../actions'
+import { closeChat, openChat, selectAgent, selectWorker, selectWorkspace, toggleOverlay } from '../actions'
 import { useStore } from '../store'
 import { StatusMark } from './StatusMark'
 import { Spinner } from './Spinner'
@@ -32,7 +32,7 @@ export function ChatBar({ scope }: { scope: string }): React.JSX.Element {
   const pending = useStore((s) => s.chatPending)
   const web = useStore((s) => s.isWeb) && !window.machines
   const compact = useStore((s) => s.compact)
-  const attention = useStore((s) => s.agents.some((a) => s.statuses[a.id] === 'waiting' || s.unread[a.id]))
+  const attention = useStore((s) => s.workerTabs.some((w) => w.status === 'waiting') || s.agents.some((a) => s.statuses[a.id] === 'waiting' || s.unread[a.id]))
   const interactive = { WebkitAppRegion: 'no-drag' } as React.CSSProperties
   return <header className="fixed top-0 z-20 flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 pr-3 text-sm"
     style={{ height: 'var(--toolbar-h)', paddingTop: 'env(safe-area-inset-top)', left: 'env(titlebar-area-x, 0px)', width: 'env(titlebar-area-width, 100%)',
@@ -76,6 +76,7 @@ function Message({ message }: { message: ChatMessage }): React.JSX.Element {
   const { text, role, workspaceId, agentId } = message
   const workspace = useStore((s) => s.workspaces.find((w) => w.id === workspaceId))
   const live = useStore((s) => agentId && s.agents.some((a) => a.id === agentId))
+  const worker = useStore((s) => agentId && s.workerTabs.some((w) => w.agentId === agentId))
   if (role === 'notice') return <div className="flex flex-wrap items-center gap-2 text-[13px] text-zinc-400">
     {message.detail || message.patches?.length ? <details className="w-full min-w-0">
       <summary className="cursor-pointer hover:text-zinc-200">{text}</summary>
@@ -85,7 +86,7 @@ function Message({ message }: { message: ChatMessage }): React.JSX.Element {
       </pre>)}
     </details> : <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</span>}
     {workspace && <>
-      <button className="rounded border border-zinc-700 px-2 py-1 hover:text-white" onClick={() => live && agentId ? selectAgent(agentId, 'click') : selectWorkspace(workspace.id, 'click')}>Open {live ? 'terminal' : 'workspace'}</button>
+      <button className="rounded border border-zinc-700 px-2 py-1 hover:text-white" onClick={() => live && agentId ? selectAgent(agentId, 'click') : worker && agentId ? selectWorker(agentId) : selectWorkspace(workspace.id, 'click')}>Open {live ? 'terminal' : worker ? 'worker' : 'workspace'}</button>
       <button className="rounded border border-zinc-700 px-2 py-1 hover:text-white" onClick={() => { selectWorkspace(workspace.id, 'click'); toggleOverlay('diff') }}>View diff</button>
     </>}
   </div>
@@ -125,36 +126,8 @@ function AgentUpdates({ scope }: { scope: string }): React.JSX.Element | null {
 
 const drafts = new Map<string, string>()
 
-export function Chat({ scope, startup = false, children }: { scope: string; startup?: boolean; children?: React.ReactNode }): React.JSX.Element {
-  const projects = useStore((s) => s.projects)
-  const workspaces = useStore((s) => s.workspaces)
-  const connection = useStore((s) => s.connection)
-  const compact = useStore((s) => s.compact)
-  const project = projects.find((p) => p.id === scope)
+export function useChatSnapshot(scope: string, online: boolean, setError: (message: string) => void): ChatSnapshot | undefined {
   const [snapshot, setSnapshot] = useState<ChatSnapshot>()
-  const [text, setText] = useState(drafts.get(scope) ?? '')
-  const [options, setOptions] = useState<ChatSettings>()
-  const [files, setFiles] = useState<Attachment[]>([])
-  const settings = options ?? snapshot?.settings ?? {}
-  const jobs = snapshot?.jobs ?? []
-  const [error, setError] = useState('')
-  const [sending, setSending] = useState(false)
-  const scroll = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLTextAreaElement>(null)
-  const follow = useRef(true)
-  const active = useStore((s) => s.machineActive)
-  const online = active && connection === 'online'
-  const running = snapshot?.running
-  const queue = snapshot?.queue ?? []
-  const [mode, setMode] = useState<'queue' | 'steer'>(() => localStorage.getItem('vide.followUp') === 'queue' ? 'queue' : 'steer')
-  const canSteer = !!snapshot?.canSteer && !options
-  const delivery = canSteer ? mode : 'queue'
-  const waiting = !!snapshot?.approvals.length
-  const empty = snapshot && !snapshot.messages.length
-  const showLauncher = startup || (children && empty && !jobs.length && !waiting && !running)
-  const mention = text.match(/(?:^|\s)@([^\s]*)$/)
-  const matches = mention ? workspaces.filter((w) => (scope === 'all' || scope === w.projectId) && w.name.toLowerCase().includes(mention[1].toLowerCase())) : []
-
   useEffect(() => {
     if (!online) return
     setError('')
@@ -183,7 +156,40 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
     })
     void refresh()
     return () => { disposed = true; off() }
-  }, [scope, online])
+  }, [scope, online, setError])
+
+  return snapshot
+}
+
+export function Chat({ scope, startup = false, children }: { scope: string; startup?: boolean; children?: React.ReactNode }): React.JSX.Element {
+  const projects = useStore((s) => s.projects)
+  const workspaces = useStore((s) => s.workspaces)
+  const connection = useStore((s) => s.connection)
+  const active = useStore((s) => s.machineActive)
+  const compact = useStore((s) => s.compact)
+  const project = projects.find((p) => p.id === scope)
+  const [error, setError] = useState('')
+  const online = active && connection === 'online'
+  const snapshot = useChatSnapshot(scope, online, setError)
+  const [text, setText] = useState(drafts.get(scope) ?? '')
+  const [options, setOptions] = useState<ChatSettings>()
+  const [files, setFiles] = useState<Attachment[]>([])
+  const settings = options ?? snapshot?.settings ?? {}
+  const jobs = snapshot?.jobs ?? []
+  const [sending, setSending] = useState(false)
+  const scroll = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const follow = useRef(true)
+  const running = snapshot?.running
+  const queue = snapshot?.queue ?? []
+  const [mode, setMode] = useState<'queue' | 'steer'>(() => localStorage.getItem('vide.followUp') === 'queue' ? 'queue' : 'steer')
+  const canSteer = !!snapshot?.canSteer && !options
+  const delivery = canSteer ? mode : 'queue'
+  const waiting = !!snapshot?.approvals.length
+  const empty = snapshot && !snapshot.messages.length
+  const showLauncher = startup || (children && empty && !jobs.length && !waiting && !running)
+  const mention = text.match(/(?:^|\s)@([^\s]*)$/)
+  const matches = mention ? workspaces.filter((w) => (scope === 'all' || scope === w.projectId) && w.name.toLowerCase().includes(mention[1].toLowerCase())) : []
 
   useLayoutEffect(() => {
     if (scroll.current && (follow.current || waiting)) scroll.current.scrollTop = scroll.current.scrollHeight
@@ -239,7 +245,7 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
             : <Message key={i} message={row} />)}
           {snapshot?.messages.at(-1)?.retry && !running && <button className="self-start rounded-lg border border-zinc-700 px-3 py-1 text-sm"
             onClick={() => { const previous = [...snapshot.messages].reverse().find((m) => m.role === 'user'); if (previous) { draft(previous.text); input.current?.focus() } }}>Retry last prompt</button>}
-          {jobs.length > 0 && <div className="grid gap-2">
+          {jobs.length > 0 && <div className="grid min-w-0 grid-cols-1 gap-2">
             {jobs.map((j) => <JobCard key={j.agentId} scope={scope} job={j} disabled={!online || sending} stop={() => void act(() => window.vide.chatStop(scope, j.agentId))}
               draft={(value) => { draft(value); input.current?.focus() }} />)}
           </div>}

@@ -76,19 +76,28 @@ export function selectAgent(id: string, via: 'keyboard' | 'click'): void {
   activateVisual(id)
 }
 
+export function selectWorker(agentId: string): void {
+  const s = useStore.getState()
+  const worker = s.workerTabs.find((w) => w.agentId === agentId)
+  if (!worker || !s.workspaces.some((w) => w.id === worker.workspaceId)) return
+  useStore.setState({ chatScope: null, selectedWorkspaceId: worker.workspaceId, selectedWorkerId: agentId,
+    selectedId: null, drawerOpen: false, searchOpen: false, ctrlArmed: false })
+}
+
 export function selectWorkspace(id: string, via: 'keyboard' | 'click'): void {
   const s = useStore.getState()
   if (!s.workspaces.some((w) => w.id === id)) return
   const agents = workspaceTerminals(s.agents, id)
-  const selected = agents.find((a) => a.id === s.selectedId) ?? agents[0] ?? null
-  useStore.setState({ chatScope: null, selectedWorkspaceId: id, selectedId: selected?.id ?? null, drawerOpen: false })
+  const worker = s.workerTabs.find((w) => w.workspaceId === id && w.agentId === s.selectedWorkerId)
+  const selected = agents.find((a) => a.id === s.selectedId) ?? (worker && s.selectedId === null ? null : agents[0]) ?? null
+  useStore.setState({ chatScope: null, selectedWorkspaceId: id, selectedWorkerId: worker?.agentId ?? null, selectedId: selected?.id ?? null, drawerOpen: false })
   if (via === 'keyboard') panelKeyboardShow()
   if (selected) activateVisual(selected.id)
 }
 
 export function selectSibling(delta: 1 | -1): void {
   const s = useStore.getState()
-  const workspaces = workspaceNavigation(s.projects, s.workspaces, s.agents)
+  const workspaces = workspaceNavigation(s.projects, s.workspaces, s.agents, s.workerTabs)
   if (workspaces.length === 0) return
   const current = workspaces.findIndex((w) => w.id === s.selectedWorkspaceId)
   const index = current === -1 ? (delta === 1 ? 0 : workspaces.length - 1)
@@ -98,15 +107,18 @@ export function selectSibling(delta: 1 | -1): void {
 
 export function selectTerminalSibling(delta: 1 | -1): void {
   const s = useStore.getState()
-  const agents = workspaceTerminals(s.agents, s.selectedWorkspaceId)
-  if (agents.length < 2) return
-  const idx = agents.findIndex((a) => a.id === s.selectedId)
-  selectAgent(agents[(idx + delta + agents.length) % agents.length].id, 'click')
+  const tabs = [...s.workerTabs.filter((w) => w.workspaceId === s.selectedWorkspaceId).map((w) => w.agentId),
+    ...workspaceTerminals(s.agents, s.selectedWorkspaceId).map((a) => a.id)]
+  if (tabs.length < 2) return
+  const idx = Math.max(0, tabs.indexOf(s.selectedId ?? s.selectedWorkerId ?? ''))
+  const next = tabs[(idx + delta + tabs.length) % tabs.length]
+  if (s.workerTabs.some((w) => w.agentId === next)) selectWorker(next)
+  else selectAgent(next, 'click')
 }
 
 export function selectNextAttentionTerminal(): void {
   const s = useStore.getState()
-  const agents = terminalNavigation(workspaceNavigation(s.projects, s.workspaces, s.agents), s.agents)
+  const agents = terminalNavigation(workspaceNavigation(s.projects, s.workspaces, s.agents, s.workerTabs), s.agents)
   const queue = switchQueue(s.switchQueue, agents).filter((id) => id !== s.selectedId)
   if (!queue.length) return
   useStore.setState({ switchQueue: [...queue.slice(1), ...(s.selectedId ? [s.selectedId] : [])] })
