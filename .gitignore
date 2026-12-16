@@ -10,3 +10,4 @@ relay/.env
 relay/public/jsqr.js
 
 session-hook/target/
+.vide/worktrees/
