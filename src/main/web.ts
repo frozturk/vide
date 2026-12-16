@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { join } from 'path'
 import { encodePtyFrame } from '../shared/ptyFrame'
-import { registerClient, unregisterClient } from './clients'
+import { DESKTOP_PEER_PREFIX, registerClient, unregisterClient } from './clients'
 import { cancelScripts } from './lifecycle'
 import { detachClient } from './pty'
 import { runtimeStateFile } from './runtime'
@@ -37,7 +37,7 @@ export function notifyChat({ scope, alert }: ChatUpdate): void {
 // Enrolled desktops and browsers share dispatch and PTY lifecycle.
 // Only browser viewers can register a push subscription.
 export function openRemoteClient(write: PeerWrite, deviceId?: string) {
-  const clientId = `web-${randomUUID()}`
+  const clientId = (deviceId ? 'web-' : DESKTOP_PEER_PREFIX) + randomUUID()
   let closed = false
   const reply: PeerWrite = (body) => { if (!closed) write(body) }
   const output = new Map<string, Buffer[]>()

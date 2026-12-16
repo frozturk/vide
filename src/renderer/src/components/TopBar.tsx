@@ -22,7 +22,8 @@ export function TopBar(): React.JSX.Element {
   const overlay = useStore((s) => s.overlay)
   const isWeb = useStore((s) => s.isWeb)
   const nativeWindow = !isWeb || !!window.machines
-  const active = useStore((s) => s.machineActive && s.connection === 'online')
+  const machineActive = useStore((s) => s.machineActive)
+  const active = useStore((s) => s.connection === 'online') && machineActive
   const compact = useStore((s) => s.compact)
   const attention = useStore((s) => s.workerTabs.some((w) => w.status === 'waiting' && w.workspaceId !== s.selectedWorkspaceId) || s.agents.some((a) => a.workspaceId !== s.selectedWorkspaceId && (s.unread[a.id] || s.statuses[a.id] === 'waiting')))
   const status = useStore((s) => (agent ? s.statuses[agent.id] ?? 'idle' : null))
@@ -103,7 +104,8 @@ export function TopBar(): React.JSX.Element {
       style={{
         height: 'var(--toolbar-h)',
         paddingTop: compact ? 'env(safe-area-inset-top)' : 3,
-        WebkitAppRegion: nativeWindow ? 'drag' : undefined,
+        // Electron combines drag regions from the local page and the view above it.
+        WebkitAppRegion: nativeWindow && machineActive ? 'drag' : undefined,
         ...(nativeWindow ? { left: 'env(titlebar-area-x, 0px)', right: 'auto', width: 'env(titlebar-area-width, 100%)' } : {})
       } as React.CSSProperties}
     >
@@ -112,6 +114,7 @@ export function TopBar(): React.JSX.Element {
         <button
           onClick={() => useStore.setState((s) => ({ drawerOpen: !s.drawerOpen }))}
           aria-label="Workspaces"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           className="relative ml-1 mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-300 transition active:scale-95 active:bg-zinc-800"
         >
           <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3.5 6h13M3.5 10h13M3.5 14h8" /></svg>

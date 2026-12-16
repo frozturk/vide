@@ -185,7 +185,7 @@ export function readTerminal(agent: SessionAgent, signal: AbortSignal): Promise<
 }
 
 export async function machineOverview() {
-  return overview(await loadState(), service?.pending(), describeWorker)
+  return overview(await loadState(), service?.pending(), describeWorker, getBrowser().workspaceIds())
 }
 
 function chat(): ChatService {
@@ -449,7 +449,7 @@ export function createHandlers(win: BrowserWindow): Record<string, Handler> {
 export const senders: Record<string, (arg: any, clientId: string) => void> = {
   'pty:input': (p: { agentId: string; data: string }, clientId) => writePty(clientId, p.agentId, p.data),
   'pty:resize': (p: { agentId: string; cols: number; rows: number }, clientId) => resizePty(clientId, p.agentId, p.cols, p.rows),
-  'pty:view': (p: { agentId: string | null }, clientId) => viewPty(clientId, p.agentId)
+  'pty:view': (p: { agentId: string | null; replay?: boolean }, clientId) => viewPty(clientId, p.agentId, p.replay === true)
 }
 
 export async function runHandler(handlers: Record<string, Handler>, channel: string, arg: unknown, clientId: string): Promise<unknown> {

@@ -6,7 +6,7 @@ import { MachineConnection } from './machineConnection'
 import { setRelayGroup } from './relay'
 import { runtimeStateFile } from './runtime'
 
-interface Guest { view: WebContentsView; ready: boolean }
+interface Guest { view: WebContentsView; wc: WebContents; ready: boolean }
 const LOCAL = 'local'
 
 // A view runs Vide's own bundled renderer with one fixed IPC destination.
@@ -32,7 +32,7 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
 
   const owner = (sender: WebContents): string | undefined => {
     if (sender === win.webContents) return LOCAL
-    for (const [id, guest] of guests) if (guest.view.webContents === sender) return id
+    for (const [id, guest] of guests) if (guest.wc === sender) return id
   }
   const guestConnection = (sender: WebContents) => {
     const id = owner(sender)
@@ -50,7 +50,7 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     const items = list()
     win.webContents.send('machines:changed', items)
     for (const guest of guests.values()) {
-      if (!guest.view.webContents.isDestroyed()) guest.view.webContents.send('machines:changed', items)
+      if (!guest.wc.isDestroyed()) guest.wc.send('machines:changed', items)
     }
   }
   const refreshLocal = async () => {
@@ -74,17 +74,17 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     if (active !== id) {
       connections.get(active)?.send('pty:view', { agentId: null })
       const previous = guests.get(active)
+      active = id
       if (previous) win.contentView.removeChildView(previous.view)
       if (guest) {
         win.contentView.addChildView(guest.view)
         guest.view.setBounds(bounds())
       }
-      active = id
     }
-    const wc = guest?.view.webContents ?? win.webContents
+    const wc = guest?.wc ?? win.webContents
     win.webContents.send('machines:selected', target)
     for (const other of guests.values()) {
-      if (other.ready && !other.view.webContents.isDestroyed()) other.view.webContents.send('machines:selected', target)
+      if (other.ready && !other.wc.isDestroyed()) other.wc.send('machines:selected', target)
     }
     wc.focus()
   }
@@ -93,7 +93,7 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     if (id === active && !stopped && !win.isDestroyed()) activate({ machine: LOCAL })
     const guest = guests.get(id)
     guests.delete(id)
-    if (guest && !guest.view.webContents.isDestroyed()) guest.view.webContents.close()
+    if (guest && !guest.wc.isDestroyed()) guest.wc.close()
   }
   setRelayGroup({
     scope(key) {
@@ -139,7 +139,7 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
           if (client.machine.status === 'locked') dispose(peer.id)
           publish()
         }, (ch, payload) => {
-          const wc = guests.get(peer.id)?.view.webContents
+          const wc = guests.get(peer.id)?.wc
           if (wc && !wc.isDestroyed()) wc.send(ch, payload)
         })
         connections.set(peer.id, client)
@@ -166,9 +166,10 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
       partition: 'vide-client-' + id, sandbox: true, contextIsolation: true, nodeIntegration: false,
       backgroundThrottling: false
     } })
-    guests.set(id, { view, ready: false })
-    view.setBounds(bounds())
+    // The view drops its webContents property before the destroyed event.
     const wc = view.webContents
+    guests.set(id, { view, wc, ready: false })
+    view.setBounds(bounds())
     wc.on('will-navigate', (event) => event.preventDefault())
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
@@ -201,7 +202,10 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     void refreshLocal()
   })
   ipcMain.handle('machines:select', (e, target: Destination) => {
-    if (owner(e.sender) !== active) throw new Error('Inactive machine view')
+    const id = owner(e.sender)
+    if (!id) throw new Error('Unknown machine view')
+    // A second click or key release may already be queued when views switch.
+    if (id !== active) return
     return select(target)
   })
   ipcMain.on('machines:ready', (e) => {
@@ -210,6 +214,7 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     const guest = guests.get(id)
     if (guest) guest.ready = true
     if (next?.machine === id) activate(next)
+    else if (guest && active === id && !next) activate({ machine: id })
   })
   ipcMain.on('machines:failed', (e) => {
     const id = owner(e.sender)
@@ -231,6 +236,11 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
   ipcMain.on('machines:send', (e, ch: string, arg) => {
     const id = owner(e.sender)
     if (id === active) connections.get(id)?.send(ch, arg)
+  })
+  // Electron can restore keyboard focus to the underlying page on window activation.
+  win.webContents.on('focus', () => {
+    const guest = guests.get(active)
+    if (guest && !guest.wc.isDestroyed()) guest.wc.focus()
   })
   win.on('resize', () => guests.get(active)?.view.setBounds(bounds()))
   void refreshLocal()

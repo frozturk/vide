@@ -2,7 +2,7 @@ import './styles.css'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { useStore } from './store'
-import { activateVisual, createTerminal, feedData, terminals, refit } from './terminals'
+import { activateVisual, createTerminal, feedData, focusTerminal, terminals, refit } from './terminals'
 import { terminalSnapshot } from './terminalSnapshot'
 import type { Machine } from '../../shared/machines'
 import { dispatch, installKeyboard } from './shortcuts'
@@ -53,8 +53,11 @@ function reportView(): void {
   const id = visible && s.connection === 'online' && !s.chatScope ? s.selectedId : null
   if (id === viewed) return
   viewed = id
-  window.vide.ptyView(id)
-  if (!remote || !id || (attached.has(id) && terminals.has(id))) return
+  // A new renderer can share a still-live relay client. Its xterm has no
+  // screen yet, even if the host has not seen any output since the last view.
+  const needsScreen = remote && !!id && !(attached.has(id) && terminals.has(id))
+  window.vide.ptyView(id, needsScreen)
+  if (!id || !needsScreen) return
   const agent = s.agents.find((a) => a.id === id)
   if (!agent) return
   attached.add(id)
@@ -101,6 +104,9 @@ function installMachines(): void {
   void api.list().then((items) => { if (!received) update(items) })
   api.onSelect((target) => {
     const active = target.machine === current
+    // The local view remains underneath a remote one. Release its focused
+    // button and prevent Space or a delayed focus call from activating it.
+    document.body.inert = !active
     useStore.setState({ machineActive: false, panel: 'closed', drawerOpen: false })
     if (!active) return
     if (target.chat) actions.openChat(target.chat)
@@ -111,8 +117,8 @@ function installMachines(): void {
       actions.selectWorkspace(state.workspaces[0].id, 'click')
     }
     if (target.sidebar) {
-      const { panelPinned, panelWidth, collapsedMachines } = target.sidebar
-      useStore.setState({ panelPinned, panelWidth, collapsedMachines })
+      const { panelPinned, panelWidth, expandedMachines } = target.sidebar
+      useStore.setState({ panelPinned, panelWidth, expandedMachines })
       if (!remote) {
         localStorage.setItem('panelPinned', panelPinned ? '1' : '0')
         localStorage.setItem('panelWidth', String(panelWidth))
@@ -214,7 +220,19 @@ async function bootstrap(): Promise<void> {
     lastAssert = Date.now()
     refit(id)
   }
-  window.addEventListener('focus', reassertSize)
+  window.addEventListener('focus', () => {
+    reassertSize()
+    if (!window.machines) return
+    // Let Electron finish restoring the previously focused element first.
+    requestAnimationFrame(() => {
+      const s = useStore.getState()
+      if (!document.hasFocus() || !s.machineActive || !s.selectedId || (s.compact && s.isWeb) || s.chatScope ||
+        s.dialog || s.paletteOpen || s.settingsOpen || s.searchOpen || s.overlay !== 'none' ||
+        document.querySelector('dialog[open]') ||
+        document.activeElement?.closest('input, textarea, select, [contenteditable], [data-browser-pane]')) return
+      focusTerminal(s.selectedId)
+    })
+  })
   document.addEventListener('visibilitychange', reassertSize)
   document.addEventListener('visibilitychange', reportView)
   useStore.subscribe(reportView)

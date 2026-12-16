@@ -31,12 +31,13 @@ export function ChatBar({ scope }: { scope: string }): React.JSX.Element {
   const projects = useStore((s) => s.projects)
   const pending = useStore((s) => s.chatPending)
   const web = useStore((s) => s.isWeb) && !window.machines
+  const machineActive = useStore((s) => s.machineActive)
   const compact = useStore((s) => s.compact)
   const attention = useStore((s) => s.workerTabs.some((w) => w.status === 'waiting') || s.agents.some((a) => s.statuses[a.id] === 'waiting' || s.unread[a.id]))
   const interactive = { WebkitAppRegion: 'no-drag' } as React.CSSProperties
   return <header className="fixed top-0 z-20 flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 pr-3 text-sm"
     style={{ height: 'var(--toolbar-h)', paddingTop: 'env(safe-area-inset-top)', left: 'env(titlebar-area-x, 0px)', width: 'env(titlebar-area-width, 100%)',
-      paddingLeft: !web && /mac/i.test(navigator.platform) ? 86 : 12, WebkitAppRegion: web ? undefined : 'drag' } as React.CSSProperties}>
+      paddingLeft: !web && /mac/i.test(navigator.platform) ? 86 : 12, WebkitAppRegion: !web && machineActive ? 'drag' : undefined } as React.CSSProperties}>
     {compact && <button aria-label="Workspaces" onClick={() => useStore.setState({ drawerOpen: true })} className="relative -ml-2 flex h-10 w-10 shrink-0 items-center justify-center" style={interactive}>
       <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3.5 6h13M3.5 10h13M3.5 14h8" /></svg>
       {attention && <span className="absolute top-2 right-1 h-2 w-2 rounded-full bg-amber-400" />}
