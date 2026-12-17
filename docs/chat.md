@@ -220,7 +220,9 @@ alerts off in the same menu or disable the device in **Settings → Remote acces
 
 Vide stores up to 150 recent messages, tracked task details and Codex
 thread IDs in the app data folder under `chats/`. **New chat** clears this
-conversation and its task cards in Vide. Worktrees stay on disk. Codex
+conversation and its task cards in Vide. Terminal agents keep running,
+but their updates stop appearing in chat. Wait for chat workers to finish
+or stop them before starting a new chat. Worktrees stay on disk. Codex
 manages its own conversation history separately.
 
 Messages, attachments, requested worker history, terminal output and diff
