@@ -212,6 +212,12 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
     try { await action() } catch (e) { setError(String(e)) }
     finally { setSending(false) }
   }
+  function newChat(): void {
+    const message = jobs.some((job) => !job.native)
+      ? 'Clear this chat and stop tracking terminal tasks? Terminal agents will keep running.'
+      : 'Clear this chat in Vide and start a new conversation?'
+    if (confirm(message)) void act(() => window.vide.chatReset(scope))
+  }
   function submit(invert = false): void {
     if (!text.trim() || !snapshot) return
     follow.current = true
@@ -315,7 +321,7 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
           {waiting ? 'Needs input' : running ? 'View reply' : 'All projects'} ↗
         </button>}
         {!startup && !empty && snapshot && !running && <button disabled={!!queue.length || !online} className="hover:text-white disabled:opacity-40"
-          onClick={() => { if (confirm('Clear this chat in Vide and start a new conversation?')) void act(() => window.vide.chatReset(scope)) }}>New chat</button>}
+          onClick={newChat}>New chat</button>}
       </div>
     </div>
   </section>

@@ -184,6 +184,28 @@ it('keeps one transient MCP issue per server in the active scope and only record
   expect((await service.get('one')).mcpIssues).toEqual([])
 })
 
+it('detaches a busy terminal on reset without posting its result in the new chat', async () => {
+  const started = pendingTurn()
+  await service.send('all', 'check the build', { native: false })
+  const sent = (await started).call('vide_send', { agentId: 'one', prompt: 'Check the build' })
+  await vi.waitFor(() => expect(service.pending().all).toBe(1))
+  await service.decide('all', (await service.get('all')).approvals[0].id, true)
+  await sent
+  await expect(service.reset('all')).rejects.toThrow('Wait for this chat')
+  service.stop('all')
+  workers.describe = () => ({ state: 'busy' })
+  await service.tick()
+  expect((await service.get('all')).jobs[0]).toMatchObject({ native: false, status: 'busy' })
+
+  await service.reset('all')
+  workers.describe = () => ({ state: 'idle', reply: 'built', replyAt: 10 })
+  await service.tick()
+  expect(await service.get('all')).toMatchObject({ messages: [], jobs: [] })
+  expect(await create().get('all')).toMatchObject({ messages: [], jobs: [] })
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(workers.send).toHaveBeenCalledTimes(1)
+})
+
 it('waits for the whole group, ignores stale replies and summarizes once without allowing more work', async () => {
   const started = pendingTurn()
   await service.send('all', 'compare these tasks', { native: false })
@@ -246,6 +268,7 @@ it('routes worker questions separately from the coordinator and restores a nativ
   service.stop('one')
   const snapshot = await service.get('one')
   expect(snapshot.jobs[0].status).toBe('waiting')
+  await expect(service.reset('one')).rejects.toThrow('Stop active chat workers')
   const decision = snapshot.approvals[0]
   expect(decision.question?.options?.[0].label).toBe('A')
   await expect(service.decide('one', decision.id, true)).rejects.toThrow()
@@ -342,6 +365,7 @@ it('steers once, queues rejected corrections and pauses the queue on stop', asyn
   service.stop('one')
   const snap = await service.get('one')
   expect(snap.queue.map((q) => q.text)).toEqual(['later'])
+  await expect(service.reset('one')).rejects.toThrow('queue')
   expect(run).toHaveBeenCalledTimes(1)
   await service.queueAction('one', snap.queue[0].id, 'send')
   expect(run.mock.calls[1][0].prompt).toBe('later')

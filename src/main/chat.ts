@@ -449,7 +449,9 @@ export class ChatService {
 
   async reset(scope: string): Promise<void> {
     const c = await this.open(scope)
-    if (this.switching.size || c.run || c.history.jobs.some(active) || c.queue.length) throw new Error('Stop active tasks and clear the queue before starting a new chat')
+    if (this.switching.size) throw new Error('Wait for the worker switch to finish before starting a new chat')
+    if (c.run || c.queue.length) throw new Error('Wait for this chat and its queue to finish first')
+    if (c.history.jobs.some((job) => job.native && active(job))) throw new Error('Stop active chat workers before starting a new chat')
     c.history.jobs.splice(0)
     c.history.messages = []
     c.mcpIssues.clear()
