@@ -1,5 +1,11 @@
 import type { WorkerTab } from '../../shared/chat'
+import type { Machine } from '../../shared/machines'
 import type { Agent, AgentStatus, Project, Workspace } from '../../shared/types'
+
+export function navigableMachines(machines: Machine[]): Machine[] {
+  // "allowed" controls access in the opposite direction.
+  return machines.filter((m) => m.role !== 'viewer' && m.status === 'online')
+}
 
 export function workerStatus(worker: WorkerTab): AgentStatus {
   if (worker.status === 'waiting') return 'waiting'

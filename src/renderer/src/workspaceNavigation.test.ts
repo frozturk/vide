@@ -6,7 +6,7 @@ import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
 import { sidebarWorkspaces } from '../../shared/sidebar'
 import { overview } from '../../shared/machines'
-import { terminalNavigation, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
+import { navigableMachines, terminalNavigation, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null })
@@ -35,6 +35,18 @@ beforeEach(() => {
     agents: [agent('a-terminal', 'a-main'), agent('b-terminal', 'b-main')],
     selectedWorkspaceId: 'a-main', selectedId: 'a-terminal'
   }, true)
+})
+
+it('only lists computers this device can open, regardless of reverse access', () => {
+  const local = { id: 'local', name: 'This computer', status: 'online' as const }
+  const remote = { id: 'studio', name: 'Studio', status: 'online' as const, role: 'desktop' as const, allowed: false }
+  expect(navigableMachines([
+    local, remote,
+    { id: 'locked', name: 'Locked', status: 'locked', allowed: true },
+    { id: 'offline', name: 'Offline', status: 'offline', allowed: true },
+    { id: 'phone', name: 'Phone', status: 'online', role: 'viewer' }
+  ])).toEqual([local, remote])
+  expect(navigableMachines([local, { ...remote, status: 'locked' }])).toEqual([local])
 })
 
 it('lists remote sessions without attaching terminals or changing the selected workspace', async () => {
