@@ -107,6 +107,22 @@ return a snapshot. Every snapshot replaces the previous refs. Pass
 unchanged. Stop at decisions and page transitions. If a step fails, inspect
 the page before retrying because earlier actions are not rolled back.
 
+### Uploading files
+
+Use the latest snapshot ref for a file input, or for a button or dropzone
+that opens one. Run `upload` separately from `run`. It clicks the button for
+you, so skip the initial click.
+
+```sh
+node scripts/browser.mjs snapshot --tab TAB_ID
+node scripts/browser.mjs upload --tab TAB_ID @s12e3 "./files/report draft.pdf"
+```
+
+Replace `@s12e3` with the ref from your snapshot. Paths resolve from the
+current directory. For inputs that accept multiple files, pass each path as a
+separate argument. Check the page after selection. Some sites upload immediately
+and others require a separate submit step.
+
 ### Playwright
 
 The `cdp` command returns an endpoint and authentication headers. A Playwright

@@ -67,7 +67,7 @@ describe('browser agent commands', () => {
     await expect(upload(cdp, { node: 1, role: 'button', name: '' }, ['relative.png'])).rejects.toThrow('File not found')
   })
 
-  it('uploads through the file chooser a clicked element opens', async () => {
+  it.each([undefined, ''])('uploads through the main page file chooser with session %j', async (session) => {
     const calls: [string, any][] = []
     let listener: CdpListener = () => {}
     const send: CdpSend = async (method, params) => {
@@ -75,7 +75,10 @@ describe('browser agent commands', () => {
       if (method === 'Accessibility.getPartialAXTree') return { nodes: [{ backendDOMNodeId: 5, role: { value: 'button' } }] }
       if (method === 'DOM.setFileInputFiles' && params?.backendNodeId === 5) throw new Error('Node is not a file input element')
       if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } }
-      if (method === 'Input.dispatchMouseEvent' && params?.type === 'mouseReleased') listener('Page.fileChooserOpened', { backendNodeId: 9 })
+      if (method === 'Input.dispatchMouseEvent' && params?.type === 'mouseReleased') {
+        listener('Page.fileChooserOpened', { backendNodeId: 8 }, 'other-frame')
+        listener('Page.fileChooserOpened', { backendNodeId: 9 }, session)
+      }
       return {}
     }
     const cdp: Cdp = { send, frames: async () => new Map(), on: (l) => { listener = l; return () => { listener = () => {} } } }
