@@ -267,7 +267,8 @@ async function chooser(cdp: Cdp, ref: Ref, target?: string): Promise<number> {
   const opened = new Promise<number>((resolve, reject) => {
     timer = setTimeout(() => reject(new Error('Element is not a file input and clicking it opened no file chooser')), 5000)
     off = cdp.on((method, params, session) => {
-      if (method !== 'Page.fileChooserOpened' || session !== target) return
+      // Electron reports the main page's session as an empty string.
+      if (method !== 'Page.fileChooserOpened' || (session || undefined) !== target) return
       if (params.backendNodeId) resolve(params.backendNodeId)
       else reject(new Error('The page opened a file picker without a file input (showOpenFilePicker); it cannot be filled'))
     })
