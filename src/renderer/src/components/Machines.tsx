@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
 import type { Destination, Machine } from '../../../shared/machines'
 import { useStore } from '../store'
+import { navigableMachines } from '../workspaceNavigation'
 import { StatusMark } from './StatusMark'
 
 const current = window.machines?.current ?? 'local'
-const statusLabel = { online: 'Online', locked: 'No access', offline: 'Offline' }
-const dotColor = { online: 'bg-emerald-400', locked: 'bg-zinc-500', offline: 'bg-zinc-700' }
 
 function select(target: Destination): void {
   if (!useStore.getState().machineActive) return
@@ -25,7 +24,7 @@ export function MachineBadge(): React.JSX.Element | null {
 }
 
 export function MachineList({ children }: { children: ReactNode }): React.JSX.Element {
-  const machines = useStore((s) => s.machines).filter((m) => m.role !== 'viewer')
+  const machines = navigableMachines(useStore((s) => s.machines))
   if (machines.length < 2) return <>{children}</>
   return <>{machines.map((m) => <MachineGroup key={m.id} machine={m}>{m.id === current ? children : null}</MachineGroup>)}</>
 }
@@ -36,23 +35,22 @@ function MachineGroup({ machine: m, children }: { machine: Machine; children: Re
     expandedMachines: expanded ? expandedMachines.filter((id) => id !== m.id) : [...expandedMachines, m.id]
   }))
   const here = m.id === current
-  const online = m.status === 'online'
   const data = m.overview
   const open = (dest: Omit<Destination, 'machine'>) => select({ machine: m.id, ...dest })
   const pending = Object.values(data?.pending ?? {}).some(Boolean)
-  const row = 'flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50'
+  const row = 'flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-300 hover:bg-zinc-800'
   return <section className="mb-2 border-b border-zinc-800/80 pb-2 last:border-b-0">
     <div className="mb-1 flex min-w-0 items-center gap-1 rounded-lg px-1 hover:bg-zinc-900">
-      <button disabled={!online} title={m.status === 'locked' ? 'Allow this computer in Remote access settings on ' + m.name : m.id} className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-1.5 text-left" aria-expanded={expanded}
+      <button title={m.id} className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-1.5 text-left" aria-expanded={expanded}
         onClick={toggle}>
-        <svg className={`h-3 w-3 shrink-0 text-zinc-500 ${online ? '' : 'invisible'} ${expanded ? '' : '-rotate-90'}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m2 4 4 4 4-4" /></svg>
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor[m.status]}`} />
+        <svg className={`h-3 w-3 shrink-0 text-zinc-500 ${expanded ? '' : '-rotate-90'}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m2 4 4 4 4-4" /></svg>
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
         <span className={`truncate text-[13px] font-semibold ${here ? 'text-zinc-100' : 'text-zinc-400'}`}>{m.name}</span>
       </button>
       {here ? <span className="pr-1 text-[11px] text-sky-400">Current</span>
-        : <button disabled={!online} className="p-1 text-[11px] text-zinc-400 enabled:hover:text-white" onClick={() => open({})}>{online ? 'Open' : statusLabel[m.status]}</button>}
+        : <button className="p-1 text-[11px] text-zinc-400 hover:text-white" onClick={() => open({})}>Open</button>}
     </div>
-    {expanded && (here ? children : online && <>
+    {expanded && (here ? children : <>
       <button className={row} onClick={() => open({ chat: 'all' })}>Vide Chat{pending && <span className="h-2 w-2 rounded-full bg-amber-400" />}</button>
       {data?.projects.map((p) => {
         const spaces = data.workspaces.filter((w) => w.projectId === p.id)
