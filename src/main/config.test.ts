@@ -10,11 +10,10 @@ vi.mock('electron', () => ({ app: { getPath: () => mock.userData } }))
 beforeEach(() => { mock.userData = mkdtempSync(join(tmpdir(), 'vide-config-')) })
 afterEach(() => rmSync(mock.userData, { recursive: true, force: true }))
 
-it('removes legacy remote settings from memory and disk while preserving other preferences', () => {
+it('loads only known preferences without editing the saved file', () => {
   const saved = { relayUrl: 'https://relay.example', shell: '/bin/bash', custom: true }
-  writeFileSync(configPath(), JSON.stringify({ ...saved, relayToken: 'obsolete', webPublicUrl: 'https://old.example', webPort: 7878 }))
-  const config = reloadConfig()
-  expect(config).not.toHaveProperty('relayToken')
+  writeFileSync(configPath(), JSON.stringify(saved))
+  expect(reloadConfig()).not.toHaveProperty('custom')
   expect(JSON.parse(readFileSync(configPath(), 'utf8'))).toEqual(saved)
 })
 
@@ -23,18 +22,6 @@ describe('Codex terminal isolation', () => {
     const config = reloadConfig()
     expect(config.agentKinds.find((kind) => kind.id === 'codex')?.command).toBe('codex --no-daemon {prompt}')
     expect(JSON.parse(readFileSync(configPath(), 'utf8'))).toEqual(config)
-  })
-
-  it('migrates the old default while preserving saved settings', () => {
-    writeFileSync(configPath(), JSON.stringify({
-      shell: '/bin/bash',
-      agentKinds: [{ id: 'codex', name: 'My Codex', command: 'codex {prompt}', color: '#ffffff' }]
-    }))
-    const config = reloadConfig()
-    expect(config.shell).toBe('/bin/bash')
-    expect(config.agentKinds[0]).toEqual({
-      id: 'codex', name: 'My Codex', command: 'codex --no-daemon {prompt}', color: '#ffffff'
-    })
   })
 
   it('preserves custom commands and other agent kinds', () => {

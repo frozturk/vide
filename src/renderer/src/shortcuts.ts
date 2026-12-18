@@ -8,7 +8,6 @@ import {
   closePalette,
   closeSearch,
   openSearch,
-  openAddTerminalDialog,
   openNewWorkspaceDialog,
   openSpawnDialog,
   panelKeyboardRelease,

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, rm, stat } from 'fs/promises'
+import { appendFile, mkdir, readFile, stat } from 'fs/promises'
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
 import { dirname, join, resolve, sep } from 'path'
@@ -165,19 +165,12 @@ export async function removeWorktree(opts: {
   force: boolean
   deleteBranch: boolean
 }): Promise<{ branchKept: boolean }> {
-  const root = await mainRepoRoot(opts.path).catch(() => null)
-  if (!root) return { branchKept: !!opts.branch }
-  if (resolve(opts.path) === resolve(root)) throw new Error('refusing to remove the main worktree')
-  try {
-    const args = ['worktree', 'remove']
-    if (opts.force) args.push('--force')
-    args.push(opts.path)
-    await git(root, args)
-  } catch (err) {
-    if (!opts.force) throw err
-    await rm(opts.path, { recursive: true, force: true })
-    await git(root, ['worktree', 'prune'])
-  }
+  const root = await mainRepoRoot(opts.path)
+  if (!root || resolve(opts.path) === resolve(root)) throw new Error('Expected an isolated worktree')
+  const args = ['worktree', 'remove']
+  if (opts.force) args.push('--force')
+  args.push(opts.path)
+  await git(root, args)
   if (opts.deleteBranch && opts.branch) {
     try {
       await git(root, ['branch', '-D', opts.branch])

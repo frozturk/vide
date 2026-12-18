@@ -36,7 +36,7 @@ exec /bin/cat
     })
     configureRemote({
       blocked: new Set(),
-      invoke: (ch, _, client) => ch === 'agent:spawn'
+      invoke: (ch, _, client) => ch === 'terminal:spawn'
         ? spawnPty(client, id, shell, '', cwd, 'shell')
         : attachPty(client, id, 'shell', cwd),
       send: (_, __, client) => viewPty(client, id, true)
@@ -45,12 +45,12 @@ exec /bin/cat
       if (msg instanceof Uint8Array) remote += new TextDecoder().decode(decodePtyFrame(msg).data)
     })
     try {
-      await peer.receive({ t: 'invoke', id: 1, ch: 'agent:spawn' })
+      await peer.receive({ t: 'invoke', id: 1, ch: 'terminal:spawn' })
       writeFileSync(join(cwd, 'start'), '')
       await vi.waitFor(() => expect(existsSync(join(cwd, 'drawn'))).toBe(true), { timeout: 3000 })
       await attachPty(DESKTOP, id, 'shell', cwd)
       await peer.receive({ t: 'send', ch: 'pty:view', arg: { agentId: id } })
-      await peer.receive({ t: 'invoke', id: 2, ch: 'agent:attach' })
+      await peer.receive({ t: 'invoke', id: 2, ch: 'terminal:attach' })
       await vi.waitFor(() => {
         expect(local).toContain('ready')
         expect(remote).toContain('ready')

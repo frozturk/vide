@@ -13,7 +13,7 @@ export interface ChatTurn {
   attachments?: Attachment[]
   worker?: boolean
   mcp?: boolean
-  mcpActivity?: (label: string) => void
+  mcpActivity?: (server: string, tool: string) => void
   mcpStatus?: (server: string, issue?: McpIssue['reason']) => void
   ask?: (question: ChatQuestion, cancel: AbortSignal) => Promise<string>
   approve?: (title: string, text: string, cancel: AbortSignal) => Promise<boolean>

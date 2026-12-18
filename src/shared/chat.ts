@@ -4,6 +4,7 @@ export interface ChatMessage {
   workspaceId?: string
   agentId?: string
   toolTurn?: string
+  toolSource?: string
   workerEvent?: 'started' | 'sent' | 'switched'
   attachments?: string[]
   detail?: string
@@ -34,7 +35,6 @@ export interface McpIssue {
 }
 
 export interface ChatSnapshot {
-  toolsOutdated?: boolean
   mcpIssues?: McpIssue[]
   queue: { id: string; text: string; files: string[]; delivering: boolean }[]
   canSteer: boolean

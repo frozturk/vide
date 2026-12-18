@@ -63,7 +63,7 @@ function setup(t, config = access) {
   async function host(name, token) {
     const { id, code, authorization } = await start(name)
     assert.equal((await post('activate', { id, code, token })).status, 204)
-    const res = await request('/host?v=3', { authorization, upgrade: 'websocket' })
+    const res = await request('/host?v=4', { authorization, upgrade: 'websocket' })
     assert.equal(res.status, 101)
     const ws = res.webSocket
     const client = { id, authorization, messages: [], peers: null, ws, send: msg => ws.send(JSON.stringify(msg)) }
@@ -99,7 +99,8 @@ test('activation is code-bound and single-use, and an enrollment key is never a 
   assert.equal((await post('activate', { id, code, token: a })).status, 204)
   assert.equal((await post('activate', { id, code, token: b })).status, 401)
   assert.equal((await request('/api/status', { authorization })).status, 204)
-  assert.equal((await request('/host?v=3', { authorization: 'Bearer ' + a, upgrade: 'websocket' })).status, 401)
+  assert.equal((await request('/host?v=3', { authorization, upgrade: 'websocket' })).status, 409)
+  assert.equal((await request('/host?v=4', { authorization: 'Bearer ' + a, upgrade: 'websocket' })).status, 401)
   assert.equal((await post('leave', {}, { authorization })).status, 204)
   assert.equal((await request('/api/status', { authorization })).status, 401)
 })
@@ -160,7 +161,7 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   assert.equal(desk.peers[0].role, 'viewer')
   assert.equal(desk.peers[0].session, '')
   const headers = { origin, cookie: viewer.cookie, upgrade: 'websocket' }
-  const path = '/i/' + desk.id + '/ws?v=3'
+  const path = '/i/' + desk.id + '/ws?v=4'
   assert.equal((await request('/host', headers)).status, 401)
   assert.equal((await request(path, headers)).status, 403)
   desk.send({ t: 'access', ids: [viewer.id] })
@@ -291,7 +292,7 @@ test('deleting a network revokes all credentials and closes live connections in 
   const unaffected = await host('home', other.key)
   desk.send({ t: 'access', ids: [viewer.id] })
   await until(async () => (await viewer.devices()).hosts[0].allowed)
-  const ws = (await request('/i/' + desk.id + '/ws?v=3', { cookie: viewer.cookie, origin, upgrade: 'websocket' })).webSocket
+  const ws = (await request('/i/' + desk.id + '/ws?v=4', { cookie: viewer.cookie, origin, upgrade: 'websocket' })).webSocket
   const closed = []
   ws.addEventListener('close', e => closed.push(['viewer', e.code]))
   desk.ws.addEventListener('close', e => closed.push(['desktop', e.code]))

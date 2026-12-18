@@ -153,7 +153,7 @@ it('keeps one transient MCP issue per server in the active scope and only record
   expect(changed).toHaveBeenCalledTimes(count)
   turn.mcpStatus!('demo', 'sign-in')
   turn.mcpStatus!('demo')
-  turn.mcpActivity!('linear · list_issues')
+  turn.mcpActivity!('linear', 'list_issues')
   const issues = [{ server: 'github', reason: 'unavailable' }]
   const snapshot = await service.get('one')
   expect(snapshot.mcpIssues).toEqual(issues)
@@ -528,20 +528,17 @@ it('only reads agents in scope and binds Codex pagination to the recorded thread
   expect(workers.history).toHaveBeenCalledTimes(2)
 })
 
-it('keeps worker cards when upgrading an existing coordinator and reads managed history across scopes', async () => {
+it('restores saved worker cards and launch preferences and reads managed history across scopes', async () => {
   mkdirSync(join(dir, 'history'))
   const job = {
     agentId: 'managed', workspaceId: 'one', name: 'Main', kindId: 'codex', native: true,
     status: 'finished', threadId: 'managed-thread', task: 'fix branch', reply: 'done'
   }
-  writeFileSync(join(dir, 'history/one.json'), JSON.stringify({ threadId: 'old', settings: { native: true, model: 'legacy' }, messages: [{ role: 'user', text: 'old request' }], jobs: [job] }))
-  expect((await service.get('one')).toolsOutdated).toBe(true)
-  await service.refreshTools('one')
+  writeFileSync(join(dir, 'history/one.json'), JSON.stringify({ settings: { native: true, model: 'saved' }, messages: [{ role: 'user', text: 'old request' }], jobs: [job] }))
   const snapshot = await service.get('one')
-  expect(snapshot.toolsOutdated).toBe(false)
   expect(snapshot.messages[0].text).toBe('old request')
   expect(snapshot.jobs[0].task).toBe(job.task)
-  expect(snapshot.settings).toMatchObject({ native: false, model: 'legacy' })
+  expect(snapshot.settings).toMatchObject({ native: true, model: 'saved' })
   expect(snapshot.jobs[0].native).toBe(true)
   const long = 'a'.repeat(25000)
   vi.mocked(workers.history).mockImplementation(async () => ({ events: [{ kind: 'assistant', text: long }] }))
@@ -550,7 +547,7 @@ it('keeps worker cards when upgrading an existing coordinator and reads managed 
     await service.send(scope, 'what happened?')
     const turn = await started
     expect(turn.threadId).toBeUndefined()
-    turn.started('upgraded-' + scope)
+    turn.started('coordinator-' + scope)
     await expect(turn.call('vide_terminal', { agentId: job.agentId })).rejects.toThrow('no terminal')
     const first = await turn.call('vide_read', { agentId: job.agentId }) as { events: { text: string }[]; nextBefore: string }
     expect(first.events[0].text).toHaveLength(24000)
@@ -560,7 +557,6 @@ it('keeps worker cards when upgrading an existing coordinator and reads managed 
     expect(JSON.stringify(await service.get(scope))).not.toContain('a'.repeat(50))
     service.stop(scope)
   }
-  expect((await create().get('one')).toolsOutdated).toBe(false)
 })
 
 it('discards a terminal read if the agent goes away before the snapshot arrives', async () => {

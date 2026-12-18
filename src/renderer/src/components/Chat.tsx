@@ -309,12 +309,7 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
         </button>}
       </div>
       <div className="mt-2 flex justify-between px-3 text-xs text-zinc-500">
-        <Options provider={snapshot?.provider ?? 'Codex'} settings={settings} change={setOptions} mcpIssues={snapshot?.mcpIssues}
-          refreshTools={snapshot?.toolsOutdated ? () => {
-            if (confirm('Start a fresh coordinator with the latest tools? Earlier messages stay visible but the coordinator will no longer remember them. Worker cards and conversations are kept.')) {
-              void act(() => window.vide.chatRefreshTools(scope))
-            }
-          } : undefined} />
+        <Options provider={snapshot?.provider ?? 'Codex'} settings={settings} change={setOptions} mcpIssues={snapshot?.mcpIssues} />
         {running && <select aria-label="Follow-up mode" value={delivery} disabled={!canSteer} className="shrink-0 bg-zinc-950 text-zinc-300"
           onChange={(e) => { const next = e.target.value === 'queue' ? 'queue' : 'steer'; setMode(next); localStorage.setItem('vide.followUp', next) }}>
           <option value="steer">Steer now</option><option value="queue">Queue next</option>

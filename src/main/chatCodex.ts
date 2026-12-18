@@ -304,7 +304,7 @@ export function runCodex(turn: ChatTurn): Promise<void> {
           requests.delete(params.requestId)
         }
         if (turn.mcp && method === 'item/started' && params.item.type === 'mcpToolCall') {
-          turn.mcpActivity?.(params.item.server + ' · ' + params.item.tool)
+          turn.mcpActivity?.(params.item.server, params.item.tool)
         }
         if (turn.mcp && method === 'mcpServer/startupStatus/updated' && typeof params.name === 'string') {
           if (params.status === 'failed') turn.mcpStatus?.(params.name, params.failureReason === 'reauthenticationRequired' ? 'sign-in' : 'unavailable')

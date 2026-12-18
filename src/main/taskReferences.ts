@@ -29,14 +29,6 @@ export function parseReferences(value: unknown, limit = 8): TaskReference[] {
   return refs
 }
 
-// Resumed Codex threads retain their original vide_start schema. A designated
-// source line lets those threads supply the same metadata as newer threads.
-export function startReferences(input: unknown, prompt: string): TaskReference[] {
-  if (input != null) return parseReferences(input)
-  const lines = prompt.matchAll(/^Reference: \[([\w.-]+):([^\]\r\n]+)\]\((https?:\/\/[^\s]+)\) ([^\r\n]+)$/gm)
-  return parseReferences(Array.from(lines, ([, provider, id, url, title]) => ({ provider, id, url, title })))
-}
-
 function tokens(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 }

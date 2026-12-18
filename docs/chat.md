@@ -57,8 +57,7 @@ or save a link based on a guess. Open the diff to verify the changes.
 To confirm a match, ask “Link ENG-142 and PR #42 to @quick-search.”
 To remove an association, ask “Unlink PR #42 from @quick-search.” Both actions only
 change the links stored by Vide. Each workspace can hold up to eight links.
-Older Codex conversations may lack the linking tool. You can use a fresh
-coordinator with **Refresh chat tools** in Chat settings.
+
 
 Ask “Which of my tasks have a failing check or need review?” Vide reads
 the current branch, commit and working tree status locally. It shares the
@@ -192,11 +191,6 @@ and can look up details for a specific agent in the selected scope.
 
 Automatic group summaries can consult recorded conversations for workers
 in that group. They cannot read live terminal screens.
-
-Older coordinator threads keep their original tools. Select the model name
-below the composer and choose **Refresh chat tools** if offered. This starts
-a new coordinator context. Previous messages stay visible, and worker cards
-and their conversations remain available.
 
 ## History and access
 

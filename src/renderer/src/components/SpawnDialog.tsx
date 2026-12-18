@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { OrphanWorktree, WorktreeBranch } from '../../../shared/types'
-import { addTerminal, adoptWorkspace, closeDialog, createWorkspace, spawnFromDialog } from '../actions'
+import { addTerminal, syncState, closeDialog, createWorkspace, spawnFromDialog } from '../actions'
 import { selectedWorkspace, useStore } from '../store'
 import { basename } from '../util'
 import { AgentIcon } from './AgentIcon'
@@ -149,9 +149,7 @@ function NewAgentDialog(): React.JSX.Element {
     let active = true
     setOrphans([])
     if (!dir || !worktreeSupported) return
-    const activeIds = new Set(agents.map((a) => a.workspaceId))
-    const livePaths = workspaces.filter((w) => w.kind === 'worktree' && activeIds.has(w.id)).map((w) => w.path)
-    window.vide.orphanWorktrees(dir, livePaths).then((found) => { if (active) setOrphans(found) }).catch(() => { if (active) setOrphans([]) })
+    window.vide.orphanWorktrees(dir).then((found) => { if (active) setOrphans(found) }).catch(() => { if (active) setOrphans([]) })
     return () => { active = false }
   }, [dir, workspaces, agents, worktreeSupported])
 
@@ -173,7 +171,7 @@ function NewAgentDialog(): React.JSX.Element {
   async function pickDir(): Promise<void> { const chosen = await window.vide.pickDirectory(); if (chosen) { setPicked(chosen); setDir(chosen) } }
   async function deleteOrphan(path: string): Promise<void> {
     setDeleting((all) => [...all, path])
-    try { await window.vide.deleteOrphanWorktree(path); setOrphans((all) => all.filter((x) => x.path !== path)) }
+    try { await window.vide.deleteOrphanWorktree(path); await syncState(); setOrphans((all) => all.filter((x) => x.path !== path)) }
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setDeleting((all) => all.filter((x) => x !== path)) }
   }

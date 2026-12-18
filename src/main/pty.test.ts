@@ -30,7 +30,7 @@ const { registerClient, unregisterClient } = await import('./clients')
 const { listSessions } = await import('./litemux')
 
 it('preserves Codex waiting status across polling, reattachment and menu keys', async () => {
-  const session = { name: sessionName('question', 'codex', '/tmp'), pid: 1, title: '', reply: '', replyAt: 0, state: 'busy:request_user_input' }
+  const session = { name: sessionName('question', 'codex', '/tmp'), pid: 1, title: '⚡ Working', reply: '', replyAt: 0, state: 'busy:request_user_input' }
   const received: string[] = []
   vi.useFakeTimers()
   vi.mocked(listSessions).mockResolvedValue([session])
@@ -39,9 +39,11 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
   })
   try {
     await spawnPty('status-test', 'question', '/bin/sh', '', '/tmp', 'codex')
-    startTitlePoller()
+    const save = vi.fn()
+    startTitlePoller(save)
     await vi.advanceTimersByTimeAsync(1000)
     expect(received).toEqual(['waiting'])
+    expect(save).toHaveBeenCalledWith(new Map([['question', 'Working']]))
     detachClient('status-test')
     await attachPty('status-test', 'question', 'codex', '/tmp')
     writePty('status-test', 'question', '\r')

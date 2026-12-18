@@ -1,4 +1,4 @@
-export const PROTOCOL = 3
+export const PROTOCOL = 4
 
 export type Signal =
   | { kind: 'offer' | 'answer'; attempt: string; sdp: string }

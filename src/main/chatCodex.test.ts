@@ -171,7 +171,7 @@ it.each([undefined, 'thread'])('inherits Codex approval settings and handles man
   }
   const method = 'mcpServer/elicitation/request'
   fromServer({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'mcpToolCall', server: 'demo', tool: 'update' } } })
-  expect(mcpActivity).toHaveBeenCalledWith('demo · update')
+  expect(mcpActivity).toHaveBeenCalledWith('demo', 'update')
   fromServer({ method, id: 9, params: { ...params, turnId: 'stale' } })
   fromServer({ method, id: 10, params: { ...params, mode: 'url' } })
   expect(packets.at(-1)).toMatchObject({ id: 10, result: { action: 'decline' } })

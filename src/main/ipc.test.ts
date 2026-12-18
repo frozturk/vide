@@ -5,7 +5,9 @@ import { join } from 'path'
 import type { BrowserWindow } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
-import { configFor, readTerminal, wireIpc } from './ipc'
+import { configFor } from './ipc/desktop'
+import { readTerminal } from './chatRuntime'
+import { wireIpc } from './ipc'
 import { attachPty, canResume, spawnPty } from './pty'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { cancelScripts } from './lifecycle'
@@ -22,9 +24,8 @@ vi.mock('electron', () => ({
   clipboard: {}, dialog: {}, shell: {}
 }))
 vi.mock('./state', () => ({
-  loadState: async () => mocks.state,
-  saveState: (state: PersistedState) => { mocks.state = state },
-  updateAgents: vi.fn()
+  loadState: () => mocks.state,
+  updateState: (change: (state: PersistedState) => PersistedState) => { mocks.state = change(mocks.state) }
 }))
 vi.mock('./config', () => ({
   getConfig: () => ({ agentKinds: [{ id: 'shell', command: '' }, { id: 'claude', command: 'claude {prompt}' }], shell: '/bin/sh' }),
@@ -79,10 +80,10 @@ describe('conversation recovery', () => {
     mocks.state.agents = [saved]
     vi.mocked(attachPty).mockResolvedValueOnce(false)
     vi.mocked(canResume).mockReturnValueOnce(true)
-    expect(await invoke('agent:attach', saved)).toMatchObject({ ...saved, resumeFailed: true })
+    expect(await invoke('terminal:attach', { id: saved.id })).toMatchObject({ ...saved, resumeFailed: true })
     expect(mocks.state.agents).toEqual([saved])
     expect(spawnPty).not.toHaveBeenCalled()
-    await invoke('agent:kill', { agentId: saved.id })
+    await invoke('terminal:kill', { agentId: saved.id })
     expect(mocks.state.agents).toEqual([])
   })
 
@@ -91,7 +92,7 @@ describe('conversation recovery', () => {
     mocks.state.agents = [saved]
     vi.mocked(attachPty).mockResolvedValueOnce(false)
     vi.mocked(canResume).mockReturnValueOnce(false)
-    expect(await invoke('agent:attach', saved)).toBeNull()
+    expect(await invoke('terminal:attach', { id: saved.id })).toBeNull()
     expect(mocks.state.agents).toEqual([])
   })
 })
@@ -140,10 +141,7 @@ describe('folder projects', () => {
     expect(answers).toHaveLength(0)
   })
 
-  it.each([
-    ['workspace:create', 'feature/base'], ['agent:spawn', 'feature/base'],
-    ['workspace:create', 'refs/remotes/origin/base'], ['agent:spawn', 'refs/remotes/origin/base']
-  ])('%s creates from %s and preserves the current checkout', async (channel, baseBranch) => {
+  it.each(['feature/base', 'refs/remotes/origin/base'])('creates from %s and preserves the current checkout', async (baseBranch) => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
     git('init', '-b', 'main')
     git('config', 'user.email', 'vide@example.test')
@@ -158,23 +156,34 @@ describe('folder projects', () => {
     git('tag', 'feature/base') // A same-named tag must not override the chosen branch.
     const { project } = await invoke('project:add', { path: root })
     const references = [{ provider: 'tasks', id: 'APP-8', title: 'Track work', url: 'https://example.test/APP-8' }]
-    const result = await invoke(channel, {
-      projectId: project.id, cwd: root, name: 'feature', worktreeName: 'feature',
-      kindId: 'shell', baseBranch, ...(channel === 'workspace:create' ? { references } : {})
+    const { workspace } = await invoke('workspace:create', {
+      projectId: project.id, name: 'feature', kindId: 'shell', baseBranch, references
     })
-    const workspace = channel === 'workspace:create' ? result.workspace : result
-    if (channel === 'workspace:create') expect(mocks.state.workspaces.find((w) => w.id === workspace.id)?.references).toEqual(references)
+    expect(mocks.state.workspaces.find((w) => w.id === workspace.id)?.references).toEqual(references)
     expect(workspace.baseSha).toBe(baseSha)
-    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace.path ?? workspace.cwd, encoding: 'utf8' }).trim()).toBe(baseSha)
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace.path, encoding: 'utf8' }).trim()).toBe(baseSha)
     expect(git('branch', '--show-current')).toBe('main')
     expect(git('rev-parse', 'HEAD')).toBe(mainSha)
+    const remove = () => invoke('git:deleteOrphan', { path: workspace.path })
+    await expect(remove()).rejects.toThrow('already managed')
+    expect(existsSync(workspace.path)).toBe(true)
+    expect(mocks.state.agents).toHaveLength(1)
+    await invoke('terminal:kill', { agentId: mocks.state.agents[0].id })
+    const listener = vi.fn()
+    registerClient('viewer', listener)
+    try {
+      await remove()
+      expect(listener).toHaveBeenCalledWith('state:changed', null)
+      expect(mocks.state.workspaces).toHaveLength(1)
+      expect(existsSync(workspace.path)).toBe(false)
+    } finally { unregisterClient('viewer') }
   })
 
   it('opens a non-Git folder, reuses Main, and launches a terminal', async () => {
     const added = await invoke('project:add', { path: root })
     expect(added.workspace).toMatchObject({ kind: 'main', path: root })
     expect(await invoke('project:add', { path: join(root, '.') })).toEqual(added)
-    const agent = await invoke('agent:spawn', { kindId: 'shell', cwd: root, workspaceId: added.workspace.id })
+    const agent = await invoke('terminal:spawn', { kindId: 'shell', workspaceId: added.workspace.id })
     expect(agent).toMatchObject({ cwd: root, repoRoot: null, projectRoot: root, workspaceId: added.workspace.id })
     expect(spawnPty).toHaveBeenCalledWith('desktop', agent.id, '/bin/sh', '', root, 'shell')
     expect(mocks.state.projects).toHaveLength(1)
@@ -186,7 +195,6 @@ describe('folder projects', () => {
     expect(await invoke('git:repoRoot', { cwd: root })).toBeNull()
     await expect(invoke('workspace:create', { projectId: project.id, name: 'feature', kindId: 'shell' })).rejects.toThrow('Worktrees require a Git repository')
     await expect(invoke('workspace:adopt', { projectId: project.id, path: root, kindId: 'shell' })).rejects.toThrow('Worktrees require a Git repository')
-    await expect(invoke('agent:spawn', { cwd: root, kindId: 'shell', worktreeName: 'feature' })).rejects.toThrow('Worktrees require a Git repository')
     expect(mocks.state.workspaces).toHaveLength(1)
     expect(spawnPty).not.toHaveBeenCalled()
   })
@@ -206,12 +214,8 @@ describe('folder projects', () => {
   })
 })
 
-describe('config for clients', () => {
-  it('keeps legacy relay tokens out of all renderers', () => {
-    const config = { agentKinds: [], worktreeBase: '.vide', relayUrl: 'https://relay.example', relayToken: 'secret' }
-    expect(configFor(config, 'desktop')).not.toHaveProperty('relayToken')
-    expect(configFor(config, 'web-1')).not.toHaveProperty('relayToken')
-    expect(JSON.stringify(configFor(config, 'web-1'))).not.toContain('secret')
-    expect(configFor(config, 'web-1').relayUrl).toBeUndefined()
-  })
+it('limits enrollment settings to the desktop', () => {
+  const config = { agentKinds: [], relayUrl: 'https://relay.example' }
+  expect(configFor(config, DESKTOP).relayUrl).toBe(config.relayUrl)
+  expect(configFor(config, 'web-1').relayUrl).toBeUndefined()
 })

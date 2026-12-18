@@ -62,8 +62,7 @@ function reportView(): void {
   if (!agent) return
   attached.add(id)
   createTerminal(id, agent.kindId)
-  void window.vide.terminalAttach({ id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd,
-    worktreePath: agent.worktreePath, worktreeBranch: agent.worktreeBranch, baseSha: agent.baseSha, createdAt: agent.createdAt })
+  void window.vide.terminalAttach({ id })
     .then((result) => {
       if (!result) { attached.delete(id); actions.dropAgent(id); return }
       if (result.resumeFailed) actions.showInterrupted(id)
@@ -240,9 +239,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('pointerdown', reassertSize, { passive: true })
 
   window.vide.onPtyTitle(({ agentId, title }) => {
-    const cleaned = title.replace(/^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\s]+/u, '').trim()
     const st = useStore.getState()
-    useStore.setState({ titles: { ...st.titles, [agentId]: cleaned } })
+    useStore.setState({ titles: { ...st.titles, [agentId]: title } })
   })
 
   installKeyboard()
@@ -285,7 +283,6 @@ async function bootstrap(): Promise<void> {
   requestAnimationFrame(() => useStore.setState({ booting: false }))
   await restoring
   installMachines()
-  if (!useStore.getState().isWeb) void window.vide.sessionSave(useStore.getState().agents.map((a) => ({ id: a.id, workspaceId: a.workspaceId, kindId: a.kindId, cwd: a.cwd, createdAt: a.createdAt })))
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)
   useStore.subscribe((state, prev) => {
     if (state.chatScope && state.chatScope !== prev.chatScope) localStorage.setItem(scope + 'chatScope', state.chatScope)
@@ -296,26 +293,7 @@ async function bootstrap(): Promise<void> {
   useStore.subscribe((state, prev) => {
     if (state.selectedWorkspaceId !== prev.selectedWorkspaceId && state.selectedWorkspaceId) localStorage.setItem(`${scope}lastWorkspaceId`, state.selectedWorkspaceId)
   })
-  useStore.subscribe((state, prev) => {
-    if (state.isWeb) return
-    if (state.agents === prev.agents && state.titles === prev.titles) return
-    void window.vide.sessionSave(
-      state.agents.map((a) => {
-        const workspace = state.workspaces.find((w) => w.id === a.workspaceId)
-        return {
-          id: a.id,
-          workspaceId: a.workspaceId,
-          kindId: a.kindId,
-          cwd: a.cwd,
-          worktreePath: workspace?.kind === 'worktree' ? workspace.path : undefined,
-          worktreeBranch: workspace?.branch,
-          baseSha: workspace?.baseSha,
-          title: state.titles[a.id],
-          createdAt: a.createdAt
-        }
-      })
-    )
-  })
+
 }
 
 void bootstrap().catch((err) => {

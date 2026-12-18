@@ -78,7 +78,6 @@ export interface RecentDir {
 
 export interface Config {
   agentKinds: AgentKind[]
-  worktreeBase: string
   shell?: string
   relayUrl?: string
   hideClaudeInputBox?: boolean
@@ -94,22 +93,11 @@ export interface WebInfo {
 
 export interface SpawnRequest {
   kindId: string
-  cwd: string
-  workspaceId?: string
-  worktreeName?: string
-  baseBranch?: string
-  adoptWorktreePath?: string
+  workspaceId: string
 }
 
 export interface AttachRequest {
   id: string
-  workspaceId?: string
-  kindId: string
-  cwd: string
-  worktreePath?: string
-  worktreeBranch?: string
-  baseSha?: string
-  createdAt: number
 }
 
 export interface ProjectAddRequest {
@@ -158,16 +146,6 @@ export interface LocalServer {
   cwd: string | null
   startedAt: number | null
   ports: { host: string; port: number }[]
-}
-
-export interface KillRequest {
-  agentId: string
-  worktree?: {
-    path: string
-    branch: string
-    force: boolean
-    deleteBranch: boolean
-  }
 }
 
 export interface OrphanWorktree {
@@ -237,7 +215,6 @@ export interface VideApi {
   chatSwitch(scope: string, agentId: string, destination: 'chat' | 'terminal'): Promise<string>
   chatWorkerSend(scope: string, agentId: string, text: string): Promise<void>
   chatReset(scope: string): Promise<void>
-  chatRefreshTools(scope: string): Promise<void>
   chatDecide(scope: string, id: string, allow: boolean | string): Promise<void>
   onChatChanged(cb: (update: import('./chat').ChatUpdate) => void): () => void
 
@@ -254,8 +231,6 @@ export interface VideApi {
   configReload(): Promise<Config>
   configSave(config: Config): Promise<Config>
   configOpen(): Promise<void>
-  sessionLoad(): Promise<SessionAgent[]>
-  sessionSave(agents: SessionAgent[]): Promise<void>
   stateLoad(): Promise<PersistedState>
   projectAdd(req: ProjectAddRequest): Promise<{ project: Project; workspace: Workspace }>
   projectRemove(projectId: string): Promise<void>
@@ -264,14 +239,11 @@ export interface VideApi {
   workspaceDelete(req: WorkspaceDeleteRequest): Promise<{ branchKept: boolean }>
   recentDirsLoad(): Promise<RecentDir[]>
   recentDirsSave(dirs: RecentDir[]): Promise<void>
-  agentSpawn(req: SpawnRequest): Promise<Agent>
-  agentAttach(req: AttachRequest): Promise<Agent | null>
   terminalSpawn(req: SpawnRequest): Promise<Agent>
   terminalAttach(req: AttachRequest): Promise<Agent | null>
   worktreeStatus(path: string, baseSha?: string): Promise<WorktreeStatus>
-  agentKill(req: KillRequest): Promise<{ branchKept: boolean }>
   terminalKill(agentId: string): Promise<void>
-  orphanWorktrees(cwd: string, livePaths: string[]): Promise<OrphanWorktree[]>
+  orphanWorktrees(cwd: string): Promise<OrphanWorktree[]>
   deleteOrphanWorktree(path: string): Promise<void>
   diffGet(cwd: string, ref?: string, full?: boolean, allChanges?: boolean): Promise<DiffResult>
   diffStatusHash(cwd: string): Promise<string>
