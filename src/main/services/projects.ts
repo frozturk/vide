@@ -6,7 +6,7 @@ import type { ProjectAddRequest, Workspace } from '../../shared/types'
 import { removeBrowserWorkspace } from '../browser'
 import { projectRootOf } from '../git'
 import { loadState, updateState } from '../state'
-import { inUse, samePath } from './workspaceAccess'
+import { creatingWorkspace, inUse, samePath } from './workspaceAccess'
 
 export async function addProject(req: ProjectAddRequest) {
   const path = resolve(req.path.replace(/^~(?=$|\/)/, homedir()))
@@ -27,6 +27,7 @@ export async function addProject(req: ProjectAddRequest) {
 }
 
 export function removeProject(projectId: string, stop: () => void) {
+  if (creatingWorkspace(projectId)) throw new Error('Wait for workspace creation to finish')
   const { workspaces, agents } = loadState()
   const owned = workspaces.filter(w => w.projectId === projectId)
   if (owned.some(w => w.kind === 'worktree')) throw new Error('Delete isolated workspaces first')

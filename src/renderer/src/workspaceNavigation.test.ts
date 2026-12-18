@@ -1,7 +1,7 @@
 import { runtime } from './runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Project, Workspace } from '../../shared/types'
-import { applyAgentState, confirmDeleteWorkspace, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace } from './actions'
+import { applyAgentState, confirmDeleteWorkspace, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace, syncState } from './actions'
 import { dispatch } from './shortcuts'
 import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
@@ -24,7 +24,7 @@ const workspace = (id: string, projectId: string): Workspace => ({
 })
 const agent = (id: string, workspaceId: string): Agent => ({
   id, workspaceId, kindId: 'shell', title: id, sessionName: id,
-  cwd: '/a', repoRoot: '/a', projectRoot: '/a', createdAt: 0
+  cwd: '/a', projectRoot: '/a', createdAt: 0
 })
 
 beforeEach(() => {
@@ -278,5 +278,21 @@ it('preserves a newer selection and dialog while a workspace deletion is pending
     await pending
     expect(useStore.getState()).toMatchObject({ ...persisted, selectedWorkspaceId: 'b-main', selectedId: 'b-terminal', dialog: { kind: 'spawn' } })
     expect(useStore.getState().replies).toEqual({})
+  } finally { vi.stubGlobal('window', previous) }
+})
+
+it('re-reads a stale inventory when a local terminal opens while loading', async () => {
+  const previous = window
+  const { agents, workspaces, projects } = useStore.getState()
+  const added = agent('new', 'b-main')
+  const stateLoad = vi.fn().mockImplementationOnce(async () => {
+    useStore.setState({ agents: [...agents, added] })
+    return { agents, workspaces, projects }
+  }).mockResolvedValue({ agents: [...agents, added], workspaces, projects })
+  vi.stubGlobal('window', { vide: { stateLoad } })
+  try {
+    await syncState()
+    expect(stateLoad).toHaveBeenCalledTimes(2)
+    expect(useStore.getState().agents).toContain(added)
   } finally { vi.stubGlobal('window', previous) }
 })

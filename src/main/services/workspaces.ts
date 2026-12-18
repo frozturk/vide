@@ -11,7 +11,7 @@ import { killPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { parseReferences } from '../taskReferences'
 import { launchTerminal } from './terminals'
-import { inUse, samePath, withWorkspace } from './workspaceAccess'
+import { duringCreation, inUse, samePath, withWorkspace } from './workspaceAccess'
 
 type Busy = (id: string) => boolean
 const shell = () => getConfig().shell || defaultShell()
@@ -38,11 +38,14 @@ async function launch(workspace: Workspace, kind: string, client: string, prompt
 export function createWorkspace(req: WorkspaceCreateRequest, client: string): ReturnType<VideApi['workspaceCreate']>
 export function createWorkspace(req: WorkspaceCreateRequest, client: string, prompt: string, owner?: string, chat?: ScriptChat): ReturnType<Workers['start']>
 export async function createWorkspace(req: WorkspaceCreateRequest, client: string, prompt?: string, owner?: string, chat?: ScriptChat): ReturnType<Workers['start']> {
+  return duringCreation(req.projectId, () => prepareWorkspace(req, client, prompt, owner, chat))
+}
+
+async function prepareWorkspace(req: WorkspaceCreateRequest, client: string, prompt?: string, owner?: string, chat?: ScriptChat) {
   const references = parseReferences(req.references)
   const project = projectFor(req.projectId)
   if (!await repoRoot(project.rootPath)) throw new Error('Worktrees require a Git repository')
   const setup = await prepareScript('setup', project.rootPath, req.name, shell(), client, chat)
-  projectFor(project.id)
   const wt = await createWorktree(project.rootPath, 'workspace', req.name, req.baseBranch)
   return withWorkspace(wt.path, async () => {
     const workspace: Workspace = {
@@ -132,7 +135,7 @@ export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: strin
     await check()
     await teardown(workspace.path, client)
     const after = await check()
-    for (const agent of loadState().agents.filter(a => a.workspaceId === workspace.id)) await killPty(agent.id)
+    for (const agent of loadState().agents.filter(a => a.workspaceId === workspace.id)) await killPty(agent)
     const result = await removeWorktree({ path: workspace.path, branch: workspace.branch, force: after.dirty, deleteBranch: req.deleteBranch })
     forget(workspace)
     return result

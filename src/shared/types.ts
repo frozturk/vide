@@ -15,22 +15,15 @@ export interface Agent {
   title: string
   sessionName: string
   cwd: string
-  repoRoot: string | null
   projectRoot: string
-  worktreePath?: string
-  worktreeBranch?: string
-  baseSha?: string
   createdAt: number
 }
 
 export interface SessionAgent {
   id: string
-  workspaceId?: string
+  workspaceId: string
   kindId: string
   cwd: string
-  worktreePath?: string
-  worktreeBranch?: string
-  baseSha?: string
   title?: string
   createdAt?: number
 }

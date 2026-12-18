@@ -52,7 +52,7 @@ afterEach(() => {
 })
 
 it('reads terminal snapshots only from the host renderer and cancels outstanding requests', async () => {
-  const agent = { id: 'tab', cwd: root, kindId: 'claude' }
+  const agent = { id: 'tab', workspaceId: 'w', cwd: root, kindId: 'claude' }
   const remote = vi.fn()
   registerClient('other', remote)
   const renderer = vi.fn()
@@ -88,7 +88,7 @@ describe('conversation recovery', () => {
   })
 
   it('still removes a missing shell without a conversation', async () => {
-    const saved = { id: 'a', cwd: root, kindId: 'shell' }
+    const saved = { id: 'a', workspaceId: 'w', cwd: root, kindId: 'shell' }
     mocks.state.agents = [saved]
     vi.mocked(attachPty).mockResolvedValueOnce(false)
     vi.mocked(canResume).mockReturnValueOnce(false)
@@ -119,7 +119,9 @@ describe('folder projects', () => {
       void invoke('script:decide', { id: event.id, value: answers.shift() })
     })
     const create = () => invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'test' })
-    await expect(create()).rejects.toThrow('declined')
+    const creating = create()
+    await expect(invoke('project:remove', { projectId: project.id })).rejects.toThrow('workspace creation')
+    await expect(creating).rejects.toThrow('declined')
     expect(existsSync(join(root, '.vide/worktrees/test'))).toBe(false)
     let prepared = ''
     vi.mocked(spawnPty).mockImplementationOnce(async (_client, _id, _shell, _cmd, cwd) => {
@@ -171,8 +173,11 @@ describe('folder projects', () => {
     await invoke('terminal:kill', { agentId: mocks.state.agents[0].id })
     const listener = vi.fn()
     registerClient('viewer', listener)
+    const deleting = remove()
+    await expect(invoke('terminal:spawn', { kindId: 'shell', workspaceId: workspace.id })).rejects.toThrow('operation in progress')
+    await expect(invoke('workspace:adopt', { projectId: project.id, kindId: 'shell', path: workspace.path })).rejects.toThrow('operation in progress')
     try {
-      await remove()
+      await deleting
       expect(listener).toHaveBeenCalledWith('state:changed', null)
       expect(mocks.state.workspaces).toHaveLength(1)
       expect(existsSync(workspace.path)).toBe(false)
@@ -184,7 +189,7 @@ describe('folder projects', () => {
     expect(added.workspace).toMatchObject({ kind: 'main', path: root })
     expect(await invoke('project:add', { path: join(root, '.') })).toEqual(added)
     const agent = await invoke('terminal:spawn', { kindId: 'shell', workspaceId: added.workspace.id })
-    expect(agent).toMatchObject({ cwd: root, repoRoot: null, projectRoot: root, workspaceId: added.workspace.id })
+    expect(agent).toMatchObject({ cwd: root, projectRoot: root, workspaceId: added.workspace.id })
     expect(spawnPty).toHaveBeenCalledWith('desktop', agent.id, '/bin/sh', '', root, 'shell')
     expect(mocks.state.projects).toHaveLength(1)
     expect(mocks.state.agents).toHaveLength(1)

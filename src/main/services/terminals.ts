@@ -1,20 +1,13 @@
 import { randomUUID } from 'crypto'
-import type { Agent, AttachRequest, SessionAgent, SpawnRequest, Workspace } from '../../shared/types'
+import type { Agent, AttachRequest, SpawnRequest, Workspace } from '../../shared/types'
 import { acceptsPrompt } from '../chatTools'
+import { broadcast } from '../clients'
 import { getConfig } from '../config'
-import { projectRootOf, repoRoot } from '../git'
+import { projectRootOf } from '../git'
 import { defaultShell } from '../platform'
 import { attachPty, canResume, killPty, sessionName, spawnPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { withWorkspace } from './workspaceAccess'
-
-export function sessionAgent(agent: SessionAgent, workspace: Workspace): SessionAgent {
-  return {
-    id: agent.id, workspaceId: workspace.id, kindId: agent.kindId, cwd: agent.cwd,
-    worktreePath: workspace.kind === 'worktree' ? workspace.path : undefined,
-    worktreeBranch: workspace.branch, baseSha: workspace.baseSha, createdAt: agent.createdAt
-  }
-}
 
 // Callers reserve this checkout for the duration of launch and registration.
 export async function launchTerminal(workspace: Workspace, kindId: string, clientId: string, prompt?: string): Promise<Agent> {
@@ -23,7 +16,7 @@ export async function launchTerminal(workspace: Workspace, kindId: string, clien
   if (!kind) throw new Error('Unknown agent kind: ' + kindId)
   if (prompt && !acceptsPrompt(kind)) throw new Error('Unsupported worker command')
   const cwd = workspace.path
-  const [root, projectRoot] = await Promise.all([repoRoot(cwd), projectRootOf(cwd)])
+  const projectRoot = await projectRootOf(cwd)
   const id = randomUUID()
   const title = sessionName(id, kindId, cwd)
   const shell = cfg.shell ?? defaultShell()
@@ -31,14 +24,14 @@ export async function launchTerminal(workspace: Workspace, kindId: string, clien
   if (prompt) await spawnPty(clientId, id, shell, command, cwd, kindId, prompt)
   else await spawnPty(clientId, id, shell, command, cwd, kindId)
   const createdAt = Date.now()
-  const saved = sessionAgent({ id, cwd, kindId, createdAt }, workspace)
+  const saved = { id, cwd, kindId, createdAt, workspaceId: workspace.id }
   try {
     updateState(state => ({ ...state, agents: [...state.agents, saved] }))
   } catch (error) {
-    await killPty(id)
+    await killPty(saved)
     throw error
   }
-  return { ...saved, createdAt, workspaceId: workspace.id, title, sessionName: title, repoRoot: root, projectRoot }
+  return { ...saved, title, sessionName: title, projectRoot }
 }
 
 export function spawnTerminal(req: SpawnRequest, clientId: string) {
@@ -53,7 +46,9 @@ function forgetAgent(id: string) {
 }
 
 export async function closeTerminal(id: string) {
-  await killPty(id)
+  const saved = loadState().agents.find(a => a.id === id)
+  if (!saved) return
+  await killPty(saved)
   forgetAgent(id)
 }
 
@@ -65,17 +60,19 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
   if (!kind) throw new Error('Unknown agent kind: ' + kindId)
   const title = sessionName(id, kindId, cwd)
   // Probe Git before subscribing to exits. A resume can exit immediately.
-  const [root, projectRoot] = await Promise.all([repoRoot(cwd), projectRootOf(cwd)])
+  const projectRoot = await projectRootOf(cwd)
   if (!loadState().agents.some(a => a.id === id)) return null
   const attached = await attachPty(clientId, id, kindId, cwd).catch(error => {
     if (!canResume(id, kind)) throw error
     console.error('[vide/resume] Could not attach', title, error)
     return false
   })
+  if (!loadState().agents.some(a => a.id === id)) return null
   if (!attached && !canResume(id, kind)) {
     forgetAgent(id)
+    broadcast('state:changed', null, clientId)
     return null
   }
-  return { ...saved, resumeFailed: !attached, workspaceId: saved.workspaceId!, title,
-    sessionName: title, repoRoot: root, projectRoot, createdAt: saved.createdAt ?? Date.now() }
+  return { ...saved, resumeFailed: !attached, title,
+    sessionName: title, projectRoot, createdAt: saved.createdAt ?? Date.now() }
 }

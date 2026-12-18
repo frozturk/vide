@@ -25,9 +25,9 @@ vi.mock('./litemux', () => ({
   })
 }))
 
-const { attachPty, detachAll, detachClient, liveCount, resizePty, sessionName, smallestSize, spawnPty, startTitlePoller, viewPty, writePty } = await import('./pty')
+const { attachPty, killPty, detachAll, detachClient, liveCount, resizePty, sessionName, smallestSize, spawnPty, startTitlePoller, viewPty, writePty } = await import('./pty')
 const { registerClient, unregisterClient } = await import('./clients')
-const { listSessions } = await import('./litemux')
+const { listSessions, request } = await import('./litemux')
 
 it('preserves Codex waiting status across polling, reattachment and menu keys', async () => {
   const session = { name: sessionName('question', 'codex', '/tmp'), pid: 1, title: '⚡ Working', reply: '', replyAt: 0, state: 'busy:request_user_input' }
@@ -75,8 +75,8 @@ describe('pty sizing', () => {
   })
 
   it('sizes each terminal to the clients viewing it', async () => {
-    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp')
-    await spawnPty('phone', 'a', '/bin/sh', '', '/tmp')
+    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    await spawnPty('phone', 'a', '/bin/sh', '', '/tmp', 'shell')
     viewPty('desktop', 'a')
     resizePty('desktop', 'a', 120, 40)
     resizePty('phone', 'a', 45, 30)
@@ -91,7 +91,7 @@ describe('pty sizing', () => {
   })
 
   it('leaves the size alone when nobody is viewing', async () => {
-    await spawnPty('phone', 'a', '/bin/sh', '', '/tmp')
+    await spawnPty('phone', 'a', '/bin/sh', '', '/tmp', 'shell')
     resizePty('phone', 'a', 45, 30)
     expect(resizes).toEqual([])
   })
@@ -99,7 +99,7 @@ describe('pty sizing', () => {
   it('withholds output from web clients until they view the terminal, then redraws', async () => {
     const received: string[] = []
     registerClient('web-1', (ch, payload) => ch === 'pty:data' && received.push((payload as { data: string }).data))
-    await spawnPty('web-1', 'a', '/bin/sh', '', '/tmp')
+    await spawnPty('web-1', 'a', '/bin/sh', '', '/tmp', 'shell')
     attached[0].emit('hidden output')
     expect(received).toEqual([])
     viewPty('web-1', 'a')
@@ -115,9 +115,9 @@ describe('pty sizing', () => {
       if (ch === 'pty:data') received.push((payload as { data: string }).data)
     })
     try {
-      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp')
+      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
       viewPty('remote', 'a', true)
-      await spawnPty('remote', 'a', '/bin/sh', '', '/tmp')
+      await spawnPty('remote', 'a', '/bin/sh', '', '/tmp', 'shell')
       resizePty('remote', 'a', 100, 25)
       viewPty('remote', null)
       viewPty('remote', 'a')
@@ -134,7 +134,7 @@ describe('pty sizing', () => {
   })
 
   it('drops a pending replay if the remote client has disconnected', async () => {
-    await spawnPty('remote', 'a', '/bin/sh', '', '/tmp')
+    await spawnPty('remote', 'a', '/bin/sh', '', '/tmp', 'shell')
     viewPty('remote', 'a', true)
     detachClient('remote')
     await vi.waitFor(() => expect(attached[1].killed).toBe(true))
@@ -144,8 +144,21 @@ describe('pty sizing', () => {
   it('always streams to the desktop', async () => {
     const received: string[] = []
     registerClient('desktop', (ch, payload) => ch === 'pty:data' && received.push((payload as { data: string }).data))
-    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp')
+    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
     attached[0].emit('live')
     expect(received).toEqual(['live'])
   })
+})
+
+it('uses the full session name to close an unattached terminal', async () => {
+  const agent = { id: 'unseen-id', kindId: 'shell', cwd: '/tmp/task' }
+  await killPty(agent)
+  expect(request).toHaveBeenLastCalledWith(expect.any(String), {
+    op: 'kill', name: sessionName(agent.id, agent.kindId, agent.cwd)
+  })
+})
+
+it('propagates a failed session lookup instead of forgetting the terminal', async () => {
+  vi.mocked(listSessions).mockRejectedValueOnce(new Error('timeout'))
+  await expect(attachPty('desktop', 'a', 'shell', '/tmp')).rejects.toThrow('timeout')
 })
