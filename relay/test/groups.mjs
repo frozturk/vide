@@ -63,7 +63,7 @@ function setup(t, config = access) {
   async function host(name, token) {
     const { id, code, authorization } = await start(name)
     assert.equal((await post('activate', { id, code, token })).status, 204)
-    const res = await request('/host?v=1', { authorization, upgrade: 'websocket' })
+    const res = await request('/host?v=3', { authorization, upgrade: 'websocket' })
     assert.equal(res.status, 101)
     const ws = res.webSocket
     const client = { id, authorization, messages: [], peers: null, ws, send: msg => ws.send(JSON.stringify(msg)) }
@@ -99,7 +99,7 @@ test('activation is code-bound and single-use, and an enrollment key is never a 
   assert.equal((await post('activate', { id, code, token: a })).status, 204)
   assert.equal((await post('activate', { id, code, token: b })).status, 401)
   assert.equal((await request('/api/status', { authorization })).status, 204)
-  assert.equal((await request('/host?v=1', { authorization: 'Bearer ' + a, upgrade: 'websocket' })).status, 401)
+  assert.equal((await request('/host?v=3', { authorization: 'Bearer ' + a, upgrade: 'websocket' })).status, 401)
   assert.equal((await post('leave', {}, { authorization })).status, 204)
   assert.equal((await request('/api/status', { authorization })).status, 401)
 })
@@ -121,7 +121,9 @@ test('cancellation and five incorrect codes invalidate pending enrollment', asyn
   assert.equal((await request('/api/status', { authorization: second.authorization })).status, 401)
 })
 
-test('isolates networks and only routes approved desktop requests and replies', async t => {
+const ice = { kind: 'ice', attempt: 'a'.repeat(36), candidate: 'candidate:123 1 udp 100 192.0.2.1 5555 typ host', mid: '0' }
+
+test('isolates networks and routes only signaling after a directional grant', async t => {
   const { host, admin, create } = setup(t)
   const { id: networkId, key: a } = await create('A')
   const { key: b } = await create('B')
@@ -131,17 +133,19 @@ test('isolates networks and only routes approved desktop requests and replies', 
   assert.deepEqual(other.peers, [])
   const to = studio.peers[0].session
   const from = mini.peers[0].session
-  studio.send({ t: 'peer', to, body: { t: 'overview' } })
+  studio.send({ t: 'signal', to, signal: ice })
   studio.send({ t: 'access', ids: [mini.id] })
+  await until(() => mini.peers[0].invited && studio.peers[0].granted)
+  assert.equal(mini.peers[0].granted, false)
   studio.send({ t: 'peer', to, body: { t: 'overview' } })
   studio.ws.send(Buffer.from('!' + to + 'terminal'))
-  await until(() => mini.messages.length >= 2)
-  assert.deepEqual(mini.messages[0], { t: 'peer', from, body: { t: 'overview' } })
-  assert.equal(mini.messages[1].toString(), '!' + from + 'terminal')
-  mini.send({ t: 'peer', to: from, body: { t: 'overview' } })
+  studio.send({ t: 'signal', to, signal: { ...ice, mid: 'invalid' } })
+  studio.send({ t: 'signal', to, signal: { ...ice, extra: 'private' } })
   mini.send({ t: 'peer', to: from, body: { t: 'invoke', ch: 'state:load' } })
-  await until(() => studio.messages.length)
-  assert.deepEqual(studio.messages.map(m => m.body.t), ['invoke'])
+  mini.send({ t: 'signal', to: from, signal: ice })
+  await until(() => mini.messages.length && studio.messages.length)
+  assert.deepEqual(mini.messages, [{ t: 'signal', from, signal: ice }])
+  assert.deepEqual(studio.messages, [{ t: 'signal', from: to, signal: ice }])
   assert.equal((await admin('revokeDevice', { networkId, deviceId: mini.id })).status, 204)
   await until(() => !studio.peers.length)
   assert.deepEqual(other.messages, [])
@@ -156,7 +160,7 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   assert.equal(desk.peers[0].role, 'viewer')
   assert.equal(desk.peers[0].session, '')
   const headers = { origin, cookie: viewer.cookie, upgrade: 'websocket' }
-  const path = '/i/' + desk.id + '/ws'
+  const path = '/i/' + desk.id + '/ws?v=3'
   assert.equal((await request('/host', headers)).status, 401)
   assert.equal((await request(path, headers)).status, 403)
   desk.send({ t: 'access', ids: [viewer.id] })
@@ -168,13 +172,22 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   const output = []
   ws.addEventListener('message', e => output.push(Buffer.from(e.data).toString()))
   ws.accept()
-  ws.send('hello')
+  ws.send(JSON.stringify({ t: 'invoke', ch: 'state:load' }))
+  ws.send(JSON.stringify({ t: 'signal', signal: ice }))
   await until(() => desk.messages.length === 2)
+  const stream = desk.messages[0].id
   assert.equal(desk.messages[0].viewer, viewer.id)
-  assert.equal(desk.messages[1].data, 'hello')
-  desk.ws.send(Buffer.from(desk.messages[0].id + 'terminal'))
-  await until(() => output.length)
-  assert.deepEqual(output, ['terminal'])
+  assert.deepEqual(desk.messages[1], { t: 'signal', from: stream, signal: ice })
+  desk.ws.send(Buffer.from(stream + 'terminal'))
+  desk.send({ t: 'msg', id: stream, data: 'terminal' })
+  desk.send({ t: 'signal', to: stream, signal: ice })
+  await until(() => output.length >= 2)
+  const [welcome, signal] = output.map(value => JSON.parse(value))
+  assert.equal(welcome.stream, stream)
+  assert.equal(welcome.id, viewer.id)
+  assert.deepEqual(signal, { t: 'signal', from: welcome.session, signal: ice })
+  assert.equal(output.length, 2)
+  assert.equal((await request('/i/' + desk.id + '/ws', headers)).status, 409)
   desk.send({ t: 'access', ids: [] })
   await until(() => ws.readyState > 1)
   assert.equal((await request(path, headers)).status, 403)
@@ -278,13 +291,13 @@ test('deleting a network revokes all credentials and closes live connections in 
   const unaffected = await host('home', other.key)
   desk.send({ t: 'access', ids: [viewer.id] })
   await until(async () => (await viewer.devices()).hosts[0].allowed)
-  const ws = (await request('/i/' + desk.id + '/ws', { cookie: viewer.cookie, origin, upgrade: 'websocket' })).webSocket
+  const ws = (await request('/i/' + desk.id + '/ws?v=3', { cookie: viewer.cookie, origin, upgrade: 'websocket' })).webSocket
   const closed = []
   ws.addEventListener('close', e => closed.push(['viewer', e.code]))
   desk.ws.addEventListener('close', e => closed.push(['desktop', e.code]))
   ws.accept()
-  ws.send('connected')
-  await until(() => desk.messages.some(m => m.data === 'connected'))
+  ws.send(JSON.stringify({ t: 'signal', signal: ice }))
+  await until(() => desk.messages.some(m => m.t === 'signal'))
   assert.equal((await admin('delete', { networkId, confirm: 'wrong' })).status, 400)
   assert.equal((await admin('delete', { networkId, confirm: 'Work' })).status, 204)
   await until(() => closed.length === 2)

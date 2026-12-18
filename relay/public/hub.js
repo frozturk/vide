@@ -39,7 +39,7 @@ function row(item) {
   if (item.allowed) {
     const link = document.createElement('a')
     link.href = '/i/' + item.id + '/'
-    hint.textContent = 'Connected'
+    hint.textContent = 'Ready for direct connection'
     const open = document.createElement('em')
     open.textContent = 'Open →'
     link.append(label, open)

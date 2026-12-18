@@ -1,3 +1,4 @@
+import { viewerConnection } from './viewerConnection'
 import { createApi } from '../../shared/api'
 import { decodePtyFrame } from '../../shared/ptyFrame'
 import type { VideApi } from '../../shared/types'
@@ -13,78 +14,52 @@ export interface WebConnection {
 }
 
 export function createWebApi(): { api: VideApi; connection: WebConnection; ready: Promise<void> } {
-  const url = new URL('ws', location.href)
-  url.protocol = 'wss:'
-  url.hash = ''
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
   const pending = new Map<number, Pending>()
   const openCbs: ((reconnected: boolean) => void)[] = []
   const closeCbs: (() => void)[] = []
-  let ws: WebSocket | null = null
   let seq = 0
-  let attempts = 0
   let opened = false
   let markReady: () => void = () => {}
   const ready = new Promise<void>((r) => (markReady = r))
 
-  const connect = (): void => {
-    const socket = new WebSocket(url)
-    socket.binaryType = 'arraybuffer'
-    ws = socket
-    socket.onopen = () => {
-      attempts = 0
-      const reconnected = opened
-      opened = true
-      markReady()
-      for (const cb of openCbs) cb(reconnected)
+  const write = viewerConnection(() => {
+    const reconnected = opened
+    opened = true
+    markReady()
+    for (const cb of openCbs) cb(reconnected)
+  }, () => {
+    for (const p of pending.values()) p.reject(new Error('connection lost'))
+    pending.clear()
+    if (opened) for (const cb of closeCbs) cb()
+  }, msg => {
+    if (msg instanceof Uint8Array) {
+      const frame = decodePtyFrame(msg)
+      for (const cb of listeners.get('pty:data') ?? []) cb(frame)
+      return
     }
-    socket.onmessage = (event) => {
-      if (event.data instanceof ArrayBuffer) {
-        const frame = decodePtyFrame(new Uint8Array(event.data))
-        for (const cb of listeners.get('pty:data') ?? []) cb(frame)
-        return
-      }
-      const msg = JSON.parse(event.data as string)
-      if (msg.t === 'ping') return socket.send('{"t":"pong"}')
-      if (msg.t === 'event') {
-        for (const cb of listeners.get(msg.ch) ?? []) cb(msg.payload)
-        return
-      }
-      const p = pending.get(msg.id)
-      if (!p) return
-      pending.delete(msg.id)
-      if (msg.ok) p.resolve(msg.value)
-      else p.reject(new Error(msg.error))
+    if (msg.t === 'event') {
+      for (const cb of listeners.get(msg.ch) ?? []) cb(msg.payload)
+      return
     }
-    socket.onclose = (event) => {
-      if (ws !== socket) return
-      ws = null
-      for (const p of pending.values()) p.reject(new Error('connection lost'))
-      pending.clear()
-      if (opened) for (const cb of closeCbs) cb()
-      attempts++
-      if (event.code === 4001 || attempts % 3 === 0) {
-        fetch('ping', { cache: 'no-store' })
-          .then((r) => {
-            if (r.status === 401 || r.status === 403) location.replace('/')
-          })
-          .catch(() => {})
-      }
-      setTimeout(connect, Math.min(5000, 300 * 2 ** Math.min(attempts, 5)))
-    }
-  }
+    const p = pending.get(msg.id)
+    if (!p) return
+    pending.delete(msg.id)
+    if (msg.ok) p.resolve(msg.value)
+    else p.reject(new Error(msg.error))
+  })
 
   const invoke = (ch: string, arg?: unknown): Promise<any> =>
     new Promise((resolve, reject) => {
-      if (ws?.readyState !== WebSocket.OPEN) return reject(new Error('connection lost'))
       const id = ++seq
       pending.set(id, { resolve, reject })
-      ws.send(JSON.stringify({ t: 'invoke', id, ch, arg }))
+      if (!write({ t: 'invoke', id, ch, arg })) {
+        pending.delete(id)
+        reject(new Error('connection lost'))
+      }
     })
 
-  const send = (ch: string, arg: unknown): void => {
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'send', ch, arg }))
-  }
+  const send = (ch: string, arg: unknown): void => { write({ t: 'send', ch, arg }) }
 
   const on = (ch: string, cb: (payload: any) => void): (() => void) => {
     const set = listeners.get(ch) ?? new Set()
@@ -105,7 +80,6 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
     clipboardReadText: async () => navigator.clipboard?.readText?.().catch(() => '') ?? ''
   }
 
-  connect()
   return {
     api,
     connection: {

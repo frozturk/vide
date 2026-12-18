@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PairDevice } from './PairDevice'
 import { useStore } from '../store'
 import type { AgentKind, Config, WebInfo } from '../../../shared/types'
 
@@ -258,11 +259,11 @@ function RemoteAccess(): React.JSX.Element {
         <p className="mt-1 text-xs text-zinc-500">This computer · <code className="select-all">{info.id}</code></p>
         {info.state !== 'revoked' && <>
           <h4 className="mt-4 border-t border-zinc-800 pt-3 text-sm font-medium">Devices allowed to control this computer</h4>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-400">Check the device ID before allowing shell and chat access. Changes apply immediately and only in this direction.</p>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-400">Allow a device to start pairing. Compare codes on both devices before granting shell and chat access. Access is one-way.</p>
           {online && machines.length < 2 && <p className="mt-3 text-xs text-zinc-500">Open the relay URL on your phone or enroll another desktop to see it here.</p>}
-          {machines.filter((m) => m.id !== 'local').map(m => <label key={m.id} className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg bg-zinc-900 px-3 py-2">
+          {machines.filter((m) => m.id !== 'local').map(m => <div key={m.id}><label className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg bg-zinc-900 px-3 py-2">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{m.name} <span className="text-xs text-zinc-500">{m.role === 'viewer' ? 'Viewer' : m.status === 'offline' ? 'Offline' : 'Desktop'}</span></span>
+              <span className="block truncate text-sm">{m.name} <span className="text-xs text-zinc-500">{m.role === 'viewer' ? 'Viewer' : m.status === 'offline' && !Object.keys(m.links ?? {}).length ? 'Offline' : 'Desktop'}</span></span>
               <code className="block truncate text-xs text-zinc-500">{m.id}</code>
             </span>
             <span className="text-xs text-zinc-400">{m.allowed ? 'Allowed' : 'Allow'}</span>
@@ -271,7 +272,12 @@ function RemoteAccess(): React.JSX.Element {
                 setError('')
                 void window.machines?.allow(m.id, e.target.checked).catch(() => setError('Could not save access. Try again.'))
               }} />
-          </label>)}
+          </label>
+          {Object.entries(m.links ?? {}).map(([route, link]) => <PairDevice key={route} link={link}
+            confirm={() => void window.machines?.pair(route, 'confirm', link.code)}
+            reject={() => void window.machines?.pair(route, 'reject')}
+            retry={() => void window.machines?.pair(route, 'retry')} />)}
+          </div>)}
         </>}
         <div className="mt-4 flex justify-end text-xs">
           <button className="text-red-400" disabled={busy} onClick={() => {

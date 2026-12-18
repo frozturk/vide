@@ -42,10 +42,24 @@ orphaned sessions on startup.
 | Terminal connection | `litemux.dev.json` | `litemux.json` |
 | Workspace state | `state.dev.json` | `state.json` |
 | Browser control | `browser-control.dev.json` | `browser-control.json` |
-| Relay enrollment | `relay.dev.json` | `relay.json` |
+| Relay enrollment | `relay-v3.dev.json` | `relay-v3.json` |
 
 Development and production keep their terminal sessions and browser partitions
 separate. Both use the same [agent configuration and hook locations](workspaces.md#configuration).
+
+## WebRTC verification
+
+Run the following from the repository root to pair two temporary Electron peers,
+transfer large text and binary messages, and reconnect with pinned keys. This uses
+the built sandbox preload and real WebRTC, including the configured STUN server.
+
+```sh
+npm run build
+npx esbuild scripts/rtc-smoke.ts --platform=node --external:electron --bundle --outfile=out/main/rtc-smoke.cjs
+npx electron out/main/rtc-smoke.cjs
+```
+
+Run `npm test` in `relay/` to exercise local signaling and revocation with Miniflare.
 
 ## Releases
 

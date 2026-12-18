@@ -15,6 +15,7 @@ const machines: MachineApi = {
   current: remote || 'local',
   list: () => ipcRenderer.invoke('machines:list'),
   allow: (id, enabled) => ipcRenderer.invoke('machines:allow', id, enabled),
+  pair: (route, action, code) => ipcRenderer.invoke('machines:pair', route, action, code),
   select: (target) => ipcRenderer.invoke('machines:select', target),
   ready: () => ipcRenderer.send('machines:ready'),
   failed: () => ipcRenderer.send('machines:failed'),

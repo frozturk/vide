@@ -5,13 +5,14 @@ import { hostname } from 'os'
 import { join } from 'path'
 import type { WebInfo } from '../shared/types'
 import { connectRelay, type RelayIdentity } from './relay'
+import { makeKeys } from './deviceKeys'
 import { runtimeStateFile } from './runtime'
 
 let info: WebInfo = { state: 'disconnected' }
 let active: RelayIdentity | undefined
 let disconnect: (() => void) | undefined
 let pending: { controller: AbortController; identity?: RelayIdentity } | undefined
-const file = () => join(app.getPath('userData'), runtimeStateFile('relay'))
+const file = () => join(app.getPath('userData'), runtimeStateFile('relay-v3'))
 export const webInfo = (): WebInfo => info
 
 export function relayOrigin(input: string): string {
@@ -52,7 +53,7 @@ export async function restoreEnrollment() {
     await requireEncryption()
     const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))
     const saved: RelayIdentity = JSON.parse(result)
-    if (relayOrigin(saved.base) !== saved.base || !/^[a-f0-9]{32}$/.test(saved.id) || !/^[a-f0-9]{64}$/.test(saved.secret)) throw new Error()
+    if (!saved.key || !saved.privateKey || relayOrigin(saved.base) !== saved.base || !/^[a-f0-9]{32}$/.test(saved.id) || !/^[a-f0-9]{64}$/.test(saved.secret)) throw new Error()
     if (shouldReEncrypt) persist(await safeStorage.encryptStringAsync(result))
     start(saved)
   } catch { info = { state: 'error', error: 'Could not unlock this device. Check your OS key store and restart Vide.' } }
@@ -100,7 +101,7 @@ export async function enrollDesktop(input: string) {
     if (!res.ok) throw new Error('Check the relay address and enrollment configuration.')
     const { id, code } = await res.json() as { id: string; code: string }
     if (!/^[a-f0-9]{32}$/.test(id) || !/^[A-F0-9]{8}$/.test(code)) throw new Error('Invalid enrollment response.')
-    const identity = { base, id, secret }
+    const identity = { base, id, secret, ...await makeKeys() }
     const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(identity))
     signal.throwIfAborted()
     pending.identity = identity

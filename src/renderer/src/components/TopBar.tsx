@@ -124,6 +124,7 @@ export function TopBar(): React.JSX.Element {
         <div style={{ width: nativeWindow && /mac/i.test(navigator.platform) ? 88 : 14, flexShrink: 0 }} />
       )}
       <MachineBadge />
+      {!nativeWindow && active && <span className="mr-2 text-[10px] font-medium text-emerald-400" title="Connected directly over WebRTC">P2P</span>}
 
       <div className="flex min-w-0 flex-1 items-center gap-3 h-full">
         {workspace ? (

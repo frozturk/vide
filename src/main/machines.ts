@@ -3,7 +3,7 @@ import { readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { Destination, Machine, MachineOverview } from '../shared/machines'
 import { MachineConnection } from './machineConnection'
-import { setRelayGroup } from './relay'
+import { setRelayGroup, type PairAction } from './relay'
 import { runtimeStateFile } from './runtime'
 
 interface Guest { view: WebContentsView; wc: WebContents; ready: boolean }
@@ -23,6 +23,7 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     renameSync(file + '.tmp', file)
     grants = updated
   }
+  let pair: ((route: string, action: PairAction, code?: string) => void) | undefined
   let permit: ((ids: string[]) => void) | undefined
   const guests = new Map<string, Guest>()
   const local: Machine = { id: LOCAL, name: 'This computer', status: 'online' }
@@ -96,7 +97,8 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     if (guest && !guest.wc.isDestroyed()) guest.wc.close()
   }
   setRelayGroup({
-    scope(key) {
+    scope(key, action) {
+      pair = action
       scope = key
       grants.clear()
       delete local.overview
@@ -149,6 +151,23 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
       publish()
       void refreshLocal()
     },
+    link(id, route, state) {
+      const client = connections.get(id)
+      if (!client || (client.peer.role !== 'viewer' && client.peer.session !== route)) return
+      const links = client.machine.links ??= {}
+      if (state) links[route] = state
+      else delete links[route]
+      if (client.peer.role !== 'viewer') {
+        if (state?.status === 'direct') {
+          if (client.machine.status === 'offline') client.machine.status = 'locked'
+          if (local.overview) client.publish(local.overview)
+        } else if (state?.status !== 'reconnecting') {
+          client.disconnected()
+          if (!state || state.status === 'changed' || state.status === 'rejected') dispose(id)
+        }
+      }
+      publish()
+    },
     receive(session, body) {
       for (const client of connections.values()) {
         if (session && client.peer.session === session) return client.receive(body)
@@ -186,6 +205,10 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
   ipcMain.handle('machines:list', (e) => {
     if (!owner(e.sender)) throw new Error('Unknown machine view')
     return list()
+  })
+  ipcMain.handle('machines:pair', (e, route: string, action: PairAction, code?: string) => {
+    if (owner(e.sender) !== LOCAL || !pair || !scope) throw new Error('Pair devices on this computer')
+    pair(route, action, code)
   })
   ipcMain.handle('machines:allow', (e, id: string, enabled: boolean) => {
     if (owner(e.sender) !== LOCAL || !scope || typeof enabled !== 'boolean') throw new Error('Change access on this computer')

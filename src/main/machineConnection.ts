@@ -27,7 +27,7 @@ function readOverview(value: MachineOverview): MachineOverview {
   }
 }
 
-// A logical client in each direction over the existing host connection.
+// A logical client in each direction over the verified data channel.
 // A new relay socket gets a new session and cannot inherit pending work.
 export class MachineConnection {
   private sequence = 0
@@ -104,6 +104,14 @@ export class MachineConnection {
 
   send(ch: string, arg: unknown): void {
     if (!this.closed && this.machine.status === 'online') this.write({ t: 'send', ch, arg })
+  }
+
+  disconnected(): void {
+    this.server?.close()
+    this.server = undefined
+    this.machine.status = 'offline'
+    delete this.machine.overview
+    this.cancelPending()
   }
 
   close(): void {

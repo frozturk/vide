@@ -1,3 +1,4 @@
+import type { LinkState } from './pairing'
 import { sidebarWorkspaces } from './sidebar'
 import type { AgentStatus, PersistedState, SessionAgent } from './types'
 
@@ -16,6 +17,7 @@ export interface Machine {
   role?: 'desktop' | 'viewer'
   allowed?: boolean
   overview?: MachineOverview
+  links?: Record<string, LinkState>
 }
 
 export interface Destination {
@@ -29,6 +31,7 @@ export interface MachineApi {
   current: string
   list(): Promise<Machine[]>
   allow(id: string, enabled: boolean): Promise<void>
+  pair(route: string, action: 'confirm' | 'reject' | 'retry', code?: string): Promise<void>
   select(target: Destination): Promise<void>
   onList(cb: (machines: Machine[]) => void): () => void
   onSelect(cb: (target: Destination) => void): () => void

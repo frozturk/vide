@@ -55,7 +55,7 @@ it('uses a browser code, persists only encrypted identity and restores without g
   expect(mock.mock.calls[0][1].body).not.toContain(identity.secret)
   expect(fixture.open).toHaveBeenCalledWith(base + '/activate#' + id)
   expect(webInfo()).toEqual({ base, id, state: 'online' })
-  expect(readFileSync(join(fixture.dir, 'relay.json'), 'utf8')).not.toContain(identity.secret)
+  expect(readFileSync(join(fixture.dir, 'relay-v3.json'), 'utf8')).not.toContain(identity.secret)
   stopRelay()
   await restoreEnrollment()
   expect(fixture.connect).toHaveBeenCalledTimes(2)
