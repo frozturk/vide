@@ -250,6 +250,8 @@ async function bootstrap(): Promise<void> {
     if (runtime.viewer && selectedId && !chatScope) activateVisual(selectedId)
   })
   await restoring
+  // The host may deliver a worker destination immediately after machines:ready.
+  if (runtime.remoteDesktop) await chatReady
   if (!runtime.local) window.vide.ptySync()
   installMachines(refreshRemote)
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)

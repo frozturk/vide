@@ -56,7 +56,7 @@ exec /bin/cat
       send: (_, __, client) => viewPty(client, id)
     })
     const peer = openRemoteClient((msg) => {
-      if (msg instanceof Uint8Array) remote += new TextDecoder().decode(decodePtyFrame(msg).data)
+      if (msg instanceof Uint8Array) remote += new TextDecoder().decode(decodePtyFrame(msg)!.data)
     }, deviceId)
     try {
       await peer.receive({ t: 'invoke', id: 1, ch: 'terminal:spawn' })

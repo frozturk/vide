@@ -351,10 +351,11 @@ export function startTitlePoller(save: (titles: ReadonlyMap<string, string>) => 
 }
 
 export function describeWorker(agent: SessionAgent) {
-  const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exit && e.p.connected)
+  const attachments = [...(ptys.get(agent.id)?.values() ?? [])].filter((e) => e.alive && !e.exit)
+  const live = attachments.some((e) => e.p.connected)
   const status = live ? parseState(lastStates.get(agent.id) ?? '', agent.kindId) : null
   return {
-    state: status?.state ?? (live ? 'unknown' : 'offline'),
+    state: status?.state ?? (live ? 'unknown' : attachments.length ? 'disconnected' : 'offline'),
     activity: status?.activity,
     reply: lastReplies.get(agent.id)?.text,
     replyAt: lastReplies.get(agent.id)?.at

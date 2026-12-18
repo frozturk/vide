@@ -178,7 +178,7 @@ export type Invoke = <K extends keyof Requests>(
 // Keep the parser and handler indexed by the same channel, including when
 // the channel name was received dynamically from Electron or WebRTC.
 const parsers: { [K in keyof Requests]: { input: Parser<Payloads[K]>; output: Parser<Results[K]> } } = requests
-export function parseInput<K extends Channel>(key: K, value: unknown): Payloads[K] {
+export function parseInput<K extends keyof Requests>(key: K, value: unknown): Payloads[K] {
   return parsers[key].input.parse(value)
 }
 export function parseResult<K extends keyof Requests>(key: K, value: unknown): Results[K] {

@@ -87,9 +87,11 @@ it('forwards only metadata requests from a guest before activation and while hid
     send(guest, 'pty:sync', null)
     expect(write).toHaveBeenCalledExactlyOnceWith(peer.session, { t: 'send', ch: 'pty:sync', arg: null })
   }
-  await select({ sender }, { machine: peer.id })
+  const destination = { machine: peer.id, worker: 'agent', chat: 'all' }
+  await select({ sender }, destination)
   check()
   fixture.listeners.get('machines:ready')!(guest)
+  expect(fixture.guest.send).toHaveBeenLastCalledWith('machines:selected', destination)
   await select(guest, { machine: 'local' })
   check()
 })
