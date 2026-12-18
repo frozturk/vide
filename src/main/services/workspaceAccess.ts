@@ -1,3 +1,4 @@
+import { lstatSync } from 'fs'
 import { resolve } from 'path'
 
 // Reserve a checkout across awaits (including lifecycle approvals). Other
@@ -11,6 +12,12 @@ function key(path: string) {
 
 export function samePath(a: string, b: string): boolean {
   return key(a) === key(b)
+}
+
+// A missing checkout leaves only the inventory record. Propagate permission
+// and other filesystem errors so they never cause a record to be discarded.
+export function checkoutMissing(path: string) {
+  return !lstatSync(path, { throwIfNoEntry: false })
 }
 
 export function inUse(path: string): boolean {

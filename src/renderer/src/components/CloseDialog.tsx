@@ -49,8 +49,9 @@ function DeleteWorkspace({
             Remove <span className="font-medium text-zinc-100">{workspace.name}</span> and stop all of its terminals?
           </p>
           <p className={dialog.dirty ? 'text-amber-400' : 'text-zinc-400'}>
-            This permanently deletes all files in this workspace, including ignored files and anything created by
-            teardown.
+            {dialog.missing
+              ? 'The checkout is missing. Vide will remove the saved workspace and leave its branch alone.'
+              : 'This permanently deletes all files in this workspace, including ignored files and anything created by teardown.'}
           </p>
           {dialog.hasOwnCommits && (
             <label className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2 text-xs text-zinc-400">

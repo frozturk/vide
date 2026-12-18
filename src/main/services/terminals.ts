@@ -14,6 +14,12 @@ function projectRootFor(workspaceId: string, cwd: string) {
   return projects.find((p) => p.id === projectId)?.rootPath ?? cwd
 }
 
+export function requireProvider(kindId: string) {
+  const kind = getConfig().agentKinds.find((k) => k.id === kindId)
+  if (!kind) throw new Error('Unknown agent kind: ' + kindId)
+  return kind
+}
+
 // Callers reserve this checkout for the duration of launch and registration.
 export async function launchTerminal(
   workspace: Workspace,
@@ -21,15 +27,13 @@ export async function launchTerminal(
   clientId: string,
   prompt?: string
 ): Promise<Agent> {
-  const cfg = getConfig()
-  const kind = cfg.agentKinds.find((k) => k.id === kindId)
-  if (!kind) throw new Error('Unknown agent kind: ' + kindId)
+  const kind = requireProvider(kindId)
   if (prompt && !acceptsPrompt(kind)) throw new Error('Unsupported worker command')
   const cwd = workspace.path
   const projectRoot = projectRootFor(workspace.id, cwd)
   const id = randomUUID()
   const title = kind?.name || kindId
-  const shell = cfg.shell ?? defaultShell()
+  const shell = getConfig().shell ?? defaultShell()
   const command = kind.command.trim()
   if (prompt) await spawnPty(clientId, id, shell, command, cwd, kindId, prompt)
   else await spawnPty(clientId, id, shell, command, cwd, kindId)

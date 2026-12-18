@@ -16,8 +16,8 @@ import { defaultShell } from '../platform'
 import { killPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { parseReferences } from '../taskReferences'
-import { launchTerminal } from './terminals'
-import { duringCreation, inUse, samePath, withWorkspace } from './workspaceAccess'
+import { launchTerminal, requireProvider } from './terminals'
+import { checkoutMissing, duringCreation, inUse, samePath, withWorkspace } from './workspaceAccess'
 
 type Busy = (id: string) => boolean
 const shell = () => getConfig().shell || defaultShell()
@@ -28,7 +28,14 @@ function projectFor(id: string) {
   return project
 }
 
+function registeredAt(path: string) {
+  const matches = loadState().workspaces.filter((w) => samePath(w.path, path))
+  if (matches.length > 1) throw new Error('Multiple workspaces refer to this checkout')
+  return matches[0]
+}
+
 function register(workspace: Workspace) {
+  if (registeredAt(workspace.path)) throw new Error('Checkout is already managed')
   projectFor(workspace.projectId)
   updateState((s) => ({ ...s, workspaces: [...s.workspaces, workspace] }))
 }
@@ -66,11 +73,18 @@ async function prepareWorkspace(
   owner?: string,
   chat?: ScriptChat
 ) {
+  requireProvider(req.kindId)
   const references = parseReferences(req.references)
   const project = projectFor(req.projectId)
   if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
   const setup = await prepareScript('setup', project.rootPath, req.name, shell(), client, chat)
-  const wt = await createWorktree(project.rootPath, 'workspace', req.name, req.baseBranch)
+  const wt = await createWorktree(
+    project.rootPath,
+    'workspace',
+    req.name,
+    req.baseBranch,
+    (path) => inUse(path) || !!registeredAt(path)
+  )
   return withWorkspace(wt.path, async () => {
     const workspace: Workspace = {
       id: randomUUID(),
@@ -116,7 +130,7 @@ export async function listOrphans(cwd: string, hasWorker: Busy) {
 // every approval, while holding the same reservation used by adoption.
 async function checkOrphan(cwd: string, path: string, hasWorker: Busy) {
   const candidate = (await orphanWorktrees(cwd, [])).find((w) => samePath(w.path, path))
-  const existing = loadState().workspaces.find((w) => samePath(w.path, path))
+  const existing = registeredAt(path)
   if (!candidate || (existing && active(existing, hasWorker)))
     throw new Error('Worktree is already managed or is not a Vide worktree')
   return { candidate, existing }
@@ -124,6 +138,7 @@ async function checkOrphan(cwd: string, path: string, hasWorker: Busy) {
 
 export function adoptWorkspace(req: WorkspaceAdoptRequest, client: string, hasWorker: Busy) {
   return withWorkspace(req.path, async () => {
+    requireProvider(req.kindId)
     const project = projectFor(req.projectId)
     if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
     const { candidate, existing } = await checkOrphan(project.rootPath, req.path, hasWorker)
@@ -188,16 +203,20 @@ export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: strin
   if (workspace.kind === 'main') throw new Error('The Main workspace cannot be deleted')
   return withWorkspace(workspace.path, async () => {
     if (busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
-    await teardown(workspace.path, client)
+    if (registeredAt(workspace.path) !== workspace) throw new Error('Workspace no longer exists')
+    const missing = checkoutMissing(workspace.path)
+    if (!missing) await teardown(workspace.path, client)
     if (!loadState().workspaces.includes(workspace)) throw new Error('Workspace changed during teardown')
     for (const agent of loadState().agents.filter((a) => a.workspaceId === workspace.id)) await killPty(agent)
-    const result = await removeWorktree({
-      path: workspace.path,
-      branch: workspace.branch,
-      cleanupBase: workspace.baseSha,
-      force: true,
-      deleteBranch: req.deleteBranch
-    })
+    const result = missing
+      ? { branchKept: !!workspace.branch }
+      : await removeWorktree({
+          path: workspace.path,
+          branch: workspace.branch,
+          cleanupBase: req.branchAction === 'auto' ? workspace.baseSha : undefined,
+          force: true,
+          deleteBranch: req.branchAction === 'delete'
+        })
     forget(workspace)
     return result
   })

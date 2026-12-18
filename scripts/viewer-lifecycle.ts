@@ -246,8 +246,8 @@ export async function viewerLifecycle() {
     assert(attachments.every((id) => id === 'shell-0'))
     await evaluate('checkDeletionDialogs()')
     assert.deepEqual(deletions, [
-      { workspaceId: 'first', deleteBranch: false },
-      { workspaceId: 'second', deleteBranch: false }
+      { workspaceId: 'first', branchAction: 'keep' },
+      { workspaceId: 'second', branchAction: 'auto' }
     ])
     assert(permit)
     permit([])

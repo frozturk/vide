@@ -87,8 +87,8 @@ export const channels = {
   'terminal:kill': command('terminalKill', obj({ agentId: text }), empty, 'state:changed'),
   'git:worktreeStatus': command(
     'worktreeStatus',
-    obj({ path: text, baseSha: text.optional() }),
-    obj({ dirty: bool, hasOwnCommits: bool })
+    obj({ workspaceId: text }),
+    obj({ dirty: bool, hasOwnCommits: bool, missing: bool.optional() })
   ),
   'state:load': command('stateLoad', empty, schema.state),
   'project:add': command(
@@ -118,7 +118,7 @@ export const channels = {
   ),
   'workspace:delete': command(
     'workspaceDelete',
-    obj({ workspaceId: text, deleteBranch: bool }),
+    obj({ workspaceId: text, branchAction: z.enum(['keep', 'auto', 'delete']) }),
     obj({ branchKept: bool }),
     'state:changed'
   ),

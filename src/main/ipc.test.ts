@@ -226,7 +226,7 @@ describe('folder projects', () => {
       expect(prepared).toBe('prepared')
       expect(workspace.name).toBe('test')
       expect(spawnPty).toHaveBeenCalledTimes(1)
-      const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, deleteBranch: false })
+      const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, branchAction: 'auto' })
       await expect(remove()).rejects.toThrow('teardown failed')
       expect(prompts.at(-1)).toContain('teardown-error')
       expect(existsSync(workspace.path)).toBe(true)
@@ -241,6 +241,45 @@ describe('folder projects', () => {
       expect(answers).toHaveLength(0)
     }
   )
+
+  it('reserves saved paths until forgotten and refuses ambiguous checkout ownership', async () => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+    git('init', '-b', 'main')
+    git('-c', 'user.name=Vide', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-m', 'base')
+    const { project } = await invoke('project:add', { path: root })
+    const create = (kindId = 'shell') => invoke('workspace:create', { projectId: project.id, kindId, name: 'repeat' })
+    await expect(create('removed')).rejects.toThrow('Unknown agent')
+    expect(existsSync(join(root, '.vide'))).toBe(false)
+    const { workspace } = await create()
+    git('worktree', 'remove', workspace.path)
+    git('branch', '-D', workspace.branch)
+    const { workspace: next } = await create()
+    expect(next.name).toBe('repeat-2')
+    const remove = (workspaceId: string) => invoke('workspace:delete', { workspaceId, branchAction: 'auto' })
+    expect(await invoke('git:worktreeStatus', { workspaceId: workspace.id })).toMatchObject({ missing: true })
+    await remove(workspace.id)
+    expect(mocks.state.workspaces.map((w) => w.id)).not.toContain(workspace.id)
+    expect(existsSync(next.path)).toBe(true)
+    mocks.state.workspaces.push({ ...next, path: next.path + '/.', id: 'other' })
+    await expect(remove(next.id)).rejects.toThrow('Multiple workspaces')
+    expect(existsSync(next.path)).toBe(true)
+  })
+
+  it('checks the named branch and honors explicit keep even when the branch is at its starting point', async () => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'vide@example.test')
+    git('config', 'user.name', 'Vide Test')
+    git('commit', '--allow-empty', '-m', 'base')
+    const { project } = await invoke('project:add', { path: root })
+    const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'test' })
+    git('-C', workspace.path, 'switch', '-c', 'another')
+    git('-C', workspace.path, 'commit', '--allow-empty', '-m', 'moved')
+    const workspaceId = workspace.id
+    expect(await invoke('git:worktreeStatus', { workspaceId })).toMatchObject({ hasOwnCommits: false })
+    expect(await invoke('workspace:delete', { workspaceId, branchAction: 'keep' })).toEqual({ branchKept: true })
+    expect(git('rev-parse', workspace.branch)).toBe(workspace.baseSha)
+  })
 
   it.each([
     { commit: false, detach: false, approve: false, kept: false },
@@ -261,7 +300,11 @@ describe('folder projects', () => {
       git('-C', workspace.path, 'commit', '-m', 'save work')
     }
     if (detach) git('-C', workspace.path, 'checkout', '--quiet', '--detach', workspace.baseSha)
-    const result = await invoke('workspace:delete', { workspaceId: workspace.id, deleteBranch: approve })
+    expect(await invoke('git:worktreeStatus', { workspaceId: workspace.id })).toMatchObject({ hasOwnCommits: commit })
+    const result = await invoke('workspace:delete', {
+      workspaceId: workspace.id,
+      branchAction: approve ? 'delete' : commit ? 'keep' : 'auto'
+    })
     expect(result.branchKept).toBe(kept)
     expect(git('branch', '--list', workspace.branch).length > 0).toBe(kept)
   })
@@ -406,7 +449,7 @@ it('rejects invalid IPC payloads before dispatch or notification', async () => {
   const listener = vi.fn()
   registerClient('viewer', listener)
   try {
-    await expect(invoke('workspace:delete', { workspaceId: 'w', deleteBranch: 'false' })).rejects.toThrow()
+    await expect(invoke('workspace:delete', { workspaceId: 'w', branchAction: 'false' })).rejects.toThrow()
     await expect(invoke('git:deleteOrphan', { path: root, force: true })).rejects.toThrow()
     expect(listener).not.toHaveBeenCalled()
   } finally {
@@ -417,8 +460,8 @@ it('rejects invalid IPC payloads before dispatch or notification', async () => {
 it('limits remote diffs by escaped UTF-8 bytes without cutting patches or changing local results', () => {
   const small = { path: 'a', status: 'modified' as const, hunks: '+ok' }
   const large = { ...small, path: 'b', hunks: '🌍\n"'.repeat(100) }
-  const result = { kind: 'ok' as const, files: [large, small], truncated: 2 }
-  expect(remoteDiff(result, JSON.stringify(large).length)).toEqual({ kind: 'ok', files: [small], truncated: 3 })
+  const result = { kind: 'ok' as const, base: 'HEAD', basis: 'head' as const, files: [large, small], truncated: 2 }
+  expect(remoteDiff(result, JSON.stringify(large).length)).toEqual({ ...result, files: [small], truncated: 3 })
   expect(result.files).toHaveLength(2)
-  expect(remoteDiff(result, 1)).toEqual({ kind: 'ok', files: [], truncated: 4 })
+  expect(remoteDiff(result, 1)).toEqual({ ...result, files: [], truncated: 4 })
 })

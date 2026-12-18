@@ -167,7 +167,10 @@ describe('workspace worktrees', () => {
       )
       expect(local.baseSha).toBe(execFileSync('git', ['rev-parse', 'main'], { cwd: root, encoding: 'utf8' }).trim())
       expect(remote.baseSha).not.toBe(local.baseSha)
-      expect(await worktreeStatus(remote.path, remote.baseSha)).toEqual({ dirty: false, hasOwnCommits: false })
+      expect(await worktreeStatus(remote.path, remote.baseSha, remote.branch)).toEqual({
+        dirty: false,
+        hasOwnCommits: false
+      })
       const beforeBranches = await listBranches(root)
       const before = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8' })
       await expect(createWorktree(root, 'workspace', 'missing-base', 'deleted-branch')).rejects.toThrow(
@@ -195,19 +198,22 @@ describe('workspace worktrees', () => {
     expect(second.name).toBe('auth-feature-2')
     expect(await checkoutStatus(first.path)).toMatchObject({ branch: first.branch, dirty: false })
     expect(await checkoutStatus(second.path)).toMatchObject({ branch: second.branch, dirty: false })
-    expect(await worktreeStatus(first.path, first.baseSha)).toEqual({ dirty: false, hasOwnCommits: false })
+    expect(await worktreeStatus(first.path, first.baseSha, first.branch)).toEqual({
+      dirty: false,
+      hasOwnCommits: false
+    })
 
     git(first.path, 'config', 'status.showUntrackedFiles', 'no')
     writeFileSync(join(first.path, '.env.local'), 'private')
     writeFileSync(join(root, '.git/info/exclude'), '.env.local\n')
-    expect((await worktreeStatus(first.path, first.baseSha)).dirty).toBe(true)
+    expect((await worktreeStatus(first.path, first.baseSha, first.branch)).dirty).toBe(true)
     rmSync(join(first.path, '.env.local'))
     git(first.path, 'config', '--unset', 'status.showUntrackedFiles')
     writeFileSync(join(first.path, 'README.md'), 'changed\n')
-    expect((await worktreeStatus(first.path, first.baseSha)).dirty).toBe(true)
+    expect((await worktreeStatus(first.path, first.baseSha, first.branch)).dirty).toBe(true)
     git(first.path, 'add', 'README.md')
     git(first.path, 'commit', '-m', 'change')
-    expect(await worktreeStatus(first.path, first.baseSha)).toEqual({ dirty: false, hasOwnCommits: true })
+    expect(await worktreeStatus(first.path, first.baseSha, first.branch)).toEqual({ dirty: false, hasOwnCommits: true })
 
     const removed = await removeWorktree({ path: first.path, branch: first.branch, force: false, deleteBranch: false })
     expect(removed.branchKept).toBe(true)
@@ -259,7 +265,21 @@ it('reviews only the worker changes when the selected base differs from Main', a
     git(wt.path, 'add', 'worker.txt')
     git(wt.path, 'commit', '-m', 'worker')
     const diff = await getDiff(wt.path, undefined, false, true, wt.baseSha)
-    expect(diff).toMatchObject({ kind: 'ok', files: [{ path: 'worker.txt' }] })
+    expect(diff).toMatchObject({
+      kind: 'ok',
+      basis: 'starting-commit',
+      base: wt.baseSha,
+      files: [{ path: 'worker.txt' }]
+    })
+    for (const missing of [undefined, 'a'.repeat(40)]) {
+      expect(await getDiff(wt.path, undefined, false, true, missing)).toMatchObject({
+        kind: 'ok',
+        basis: 'merge-base',
+        files: [{ path: 'release.txt' }, { path: 'worker.txt' }]
+      })
+    }
+    expect(await getDiff(wt.path)).toMatchObject({ basis: 'head', files: [] })
+    expect(await getDiff(root, undefined, false, true)).toMatchObject({ basis: 'working-tree-only' })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
