@@ -1,3 +1,4 @@
+import { withWorkspace } from './services/workspaceAccess'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -391,8 +392,13 @@ it('continues the same Codex thread on a worker card and back in the terminal', 
     reply: 'previous response'
   })
   expect(snap.jobs[0]).not.toHaveProperty('threadId')
+  await withWorkspace(state.workspaces[0].path, async () => {
+    await expect(service.workerSend('one', 'one', 'during teardown')).rejects.toThrow('Workspace operation in progress')
+    expect(run).not.toHaveBeenCalled()
+  })
   const started = pendingTurn()
   await service.workerSend('one', 'one', 'continue')
+  expect(service.busy('one')).toBe(true)
   const turn = await started
   expect(turn).toMatchObject({ worker: true, threadId: 'original', prompt: 'continue' })
   await expect(service.switchMode('one', 'one', 'terminal')).rejects.toThrow()

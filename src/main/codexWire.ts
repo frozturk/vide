@@ -79,7 +79,9 @@ export const command = z.object({
   cwd: text.nullish(),
   additionalPermissions: z.null().optional(),
   networkApprovalContext: z.null().optional(),
-  availableDecisions: text.array().nullish()
+  // Structured alternatives can accompany a one-time acceptance. The
+  // request handler only ever selects the exact string 'accept' or 'decline'.
+  availableDecisions: z.union([text, record]).array().nullish()
 })
 export const completed = thread.extend({ status: text, error })
 export const started = z.object({ type: text, server: text.optional(), tool: text.optional() })

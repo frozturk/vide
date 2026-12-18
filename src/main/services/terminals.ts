@@ -63,18 +63,18 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
   if (!saved) return null
   const { id, kindId, cwd } = saved
   const kind = getConfig().agentKinds.find((k) => k.id === kindId)
-  if (!kind) throw new Error('Unknown agent kind: ' + kindId)
+  // A live session can still be attached and closed after its provider is removed.
   const title = sessionName(id, kindId, cwd)
   // Probe Git before subscribing to exits. A resume can exit immediately.
   const projectRoot = await projectRootOf(cwd)
   if (!loadState().agents.some((a) => a.id === id)) return null
   const attached = await attachPty(clientId, id, kindId, cwd).catch((error) => {
-    if (!canResume(id, kind)) throw error
+    if (!kind || !canResume(id, kind)) throw error
     console.error('[vide/resume] Could not attach', title, error)
     return false
   })
   if (!loadState().agents.some((a) => a.id === id)) return null
-  if (!attached && !canResume(id, kind)) {
+  if (!attached && (!kind || !canResume(id, kind))) {
     forgetAgent(id)
     broadcast('state:changed', null, clientId)
     return null

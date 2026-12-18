@@ -1,3 +1,4 @@
+import { samePath, withWorkspace } from './services/workspaceAccess'
 import type { ChatApproval, ChatSettings, ChatUpdate, Job } from '../shared/chat'
 import type { SessionAgent, Workspace } from '../shared/types'
 import type { ChatProvider } from './chatProvider'
@@ -97,25 +98,27 @@ export class ChatJobs {
         if (result.agent) this.track(group, result.agent, result.workspace, prompt, settings, managed, 0)
         return result
       },
-      send: async (agent, prompt) => {
-        const workspace = (await this.workers.state()).workspaces.find((w) => w.id === agent.workspaceId)
-        if (this.switching.has(agent.id)) throw new Error('Switch in progress')
-        if (!workspace) throw new Error('Workspace no longer exists')
-        if (otherJobs().some((j) => j.native && j.agentId === agent.id))
-          throw new Error('Continue in the original chat')
-        const managed = !!native(agent.id)
-        if (this.jobs.some((j) => j.agentId === agent.id && active(j))) throw new Error('This worker is still active')
-        const baseline = managed ? 0 : (this.workers.describe(agent).replyAt ?? 0)
-        if (!managed) {
-          this.switching.add(agent.id)
-          try {
-            await this.workers.send(agent, prompt)
-          } finally {
-            this.switching.delete(agent.id)
+      // Hold the same reservation as teardown until the job is visible to busy().
+      send: (agent, prompt) =>
+        withWorkspace(agent.cwd, async () => {
+          const workspace = (await this.workers.state()).workspaces.find((w) => w.id === agent.workspaceId)
+          if (this.switching.has(agent.id)) throw new Error('Switch in progress')
+          if (!workspace || !samePath(workspace.path, agent.cwd)) throw new Error('Workspace no longer exists')
+          if (otherJobs().some((j) => j.native && j.agentId === agent.id))
+            throw new Error('Continue in the original chat')
+          const managed = !!native(agent.id)
+          if (this.jobs.some((j) => j.agentId === agent.id && active(j))) throw new Error('This worker is still active')
+          const baseline = managed ? 0 : (this.workers.describe(agent).replyAt ?? 0)
+          if (!managed) {
+            this.switching.add(agent.id)
+            try {
+              await this.workers.send(agent, prompt)
+            } finally {
+              this.switching.delete(agent.id)
+            }
           }
-        }
-        this.track(group, agent, workspace, prompt, settings, managed, baseline)
-      }
+          this.track(group, agent, workspace, prompt, settings, managed, baseline)
+        })
     }
   }
 

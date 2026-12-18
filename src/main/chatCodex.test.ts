@@ -360,3 +360,25 @@ it('declines malformed command prompts', async () => {
   fromServer({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'a', status: 'completed' } } })
   await done
 })
+
+it('offers one-time approval alongside structured choices without accepting an amendment', async () => {
+  const approve = vi.fn(async () => true)
+  const { fromServer, done, packets } = start(undefined, { worker: true, approve })
+  fromServer({ id: 2, result: { thread: { id: 't' } } })
+  fromServer({ id: 3, result: { turn: { id: 'a' } } })
+  const amendment = { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['ls'] } }
+  const request = (id: number, availableDecisions: unknown[]) =>
+    fromServer({
+      method: 'item/commandExecution/requestApproval',
+      id,
+      params: { threadId: 't', turnId: 'a', command: 'ls', availableDecisions }
+    })
+  request(10, [amendment, 'decline'])
+  expect(packets.at(-1)).toMatchObject({ id: 10, result: { decision: 'decline' } })
+  expect(approve).not.toHaveBeenCalled()
+  request(11, ['accept', amendment, 'decline'])
+  await vi.waitFor(() => expect(packets.at(-1)).toMatchObject({ id: 11, result: { decision: 'accept' } }))
+  expect(approve).toHaveBeenCalledOnce()
+  fromServer({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'a', status: 'completed' } } })
+  await done
+})
