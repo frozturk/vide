@@ -24,3 +24,22 @@ export async function withWorkspace<T>(path: string, run: () => Promise<T>): Pro
   try { return await run() }
   finally { reserved.delete(id) }
 }
+
+// Concurrent creations in a project are independent. Keep the parent around
+// until Git and setup have finished and each new workspace is registered.
+const creating = new Map<string, number>()
+
+export function creatingWorkspace(projectId: string): boolean {
+  return creating.has(projectId)
+}
+
+export async function duringCreation<T>(projectId: string, run: () => Promise<T>): Promise<T> {
+  creating.set(projectId, (creating.get(projectId) ?? 0) + 1)
+  try {
+    return await run()
+  } finally {
+    const remaining = creating.get(projectId)! - 1
+    if (remaining) creating.set(projectId, remaining)
+    else creating.delete(projectId)
+  }
+}

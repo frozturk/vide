@@ -17,7 +17,7 @@ it.runIf(existsSync(nativeBinary('session-hook')))('reads the Claude history sel
   vi.stubEnv('CLAUDE_CONFIG_DIR', dir)
   try {
     const info = runtimeStateFile(join(dir, 'litemux'))
-    const agent = { id: randomUUID(), cwd: dir, kindId: 'claude' }
+    const agent = { id: randomUUID(), cwd: dir, kindId: 'claude', workspaceId: 'w' }
     const sessionId = randomUUID()
     const project = join(dir, 'projects', 'custom')
     mkdirSync(project, { recursive: true })
@@ -44,7 +44,7 @@ it.runIf(available)('reattaches live sessions and cold-starts distinct conversat
   const shell = join(dir, 'shell')
   const log = join(dir, 'launches')
   const kind = { id: 'codex', name: 'Codex', command: 'codex --no-daemon {prompt}', color: '' }
-  const tabs = [randomUUID(), randomUUID()].map((id) => ({ id, kindId: 'codex', cwd: dir }))
+  const tabs = [randomUUID(), randomUUID()].map((id) => ({ id, kindId: 'codex', cwd: dir, workspaceId: 'w' }))
   const ids = tabs.map(() => randomUUID())
   const names = tabs.map((tab) => sessionName(tab.id, tab.kindId, tab.cwd))
   const wait = { timeout: 5000 }
@@ -85,7 +85,7 @@ exec /bin/cat
     }, wait)
     for (const tab of tabs) {
       expect(await attachPty('desktop', tab.id, tab.kindId, dir)).toBe(true)
-      await killPty(tab.id)
+      await killPty(tab)
       expect(conversationId(info, tab.id)).toBeNull()
     }
   } finally {

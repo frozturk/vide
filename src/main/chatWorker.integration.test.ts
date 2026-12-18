@@ -13,7 +13,7 @@ vi.mock('electron', () => ({ app: { getPath: () => mock.dir, getAppPath: () => p
 it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))('launches a chat worker with a literal task and follows up only while idle', async () => {
   const dir = mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide worker-')))
   const info = runtimeStateFile(join(dir, 'litemux'))
-  const agent = { id: randomUUID(), kindId: 'codex', cwd: dir }
+  const agent = { id: randomUUID(), kindId: 'codex', cwd: dir, workspaceId: 'w' }
   const name = sessionName(agent.id, agent.kindId, dir)
   const prompt = "Check 'sidebar' with spaces\nand $HOME"
   writeFileSync(join(dir, 'codex'), `#!/bin/sh
@@ -44,7 +44,7 @@ it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))('c
   const { takeIdleCodex, resumeCodexPty } = await import('./pty')
   const dir = mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-switch-')))
   const info = runtimeStateFile(join(dir, 'litemux'))
-  const agent = { id: randomUUID(), kindId: 'codex', cwd: dir }
+  const agent = { id: randomUUID(), kindId: 'codex', cwd: dir, workspaceId: 'w' }
   const name = sessionName(agent.id, agent.kindId, dir)
   const threadId = randomUUID()
   writeFileSync(join(dir, 'codex'), `#!/bin/sh

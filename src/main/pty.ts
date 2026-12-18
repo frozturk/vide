@@ -49,7 +49,7 @@ function sessionEnv(env: Record<string, string>): Record<string, string> {
 interface Entry {
   p: Attached
   agentId: string
-  kindId?: string
+  kindId: string
   clientId: string
   sessionName: string
   alive: boolean
@@ -81,14 +81,8 @@ function sanitize(s: string): string {
   return s.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'session'
 }
 
-export function sessionName(agentId: string, kindId?: string, cwd?: string): string {
-  const prefix = sessionPrefix()
-  if (!agentId) return `${prefix}session`
-  const short = agentId.slice(0, 6)
-  if (kindId && cwd) {
-    return `${prefix}${sanitize(kindId)}-${sanitize(basename(cwd))}-${short}`
-  }
-  return `${prefix}${short}`
+export function sessionName(agentId: string, kindId: string, cwd: string): string {
+  return [sessionPrefix() + sanitize(kindId), sanitize(basename(cwd)), agentId.slice(0, 6)].join('-')
 }
 
 async function launch(name: string, cwd: string, shell: string, command: string, capture: Record<string, string>, prompt?: string): Promise<void> {
@@ -151,19 +145,19 @@ export async function spawnPty(
   shell: string,
   command: string,
   cwd: string,
-  kindId?: string,
+  kindId: string,
   prompt?: string
 ): Promise<void> {
   const name = sessionName(agentId, kindId, cwd)
   await ensureServer(nativeBinary('litemux'), litemuxInfo())
-  await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId ?? '', command), prompt)
+  await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId, command), prompt)
   // Chat and peer desktops attach after learning the new terminal ID. An
   // early, unviewed client would discard startup queries while preventing
   // litemux from answering them, leaving the agent waiting on both machines.
   if (!prompt && !clientId.startsWith(DESKTOP_PEER_PREFIX)) await attachInternal(clientId, agentId, name, kindId)
 }
 
-async function attachInternal(clientId: string, agentId: string, name: string, kindId?: string, replacing?: Entry): Promise<void> {
+async function attachInternal(clientId: string, agentId: string, name: string, kindId: string, replacing?: Entry): Promise<void> {
   const p = await attach(litemuxInfo(), name)
   // The client may have disconnected or completed another replay while we waited.
   if (replacing && entryOf(clientId, agentId) !== replacing) {
@@ -198,13 +192,22 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
   if (reply) post(clientId, 'pty:reply', { agentId, ...reply })
 }
 
-export async function attachPty(clientId: string, agentId: string, kindId?: string, cwd?: string): Promise<boolean> {
+export async function attachPty(clientId: string, agentId: string, kindId: string, cwd: string): Promise<boolean> {
   const name = sessionName(agentId, kindId, cwd)
-  if (!(await litemuxSessions()).some((s) => s.name === name)) return false
+  // A transient timeout must not be interpreted as a missing shell.
+  const sessions = await listSessions(litemuxInfo()).catch(error => {
+    if (serverAbsent(error)) return []
+    throw error
+  })
+  if (!sessions.some(s => s.name === name)) return false
   const existing = entryOf(clientId, agentId)
   if (existing && !existing.exited) return true
   await attachInternal(clientId, agentId, name, kindId)
   return true
+}
+
+function serverAbsent(error: NodeJS.ErrnoException): boolean {
+  return error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
 }
 
 function litemuxSessions(): Promise<LitemuxSession[]> {
@@ -260,11 +263,12 @@ export function viewPty(clientId: string, agentId: string | null, replay = false
   applySize(agentId)
 }
 
-export async function killPty(agentId: string): Promise<void> {
-  const clients = ptys.get(agentId)
-  const name = clients?.values().next().value?.sessionName ?? sessionName(agentId)
-  await request(litemuxInfo(), { op: 'kill', name }).catch(() => {})
-  clearPty(agentId)
+export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>): Promise<void> {
+  const name = sessionName(agent.id, agent.kindId, agent.cwd)
+  await request(litemuxInfo(), { op: 'kill', name }).catch(error => {
+    if (!serverAbsent(error)) throw error
+  })
+  clearPty(agent.id)
 }
 
 function clearPty(agentId: string): void {

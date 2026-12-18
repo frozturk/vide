@@ -224,7 +224,7 @@ export async function restoreAgent(saved: SessionAgent, select = true): Promise<
     if (!workspace) return
     const project = s.projects.find((p) => p.id === workspace.projectId)
     addAgent({ ...saved, workspaceId: workspace.id, sessionName: '', title: saved.title || saved.kindId,
-      projectRoot: project?.rootPath ?? saved.cwd, repoRoot: project?.rootPath ?? null, createdAt: saved.createdAt ?? 0 }, false)
+      projectRoot: project?.rootPath ?? saved.cwd, createdAt: saved.createdAt ?? 0 }, false)
     return
   }
   const agent = await window.vide.terminalAttach({ id: saved.id })
@@ -270,19 +270,28 @@ let syncing: Promise<void> = Promise.resolve()
 
 export function syncState(): Promise<void> {
   syncing = syncing.then(async () => {
-    const persisted = await window.vide.stateLoad()
+    // A local operation can finish while a remote snapshot is in flight.
+    // Retry the read before applying it if the local inventory changed.
+    let before = useStore.getState()
+    let persisted = await window.vide.stateLoad()
+    while (before.agents !== useStore.getState().agents || before.workspaces !== useStore.getState().workspaces ||
+      before.projects !== useStore.getState().projects) {
+      before = useStore.getState()
+      persisted = await window.vide.stateLoad()
+    }
     const ids = new Set(persisted.agents.map((a) => a.id))
     for (const agent of useStore.getState().agents) if (!ids.has(agent.id)) dropAgent(agent.id)
     useStore.setState({ projects: persisted.projects, workspaces: persisted.workspaces })
     const have = new Set(useStore.getState().agents.map((a) => a.id))
     for (const saved of persisted.agents) {
-      if (!saved.id || have.has(saved.id)) continue
+      if (have.has(saved.id)) continue
       await restoreAgent(saved, false).catch((err) => console.error('agent sync failed', saved, err))
     }
     const s = useStore.getState()
     if (s.chatScope && s.chatScope !== 'all' && !s.projects.some((p) => p.id === s.chatScope)) openChat()
     if (s.selectedWorkspaceId && !s.workspaces.some((w) => w.id === s.selectedWorkspaceId)) {
-      const next = s.workspaces[0]
+      const previous = before.workspaces.find(w => w.id === s.selectedWorkspaceId)
+      const next = s.workspaces.find(w => w.projectId === previous?.projectId) ?? s.workspaces[0]
       if (next) selectWorkspace(next.id, 'click')
       else useStore.setState({ selectedWorkspaceId: null, selectedId: null })
     }

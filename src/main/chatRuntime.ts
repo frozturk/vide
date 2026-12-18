@@ -14,7 +14,6 @@ import { defaultShell } from './platform'
 import { describeWorker, sendWorkerMessage, resumeCodexPty, takeIdleCodex, terminalReadTarget, readClaudeTerminal } from './pty'
 import { isDevelopmentRuntime } from './runtime'
 import { loadState, updateState, saveWorkspaceReferences } from './state'
-import { sessionAgent } from './services/terminals'
 import { withWorkspace } from './services/workspaceAccess'
 import { createWorkspace } from './services/workspaces'
 import { notifyChat } from './web'
@@ -78,7 +77,7 @@ export function chat(): ChatService {
           const workspace = state.workspaces.find(w => w.id === agent.workspaceId)
           if (!workspace) throw new Error('Workspace no longer available')
           const agents = state.agents.filter(a => a.id !== agent.id)
-          if (threadId) agents.push(sessionAgent(agent, workspace))
+          if (threadId) agents.push({ ...agent, workspaceId: workspace.id, createdAt: agent.createdAt ?? Date.now() })
           const workspaces = threadId ? state.workspaces : state.workspaces.map(w =>
             w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w)
           return { ...state, agents, workspaces }
