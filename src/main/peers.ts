@@ -66,7 +66,7 @@ export function peerConnections(
     link.client?.close()
     group.link(link.peer.id, route)
   }
-  const attach = (peer: Peer, route: string) => {
+  const attach = (peer: Peer, route: string, retry = false) => {
     const viewer = peer.role === 'viewer'
     const transport = randomUUID()
     const bridge = (rtc ??= rtcView((target, event) => {
@@ -103,7 +103,7 @@ export function peerConnections(
       }
     })
     links.set(route, { transport, direct, peer, state: { status: 'connecting' } })
-    direct.start(viewer || id < peer.id)
+    direct.start(viewer || id < peer.id, retry)
   }
   group.scope(base + '/' + id, (route, action, code) => {
     const link = links.get(route)
@@ -113,7 +113,7 @@ export function peerConnections(
     if (action === 'retry') {
       if (link.state.status === 'rejected') {
         detach(route)
-        attach(link.peer, route)
+        attach(link.peer, route, true)
       } else link.direct.retry()
     }
   })

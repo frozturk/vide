@@ -1,3 +1,4 @@
+import { RtcLink, type RtcEvent } from './rtc'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Direct } from './direct'
 
@@ -62,4 +63,17 @@ it('cancels the handshake deadline when the transport resets', () => {
   direct.event({ t: 'open', local: 'a', remote: 'c', token: 'second' })
   vi.advanceTimersByTime(16000)
   expect(state).toHaveBeenLastCalledWith({ status: 'rejected' })
+})
+
+it('requests a fresh offer on manual retry even when the answerer never saw the original offer', async () => {
+  vi.useFakeTimers()
+  const signals: RtcEvent[] = []
+  const link = new RtcLink(false, (event) => signals.push(event))
+  link.run({ t: 'start', offerer: false, requestOffer: false })
+  await vi.advanceTimersByTimeAsync(15001)
+  expect(signals).toEqual([{ t: 'reset' }, { t: 'failed' }])
+  link.run({ t: 'retry' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(signals.at(-1)).toEqual({ t: 'signal', signal: { kind: 'request-offer' } })
+  link.run({ t: 'close' })
 })
