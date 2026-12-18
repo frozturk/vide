@@ -5,7 +5,7 @@ import App from './App'
 import { useStore } from './store'
 import { feedData, focusTerminal, terminals, refit } from './terminals'
 import { terminalSnapshot } from './terminalSnapshot'
-import { installMachines, reportView, resetView, forgetView } from './machineViews'
+import { installMachines, reportView } from './machineViews'
 import { dispatch, installKeyboard } from './shortcuts'
 import * as actions from './actions'
 import { createWebApi } from './webApi'
@@ -61,9 +61,8 @@ function initialSnapshot(): ReturnType<typeof loadSnapshot> {
     window.vide = createWebApi(
       () => {
         useStore.setState({ connection: 'online' })
-        resetView()
         if (initialized) {
-          void actions.reattachAll()
+          void actions.syncState()
           void refreshChatPending()
           return
         }
@@ -119,7 +118,6 @@ async function bootstrap(): Promise<void> {
   })
 
   window.vide.onPtyExit(({ agentId, resumable }) => {
-    forgetView(agentId)
     const s = useStore.getState()
     const agent = s.agents.find((a) => a.id === agentId)
     if (!agent) return
@@ -128,8 +126,8 @@ async function bootstrap(): Promise<void> {
       useStore.setState({ statuses: { ...s.statuses, [agentId]: 'exited' } })
       return
     }
-    if (runtime.local) void window.vide.terminalKill(agentId)
-    actions.dropAgent(agentId)
+    if (runtime.local) void actions.requestClose(agentId)
+    else actions.dropAgent(agentId)
   })
 
   window.vide.onPtyState(({ agentId, state, activity }) => actions.applyAgentState(agentId, state, activity))

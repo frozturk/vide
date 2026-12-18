@@ -52,7 +52,7 @@ function show(clientId: string, card: Omit<ChatApproval, 'id'>, decide: (value: 
       decide(value)
     }
   })
-  post(clientId, 'script:prompt', { id, card: { ...card, id } })
+  if (!post(clientId, 'script:prompt', { id, card: { ...card, id } })) manual.get(id)?.decide(false)
   return close
 }
 

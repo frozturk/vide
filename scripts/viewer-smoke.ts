@@ -9,6 +9,34 @@ window.WebSocket = class extends WebSocket {
   }
 }
 
+// Exercise the viewer's transient ICE recovery path without dropping the
+// underlying channel. This lets us detect input sent behind the overlay.
+declare const vide: import('../src/shared/types').VideApi
+let peer: RTCPeerConnection
+window.RTCPeerConnection = class extends RTCPeerConnection {
+  constructor(config?: RTCConfiguration) {
+    super(config)
+    peer = this
+  }
+}
+
+function checkRecovery() {
+  const input = document.createElement('input')
+  document.getElementById('root')!.append(input)
+  input.focus()
+  Object.defineProperty(peer, 'connectionState', { configurable: true, value: 'disconnected' })
+  peer.dispatchEvent(new Event('connectionstatechange'))
+  const modal = document.querySelector('dialog:modal')
+  input.focus()
+  if (!modal || document.activeElement === input) throw new Error('Keyboard focus escaped the recovery dialog')
+  vide.ptyInput('fixture', 'hidden')
+  Reflect.deleteProperty(peer, 'connectionState')
+  peer.dispatchEvent(new Event('connectionstatechange'))
+  if (document.querySelector('dialog:modal') || document.activeElement !== input) throw new Error('Focus not restored')
+  vide.ptyInput('fixture', 'visible')
+  input.remove()
+}
+
 // This script only runs against the in-memory workspace fixture.
 async function checkDeletionDialogs() {
   const waitFor = async (condition: () => boolean, label: string) => {
@@ -31,9 +59,9 @@ async function checkDeletionDialogs() {
       throw new Error('Deletion dialog retained a previous decision')
     return { checkbox, input }
   }
-  async function confirmName(input: HTMLInputElement) {
+  async function confirmName(input: HTMLInputElement, name = 'first') {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-    setter?.call(input, 'first')
+    setter?.call(input, name)
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await waitFor(() => button('Delete Workspace')?.disabled === false, 'delete button to enable')
   }
@@ -45,7 +73,11 @@ async function checkDeletionDialogs() {
   await confirmName((await open()).input)
   button('Delete Workspace')!.click()
   await waitFor(() => !panel() && workspaces().length === 1, 'workspace removal')
-  await open()
-  button('Cancel')!.click()
+  workspaces()[0].click()
+  await waitFor(() => !!panel(), 'dirty workspace confirmation')
+  if (panel()?.querySelector('input[type=checkbox]')) throw new Error('Unexpected branch deletion option')
+  await confirmName(panel()!.querySelector<HTMLInputElement>('input:not([type])')!, 'second')
+  button('Delete Workspace')!.click()
+  await waitFor(() => !panel() && !workspaces().length, 'dirty workspace removal')
 }
-Object.assign(window, { checkDeletionDialogs })
+Object.assign(window, { checkDeletionDialogs, checkRecovery })

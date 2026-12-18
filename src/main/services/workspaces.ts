@@ -207,6 +207,7 @@ export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: strin
     const result = await removeWorktree({
       path: workspace.path,
       branch: workspace.branch,
+      cleanupBase: after.hasOwnCommits ? undefined : workspace.baseSha,
       force: after.dirty,
       deleteBranch: req.deleteBranch
     })

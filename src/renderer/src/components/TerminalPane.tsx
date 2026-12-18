@@ -209,7 +209,7 @@ export function TerminalPane(): React.JSX.Element {
 function TerminalHost({ id, visible }: { id: string; visible: boolean }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const mount = useStore(
-    (s) => !runtime.remoteDesktop || (visible && s.machineActive && s.connection === 'online' && !s.chatScope)
+    (s) => runtime.local || (visible && !s.booting && s.machineActive && s.connection === 'online' && !s.chatScope)
   )
   useLayoutEffect(() => {
     if (ref.current && mount) attachTerminal(id, ref.current)

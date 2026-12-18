@@ -5,6 +5,7 @@ import { join } from 'path'
 import type { BrowserWindow } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
+import { remoteDiff } from './ipc/git'
 import { configFor } from './ipc/desktop'
 import { readTerminal } from './chatRuntime'
 import { wireIpc } from './ipc'
@@ -191,6 +192,30 @@ describe('folder projects', () => {
     }
   )
 
+  it.each([
+    { commit: false, detach: false, approve: false, kept: false },
+    { commit: true, detach: false, approve: false, kept: true },
+    { commit: true, detach: true, approve: false, kept: true },
+    { commit: true, detach: false, approve: true, kept: false }
+  ])('separates discarding files from branch approval %o', async ({ commit, detach, approve, kept }) => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'vide@example.test')
+    git('config', 'user.name', 'Vide Test')
+    git('commit', '--allow-empty', '-m', 'base')
+    const { project } = await invoke('project:add', { path: root })
+    const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'feature' })
+    writeFileSync(join(workspace.path, 'file'), 'change')
+    if (commit) {
+      git('-C', workspace.path, 'add', 'file')
+      git('-C', workspace.path, 'commit', '-m', 'save work')
+    }
+    if (detach) git('-C', workspace.path, 'checkout', '--quiet', '--detach', workspace.baseSha)
+    const result = await invoke('workspace:delete', { workspaceId: workspace.id, force: true, deleteBranch: approve })
+    expect(result.branchKept).toBe(kept)
+    expect(git('branch', '--list', workspace.branch).length > 0).toBe(kept)
+  })
+
   it.each(['feature/base', 'refs/remotes/origin/base'])(
     'creates from %s and preserves the current checkout',
     async (baseBranch) => {
@@ -337,4 +362,13 @@ it('rejects invalid IPC payloads before dispatch or notification', async () => {
   } finally {
     unregisterClient('viewer')
   }
+})
+
+it('limits remote diffs by escaped UTF-8 bytes without cutting patches or changing local results', () => {
+  const small = { path: 'a', status: 'modified' as const, hunks: '+ok' }
+  const large = { ...small, path: 'b', hunks: '🌍\n"'.repeat(100) }
+  const result = { kind: 'ok' as const, files: [large, small], truncated: 2 }
+  expect(remoteDiff(result, JSON.stringify(large).length)).toEqual({ kind: 'ok', files: [small], truncated: 3 })
+  expect(result.files).toHaveLength(2)
+  expect(remoteDiff(result, 1)).toEqual({ kind: 'ok', files: [], truncated: 4 })
 })

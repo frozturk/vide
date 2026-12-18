@@ -13,6 +13,7 @@ import {
   syncState
 } from './actions'
 import { dispatch } from './shortcuts'
+import { reportView } from './machineViews'
 import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
 import { sidebarWorkspaces } from '../../shared/sidebar'
@@ -94,8 +95,8 @@ it('lists remote sessions without attaching terminals or changing the selected w
   const previous = window
   const terminalAttach = vi.fn()
   vi.stubGlobal('window', { vide: { terminalAttach } })
-  const remote = runtime.remoteDesktop
-  runtime.remoteDesktop = true
+  const local = runtime.local
+  runtime.local = false
   try {
     await restoreAgent({ id: 'remote', workspaceId: 'b-main', kindId: 'shell', cwd: '/b', title: 'Build' })
     expect(useStore.getState().agents.find((a) => a.id === 'remote')?.title).toBe('Build')
@@ -103,8 +104,34 @@ it('lists remote sessions without attaching terminals or changing the selected w
     expect(terminalAttach).not.toHaveBeenCalled()
     expect(createTerminal).not.toHaveBeenCalled()
   } finally {
-    runtime.remoteDesktop = remote
+    runtime.local = local
     vi.stubGlobal('window', previous)
+  }
+})
+
+it('only attaches a browser terminal when it is visible, including after a reconnect in chat', async () => {
+  const previous = window
+  const previousDocument = globalThis.document
+  const terminalAttach = vi.fn(async () => agent('a-terminal', 'a-main'))
+  const ptyView = vi.fn()
+  vi.stubGlobal('window', { vide: { terminalAttach, ptyView } })
+  vi.stubGlobal('document', { visibilityState: 'visible' })
+  const unsubscribe = useStore.subscribe(reportView)
+  try {
+    useStore.setState({ booting: false, chatScope: 'all' })
+    useStore.setState({ connection: 'reconnecting' })
+    useStore.setState({ connection: 'online' })
+    expect(terminalAttach).not.toHaveBeenCalled()
+    useStore.setState({ chatScope: null })
+    expect(terminalAttach).toHaveBeenCalledExactlyOnceWith({ id: 'a-terminal' })
+    expect(ptyView).toHaveBeenLastCalledWith('a-terminal')
+    useStore.setState({ chatScope: 'all' })
+    expect(ptyView).toHaveBeenLastCalledWith(null)
+    await Promise.resolve()
+  } finally {
+    unsubscribe()
+    vi.stubGlobal('window', previous)
+    vi.stubGlobal('document', previousDocument)
   }
 })
 
@@ -228,8 +255,10 @@ describe('workspace keyboard navigation', () => {
   })
 
   it('keeps a workspace saved but hides it when its terminal fails to launch', async () => {
+    const terminalKill = vi.fn()
     vi.stubGlobal('window', {
       vide: {
+        terminalKill,
         workspaceCreate: vi.fn().mockResolvedValue({
           workspace: workspace('a-empty', 'a'),
           launchError: 'Launch failed'
@@ -237,6 +266,13 @@ describe('workspace keyboard navigation', () => {
       }
     })
     await createWorkspace('a', 'a-empty', 'shell')
+    expect(useStore.getState()).toMatchObject({
+      selectedWorkspaceId: 'a-empty',
+      selectedId: null,
+      selectedWorkerId: null
+    })
+    await requestClose()
+    expect(terminalKill).not.toHaveBeenCalled()
     expect(useStore.getState().workspaces.some((w) => w.id === 'a-empty')).toBe(true)
     selectWorkspace('a-main', 'click')
     selectSibling(1)

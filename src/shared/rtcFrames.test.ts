@@ -48,3 +48,18 @@ it('bounds allocations before authentication and rejects malformed frames', () =
   expect(() => frames.read(Uint8Array.of(0, 255, 255, 255, 255, 1).buffer, true)).toThrow()
   expect(() => frames.read(Uint8Array.of(0, 0, 0, 0, 1, 1, 2).buffer, true)).toThrow()
 })
+
+it('rejects an oversized RPC result and continues delivering other messages', () => {
+  const { frames, sent } = wire()
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode').mockReturnValueOnce(new Uint8Array(64 * 1024 * 1024 + 1))
+  try {
+    frames.write({ t: 'result', id: 8, ok: true, value: 'large diff' })
+    frames.write({ t: 'event', ch: 'state:changed' })
+    expect(sent.map((part) => frames.read(part, true))).toEqual([
+      { t: 'result', id: 8, ok: false, error: expect.stringContaining('too large') },
+      { t: 'event', ch: 'state:changed' }
+    ])
+  } finally {
+    encode.mockRestore()
+  }
+})

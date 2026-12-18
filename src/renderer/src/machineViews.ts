@@ -6,31 +6,28 @@ import * as actions from './actions'
 
 const current = runtime.machine
 const remote = runtime.remoteDesktop
-const attached = new Set<string>()
 
 let viewed: string | null | undefined
 
 export function reportView(): void {
   const s = useStore.getState()
+  const selected = s.machineActive && s.connection === 'online' && !s.chatScope && !s.booting ? s.selectedId : null
+  // Mount the selected xterm even when a browser loads in the background.
+  // Subscribe to the host only when this view can display its output.
+  if (selected && !runtime.local && !terminals.has(selected)) {
+    const agent = s.agents.find((a) => a.id === selected)
+    if (agent) createTerminal(selected, agent.kindId)
+  }
   // Electron can still report a newly selected WebContentsView as hidden.
-  const visible = s.machineActive && (remote || document.visibilityState === 'visible')
-  const id = visible && s.connection === 'online' && !s.chatScope ? s.selectedId : null
+  const id = remote || document.visibilityState === 'visible' ? selected : null
   if (id === viewed) return
   viewed = id
-  // A new renderer can share a still-live relay client. Its xterm has no
-  // screen yet, even if the host has not seen any output since the last view.
-  const needsScreen = remote && !!id && !(attached.has(id) && terminals.has(id))
-  window.vide.ptyView(id, needsScreen)
-  if (!id || !needsScreen) return
-  const agent = s.agents.find((a) => a.id === id)
-  if (!agent) return
-  attached.add(id)
-  createTerminal(id, agent.kindId)
+  window.vide.ptyView(id)
+  if (!id || runtime.local) return
   void window.vide
     .terminalAttach({ id })
     .then((result) => {
       if (!result) {
-        attached.delete(id)
         actions.dropAgent(id)
         return
       }
@@ -41,7 +38,6 @@ export function reportView(): void {
       }
     })
     .catch(() => {
-      attached.delete(id)
       if (viewed === id) feedData(id, '\r\nCould not attach to this machine. Reopen the session to retry.\r\n')
     })
 }
@@ -57,10 +53,9 @@ export function installMachines(refreshChatPending: () => Promise<void>): void {
       return
     }
     const online = machine?.status === 'online'
-    if (!online) attached.clear()
     const statuses = { ...s.statuses }
     for (const agent of machine?.overview?.agents ?? []) {
-      if (agent.status && !attached.has(agent.id)) statuses[agent.id] = agent.status
+      if (agent.status && viewed !== agent.id) statuses[agent.id] = agent.status
     }
     const reconnected = online && s.connection !== 'online'
     if (reconnected) {
@@ -109,13 +104,4 @@ export function installMachines(refreshChatPending: () => Promise<void>): void {
     if (id) activateVisual(id)
   })
   api.ready()
-}
-
-export function resetView() {
-  viewed = undefined
-  reportView()
-}
-
-export function forgetView(agentId: string) {
-  attached.delete(agentId)
 }

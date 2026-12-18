@@ -6,16 +6,16 @@ import { expect, it, vi } from 'vitest'
 import { decodePtyFrame } from '../shared/ptyFrame'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { request } from './litemux'
-import { attachPty, detachAll, nativeBinary, sessionName, spawnPty, viewPty } from './pty'
+import { attachPty, detachAll, killPty, nativeBinary, sessionName, spawnPty, viewPty, writePty } from './pty'
 import { runtimeStateFile } from './runtime'
 import { configureRemote, openRemoteClient } from './web'
 
 const mock = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => mock.dir, getAppPath: () => process.cwd(), isPackaged: false } }))
 
-it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))(
-  'answers terminal queries during a remote launch before either desktop has opened the tab',
-  async () => {
+it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux'))).each([undefined, 'browser'])(
+  'answers terminal queries before the remote tab opens (viewer %s)',
+  async (deviceId) => {
     const cwd = (mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-remote-'))))
     const info = runtimeStateFile(join(cwd, 'litemux'))
     const id = randomUUID()
@@ -44,11 +44,11 @@ exec /bin/cat
       blocked: new Set(),
       invoke: (ch, _, client) =>
         ch === 'terminal:spawn' ? spawnPty(client, id, shell, '', cwd, 'shell') : attachPty(client, id, 'shell', cwd),
-      send: (_, __, client) => viewPty(client, id, true)
+      send: (_, __, client) => viewPty(client, id)
     })
     const peer = openRemoteClient((msg) => {
       if (msg instanceof Uint8Array) remote += new TextDecoder().decode(decodePtyFrame(msg).data)
-    })
+    }, deviceId)
     try {
       await peer.receive({ t: 'invoke', id: 1, ch: 'terminal:spawn' })
       writeFileSync(join(cwd, 'start'), '')
@@ -70,4 +70,31 @@ exec /bin/cat
     }
   },
   20000
+)
+
+it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))(
+  'cleans up a naturally exited last shell while litemux shuts down',
+  async () => {
+    const cwd = (mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-exit-'))))
+    const info = runtimeStateFile(join(cwd, 'litemux'))
+    const id = randomUUID()
+    const shell = join(cwd, 'test-shell')
+    writeFileSync(shell, '#!/bin/sh\nread line\nexit 0\n', { mode: 0o755 })
+    const cleanup = new Promise<void>((resolve, reject) => {
+      registerClient(DESKTOP, (channel) => {
+        if (channel === 'pty:exit') killPty({ id, cwd, kindId: 'shell' }).then(resolve, reject)
+      })
+    })
+    try {
+      await spawnPty(DESKTOP, id, shell, '', cwd, 'shell')
+      writePty(DESKTOP, id, 'done\r')
+      await cleanup
+    } finally {
+      unregisterClient(DESKTOP)
+      detachAll()
+      if (existsSync(info)) await request(info, { op: 'kill', name: sessionName(id, 'shell', cwd) }).catch(() => {})
+      await vi.waitFor(() => expect(existsSync(info)).toBe(false))
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  }
 )

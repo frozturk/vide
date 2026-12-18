@@ -77,7 +77,7 @@ function open(info: string, req: object): Promise<{ conn: Socket; reply: Reply; 
       }
       resolve({ conn, reply, rest: buffer.subarray(end + 1) })
     }
-    const onClose = (): void => fail(new Error('litemux closed the connection'))
+    const onClose = (): void => fail(Object.assign(new Error('litemux closed the connection'), { code: 'ECONNRESET' }))
     conn.on('data', onData)
     conn.on('error', fail)
     conn.on('close', onClose)

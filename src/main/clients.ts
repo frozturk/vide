@@ -1,7 +1,6 @@
 export type Sink = (channel: string, payload: unknown) => void
 
 export const DESKTOP = 'desktop'
-export const DESKTOP_PEER_PREFIX = 'peer-'
 
 const sinks = new Map<string, Sink>()
 
@@ -13,11 +12,14 @@ export function unregisterClient(id: string): void {
   sinks.delete(id)
 }
 
-export function post(clientId: string, channel: string, payload: unknown): void {
+export function post(clientId: string, channel: string, payload: unknown): boolean {
+  const sink = sinks.get(clientId)
+  if (!sink) return false
   try {
-    sinks.get(clientId)?.(channel, payload)
+    sink(channel, payload)
+    return true
   } catch {
-    return
+    return false
   }
 }
 

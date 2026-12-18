@@ -378,7 +378,11 @@ function DiffOverlayInner({ cwd }: { cwd: string | null }): React.JSX.Element {
             <DiffBody path={selected.path} hunks={selected.hunks} showNums={showNums} />
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-zinc-600">
-              {selectedRef ? 'empty commit' : 'no changes'}
+              {result.truncated
+                ? 'Diff too large for remote viewing. Open it on the host.'
+                : selectedRef
+                  ? 'empty commit'
+                  : 'no changes'}
             </div>
           )}
         </div>

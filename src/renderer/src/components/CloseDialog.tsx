@@ -31,7 +31,7 @@ function DeleteWorkspace({
     if (!allowed || busy) return
     setBusy(true)
     try {
-      await confirmDeleteWorkspace(risky, hasOwnCommits ? deleteBranch : true)
+      await confirmDeleteWorkspace(risky, hasOwnCommits && deleteBranch)
     } catch (err) {
       setBusy(false)
       setError(err instanceof Error ? err.message : String(err))
