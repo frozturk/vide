@@ -37,15 +37,44 @@ function checkRecovery() {
   input.remove()
 }
 
+async function waitFor(condition: () => boolean, label: string) {
+  for (let i = 0; i < 200; i++) {
+    if (condition()) return
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error('Timed out waiting for ' + label)
+}
+
+async function checkViewerTerminals() {
+  await waitFor(() => !!document.querySelector('.xterm'), 'selected terminal')
+  await waitFor(() => !!document.querySelector('[aria-label="Database migration: waiting"]'), 'hidden terminal status')
+  const mac = /mac|darwin/i.test(navigator.platform)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: mac, ctrlKey: !mac, shiftKey: !mac }))
+  const palette = () => document.querySelector<HTMLInputElement>('.sheet-panel input')
+  await waitFor(() => !!palette(), 'command palette')
+  const input = palette()!
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, 'migration')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await waitFor(() => {
+    const buttons = document.querySelectorAll('.sheet-panel button')
+    return buttons.length === 1 && !!buttons[0].textContent?.includes('Database migration')
+  }, 'unopened terminal by saved title')
+  for (const value of ['hidden', 'visible']) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  // The host replies to this read after the preceding attach on the ordered channel.
+  await vide.stateLoad()
+  await new Promise(requestAnimationFrame)
+  if (document.activeElement !== input) throw new Error('Reattaching the terminal took focus from the palette')
+  Reflect.deleteProperty(document, 'visibilityState')
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await waitFor(() => !palette(), 'palette dismissal')
+}
+
 // This script only runs against the in-memory workspace fixture.
 async function checkDeletionDialogs() {
-  const waitFor = async (condition: () => boolean, label: string) => {
-    for (let i = 0; i < 200; i++) {
-      if (condition()) return
-      await new Promise((resolve) => setTimeout(resolve, 25))
-    }
-    throw new Error('Timed out waiting for ' + label)
-  }
   const workspaces = () => document.querySelectorAll<HTMLElement>('[title="Delete workspace"]')
   const panel = () => document.querySelector('.sheet-panel')
   const button = (label: string) =>
@@ -80,4 +109,4 @@ async function checkDeletionDialogs() {
   button('Delete Workspace')!.click()
   await waitFor(() => !panel() && !workspaces().length, 'dirty workspace removal')
 }
-Object.assign(window, { checkDeletionDialogs, checkRecovery })
+Object.assign(window, { checkDeletionDialogs, checkRecovery, checkViewerTerminals })

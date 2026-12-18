@@ -94,7 +94,7 @@ function CommandPaletteInner(): React.JSX.Element {
         const kind = config?.agentKinds.find((k) => k.id === a.kindId)
         return {
           id: `agent:${a.id}`,
-          label: titles[a.id] ?? a.sessionName,
+          label: titles[a.id] || a.title,
           hint: `${workspaces.find((w) => w.id === a.workspaceId)?.name ?? basename(a.projectRoot)} · ${statuses[a.id] ?? 'idle'}`,
           kindId: a.kindId,
           kindColor: kind?.color,

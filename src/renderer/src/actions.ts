@@ -170,7 +170,7 @@ export function selectNextAttentionTerminal(): void {
 export function applyAgentState(agentId: string, state: AgentStatus, activity: string | null): void {
   const s = useStore.getState()
   const prev = s.statuses[agentId] ?? 'idle'
-  if (prev === 'exited' || (prev === state && s.activities[agentId] === activity)) return
+  if ((runtime.local && prev === 'exited') || (prev === state && s.activities[agentId] === activity)) return
   const finished =
     prev === 'busy' && state === 'idle' && (!!s.chatScope || agentId !== s.selectedId) && !s.suppressUnread
   const bumped = prev !== state && agentId !== s.selectedId
@@ -205,8 +205,10 @@ function addAgent(agent: Agent, select = true): void {
     return
   }
   const agents = sortAgents([...s.agents, agent])
+  // A status update can arrive before the corresponding inventory entry.
+  const statuses = { ...s.statuses, [agent.id]: s.statuses[agent.id] ?? 'idle' }
   if (!select) {
-    useStore.setState({ agents, statuses: { ...s.statuses, [agent.id]: 'idle' } })
+    useStore.setState({ agents, statuses })
     return
   }
   const unread = { ...s.unread }
@@ -216,7 +218,7 @@ function addAgent(agent: Agent, select = true): void {
     chatScope: null,
     selectedId: agent.id,
     selectedWorkspaceId: agent.workspaceId,
-    statuses: { ...s.statuses, [agent.id]: 'idle' },
+    statuses,
     unread,
     dialog: null
   })
@@ -276,7 +278,6 @@ export async function restoreAgent(saved: SessionAgent, select = true): Promise<
       {
         ...saved,
         workspaceId: workspace.id,
-        sessionName: '',
         title: saved.title || saved.kindId,
         projectRoot: project?.rootPath ?? saved.cwd,
         createdAt: saved.createdAt ?? 0

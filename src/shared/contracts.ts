@@ -101,7 +101,6 @@ const session = z.object({
 export const agent = session.extend({
   title: text,
   createdAt: num,
-  sessionName: text,
   projectRoot: text,
   resumeFailed: bool.optional()
 })

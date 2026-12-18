@@ -402,7 +402,7 @@ export function activateVisual(agentId: string): void {
     // WebGL rounds cell widths differently from the DOM renderer.
     fitIfVisible(agentId)
     refit(agentId)
-    if (!useStore.getState().compact) e.term.focus()
+    if (!s.compact) focusTerminal(agentId)
   })
 }
 
@@ -441,7 +441,19 @@ export function onSearchResults(
 
 export function focusTerminal(agentId: string | null): void {
   const s = useStore.getState()
-  if (!agentId || !s.machineActive || s.chatScope) return
+  if (
+    !agentId ||
+    s.selectedId !== agentId ||
+    !s.machineActive ||
+    s.chatScope ||
+    s.dialog ||
+    s.paletteOpen ||
+    s.settingsOpen ||
+    s.searchOpen ||
+    s.overlay !== 'none' ||
+    document.querySelector('dialog[open]')
+  )
+    return
   terminals.get(agentId)?.term.focus()
 }
 
