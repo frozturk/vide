@@ -3,7 +3,7 @@ import './styles.css'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { useStore } from './store'
-import { feedData, focusTerminal, terminals, refit } from './terminals'
+import { activateVisual, feedData, focusTerminal, terminals, refit } from './terminals'
 import { terminalSnapshot } from './terminalSnapshot'
 import { installMachines, reportView } from './machineViews'
 import { dispatch, installKeyboard } from './shortcuts'
@@ -120,7 +120,7 @@ async function bootstrap(): Promise<void> {
   window.vide.onPtyExit(({ agentId, resumable }) => {
     const s = useStore.getState()
     const agent = s.agents.find((a) => a.id === agentId)
-    if (!agent) return
+    if (!agent || s.statuses[agentId] === 'exited') return
     if (resumable) return actions.showInterrupted(agentId)
     if (s.workspaces.find((w) => w.id === agent.workspaceId)?.kind === 'worktree') {
       useStore.setState({ statuses: { ...s.statuses, [agentId]: 'exited' } })
@@ -163,16 +163,7 @@ async function bootstrap(): Promise<void> {
       const s = useStore.getState()
       if (
         !document.hasFocus() ||
-        !s.machineActive ||
-        !s.selectedId ||
         (s.compact && !runtime.local) ||
-        s.chatScope ||
-        s.dialog ||
-        s.paletteOpen ||
-        s.settingsOpen ||
-        s.searchOpen ||
-        s.overlay !== 'none' ||
-        document.querySelector('dialog[open]') ||
         document.activeElement?.closest('input, textarea, select, [contenteditable], [data-browser-pane]')
       )
         return
@@ -231,7 +222,11 @@ async function bootstrap(): Promise<void> {
     actions.openChat(target ?? Object.keys(pending).find((key) => pending[key]) ?? last?.id ?? 'all')
     if (requested) history.replaceState(null, '', location.pathname + location.search)
   }
-  requestAnimationFrame(() => useStore.setState({ booting: false }))
+  requestAnimationFrame(() => {
+    useStore.setState({ booting: false })
+    const { selectedId, chatScope } = useStore.getState()
+    if (runtime.viewer && selectedId && !chatScope) activateVisual(selectedId)
+  })
   await restoring
   installMachines(refreshChatPending)
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)

@@ -8,11 +8,12 @@ import { chatHandlers } from './ipc/chat'
 import { desktopHandlers } from './ipc/desktop'
 import { gitHandlers } from './ipc/git'
 import { workspacesHandlers } from './ipc/workspaces'
-import { resizePty, viewPty, writePty } from './pty'
+import { resizePty, syncPtyMetadata, viewPty, writePty } from './pty'
 
 const senders: { [K in keyof Sends]: (arg: Sends[K], client: string) => void } = {
   'pty:input': (p, client) => writePty(client, p.agentId, p.data),
   'pty:resize': (p, client) => resizePty(client, p.agentId, p.cols, p.rows),
+  'pty:sync': (_, client) => syncPtyMetadata(client),
   'pty:view': (p, client) => viewPty(client, p.agentId)
 }
 

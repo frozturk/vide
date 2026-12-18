@@ -15,7 +15,7 @@ import {
 import { dispatch } from './shortcuts'
 import { reportView } from './machineViews'
 import { useStore } from './store'
-import { activateVisual, createTerminal } from './terminals'
+import { activateVisual, createTerminal, refit } from './terminals'
 import { sidebarWorkspaces } from '../../shared/sidebar'
 import { overview } from '../../shared/machines'
 import {
@@ -55,7 +55,6 @@ const agent = (id: string, workspaceId: string): Agent => ({
   workspaceId,
   kindId: 'shell',
   title: id,
-  sessionName: id,
   cwd: '/a',
   projectRoot: '/a',
   createdAt: 0
@@ -114,22 +113,62 @@ it('only attaches a browser terminal when it is visible, including after a recon
   const previousDocument = globalThis.document
   const terminalAttach = vi.fn(async () => agent('a-terminal', 'a-main'))
   const ptyView = vi.fn()
-  vi.stubGlobal('window', { vide: { terminalAttach, ptyView } })
+  const ptySync = vi.fn()
+  vi.stubGlobal('window', { vide: { terminalAttach, ptyView, ptySync } })
   vi.stubGlobal('document', { visibilityState: 'visible' })
   const unsubscribe = useStore.subscribe(reportView)
   try {
     useStore.setState({ booting: false, chatScope: 'all' })
     useStore.setState({ connection: 'reconnecting' })
     useStore.setState({ connection: 'online' })
+    expect(ptySync).toHaveBeenCalledTimes(2)
     expect(terminalAttach).not.toHaveBeenCalled()
     useStore.setState({ chatScope: null })
     expect(terminalAttach).toHaveBeenCalledExactlyOnceWith({ id: 'a-terminal' })
     expect(ptyView).toHaveBeenLastCalledWith('a-terminal')
+    await Promise.resolve()
+    expect(refit).toHaveBeenCalledWith('a-terminal')
+    expect(activateVisual).not.toHaveBeenCalled()
     useStore.setState({ chatScope: 'all' })
     expect(ptyView).toHaveBeenLastCalledWith(null)
+    applyAgentState('a-terminal', 'busy', 'Thinking')
+    applyAgentState('a-terminal', 'idle', null)
+    expect(useStore.getState().unread['a-terminal']).toBe(true)
+    applyAgentState('a-terminal', 'exited', null)
+    useStore.setState({ chatScope: null })
+    expect(terminalAttach).toHaveBeenCalledTimes(1)
+    expect(useStore.getState().selectedId).toBe('a-terminal')
+    useStore.setState({ connection: 'reconnecting' })
+    useStore.setState({ connection: 'online' })
+    expect(terminalAttach).toHaveBeenCalledTimes(1)
+    // The host resumed this ID while disconnected.
+    applyAgentState('a-terminal', 'idle', null)
+    expect(terminalAttach).toHaveBeenCalledTimes(2)
     await Promise.resolve()
   } finally {
     unsubscribe()
+    vi.stubGlobal('window', previous)
+    vi.stubGlobal('document', previousDocument)
+  }
+})
+
+it('retains the selected tab if its shell exited while the browser was away', async () => {
+  const previous = window
+  const previousDocument = globalThis.document
+  const terminalAttach = vi.fn(async () => null)
+  vi.stubGlobal('window', { vide: { terminalAttach, ptyView: vi.fn(), ptySync: vi.fn() } })
+  vi.stubGlobal('document', { visibilityState: 'visible' })
+  try {
+    reportView()
+    useStore.setState({ booting: false })
+    reportView()
+    await Promise.resolve()
+    expect(terminalAttach).toHaveBeenCalledOnce()
+    expect(useStore.getState()).toMatchObject({
+      selectedId: 'a-terminal',
+      statuses: { 'a-terminal': 'exited' }
+    })
+  } finally {
     vi.stubGlobal('window', previous)
     vi.stubGlobal('document', previousDocument)
   }

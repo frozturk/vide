@@ -124,9 +124,7 @@ export function TopBar(): React.JSX.Element {
             {agent && !compact && (
               <>
                 <span className="shrink-0 text-xs text-zinc-500 leading-none">·</span>
-                <span className="shrink-0 truncate text-xs text-zinc-400 leading-none">
-                  {title ?? agent.sessionName}
-                </span>
+                <span className="shrink-0 truncate text-xs text-zinc-400 leading-none">{title || agent.title}</span>
               </>
             )}
 

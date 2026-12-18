@@ -192,6 +192,7 @@ export function hasKey<T extends object>(map: T, key: unknown): key is keyof T {
 export const sends = {
   'pty:input': obj({ agentId: text, data: text }),
   'pty:resize': obj({ agentId: text, cols: z.int().positive(), rows: z.int().positive() }),
+  'pty:sync': z.null(),
   'pty:view': obj({ agentId: text.nullable() })
 }
 export type Sends = { [K in keyof typeof sends]: z.infer<(typeof sends)[K]> }

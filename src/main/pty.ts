@@ -14,7 +14,7 @@ import {
 import { readClaudeHistory } from './chatClaude'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
-import { DESKTOP, post } from './clients'
+import { broadcast, DESKTOP, post } from './clients'
 import { parseState, replyText, stateAfterInput, type Reply } from './agentHooks'
 
 function buildEnv(): Record<string, string> {
@@ -61,7 +61,7 @@ interface Entry {
   clientId: string
   sessionName: string
   alive: boolean
-  exited: boolean
+  exit?: { exitCode: number; resumable: boolean }
   size: Size | null
 }
 
@@ -173,7 +173,7 @@ export async function spawnPty(
 async function attachInternal(clientId: string, agentId: string, name: string, kindId: string): Promise<void> {
   const p = await attach(litemuxInfo(), name)
   const existing = entryOf(clientId, agentId)
-  if ((clientId !== DESKTOP && views.get(clientId) !== agentId) || (existing && !existing.exited)) {
+  if ((clientId !== DESKTOP && views.get(clientId) !== agentId) || (existing && !existing.exit)) {
     p.kill()
     return
   }
@@ -184,7 +184,6 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
     clientId,
     sessionName: name,
     alive: true,
-    exited: false,
     size: null
   }
   const clients = ptys.get(agentId) ?? new Map<string, Entry>()
@@ -195,25 +194,49 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
     post(clientId, 'pty:data', { agentId, data })
   })
   p.onExit(({ exitCode }) => {
-    entry.exited = true
     if (shuttingDown || !entry.alive || transfers.get(agentId)?.closing) return
-    if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
     const resumable = exitCode !== 0 && Boolean(conversationId(litemuxInfo(), agentId))
-    post(clientId, 'pty:exit', { agentId, exitCode, resumable })
+    entry.exit = { exitCode, resumable }
+    // The host monitors the whole session, including tabs hidden on viewers.
+    // Don't report a second exit from each attached viewer's socket.
+    if (clientId !== DESKTOP && clients.has(DESKTOP)) return
+    if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
+    broadcast('pty:exit', { agentId, ...entry.exit })
   })
+  if (clientId === DESKTOP) sendMetadata(clientId, entry)
+}
+
+function sendMetadata(clientId: string, entry: Entry): void {
+  const { agentId, kindId, exit } = entry
   const title = lastTitles.get(agentId)
   if (title) post(clientId, 'pty:title', { agentId, title })
-  const state = parseState(lastStates.get(agentId) ?? '', kindId)
-  if (state) post(clientId, 'pty:state', { agentId, ...state })
   const reply = lastReplies.get(agentId)
   if (reply) post(clientId, 'pty:reply', { agentId, ...reply })
+  if (exit) {
+    post(clientId, 'pty:exit', { agentId, ...exit })
+    return
+  }
+  const state = parseState(lastStates.get(agentId) ?? '', kindId)
+  // A reconnected viewer may still show an earlier exit for this ID if
+  // the host resumed it. Shells without hooks start in the idle state.
+  if (state || clientId !== DESKTOP)
+    post(clientId, 'pty:state', { agentId, ...(state ?? { state: 'idle', activity: null }) })
+}
+
+// Replay current sidebar data once the remote renderer has its inventory.
+// Only screen bytes and terminal input require a live viewer attachment.
+export function syncPtyMetadata(clientId: string): void {
+  for (const clients of ptys.values()) {
+    const entry = clients.get(DESKTOP) ?? clients.values().next().value
+    if (entry) sendMetadata(clientId, entry)
+  }
 }
 
 export async function attachPty(clientId: string, agentId: string, kindId: string, cwd: string): Promise<boolean> {
   const name = sessionName(agentId, kindId, cwd)
   if (!(await sessionExists(name))) return false
   const existing = entryOf(clientId, agentId)
-  if (existing && !existing.exited) return true
+  if (existing && !existing.exit) return true
   if (clientId === DESKTOP || views.get(clientId) === agentId) await attachInternal(clientId, agentId, name, kindId)
   return true
 }
@@ -241,14 +264,13 @@ export function writePty(clientId: string, agentId: string, data: string): void 
   if (transfer?.closing) return
   if (transfer) transfer.edited = true
   const e = entryOf(clientId, agentId)
-  if (!e || !e.alive || e.exited) return
+  if (!e || !e.alive || e.exit) return
   e.p.write(data)
   const next = stateAfterInput(lastStates.get(agentId), data, e.kindId)
   if (next) {
     lastStates.set(agentId, next)
     void request(litemuxInfo(), { op: 'state', name: e.sessionName, value: next }).catch(() => {})
-    for (const c of ptys.get(agentId)?.values() ?? [])
-      post(c.clientId, 'pty:state', { agentId, ...parseState(next, e.kindId)! })
+    broadcast('pty:state', { agentId, ...parseState(next, e.kindId)! })
   }
 }
 
@@ -258,7 +280,7 @@ export function smallestSize(sizes: Size[]): Size | null {
 }
 
 function applySize(agentId: string): void {
-  const live = [...(ptys.get(agentId)?.values() ?? [])].filter((e) => e.alive && !e.exited)
+  const live = [...(ptys.get(agentId)?.values() ?? [])].filter((e) => e.alive && !e.exit)
   const size = smallestSize(live.flatMap((e) => (views.get(e.clientId) === agentId && e.size ? [e.size] : [])))
   const last = applied.get(agentId)
   if (!size || !live.length || (last?.cols === size.cols && last.rows === size.rows)) return
@@ -268,7 +290,7 @@ function applySize(agentId: string): void {
 
 export function resizePty(clientId: string, agentId: string, cols: number, rows: number): void {
   const e = entryOf(clientId, agentId)
-  if (!e || !e.alive || e.exited || cols < 2 || rows < 2) return
+  if (!e || !e.alive || e.exit || cols < 2 || rows < 2) return
   e.size = { cols, rows }
   applySize(agentId)
 }
@@ -386,12 +408,12 @@ export function detachAll(): void {
 
 function detachEntry(e: Entry): void {
   e.alive = false
-  if (!e.exited) e.p.kill()
+  if (!e.exit) e.p.kill()
 }
 
 export function liveCount(): number {
   let n = 0
-  for (const clients of ptys.values()) if ([...clients.values()].some((e) => !e.exited)) n++
+  for (const clients of ptys.values()) if ([...clients.values()].some((e) => !e.exit)) n++
   return n
 }
 
@@ -423,19 +445,19 @@ async function pollTitles(save: SaveTitles): Promise<void> {
   if (!ptys.size) return
   const sessions = new Map((await litemuxSessions()).map((s) => [s.name, s]))
   for (const [agentId, clients] of ptys) {
-    const entry = [...clients.values()].find((e) => !e.exited)
+    const entry = [...clients.values()].find((e) => !e.exit)
     const session = entry && sessions.get(entry.sessionName)
     if (!session) continue
     const text = session.replyAt > (lastReplies.get(agentId)?.at ?? 0) ? replyText(session.reply) : null
     if (text) {
       const reply = { text, at: session.replyAt }
       lastReplies.set(agentId, reply)
-      for (const e of clients.values()) post(e.clientId, 'pty:reply', { agentId, ...reply })
+      broadcast('pty:reply', { agentId, ...reply })
     }
     const state = parseState(session.state, entry.kindId)
     if (state && lastStates.get(agentId) !== session.state) {
       lastStates.set(agentId, session.state)
-      for (const e of clients.values()) post(e.clientId, 'pty:state', { agentId, ...state })
+      broadcast('pty:state', { agentId, ...state })
     }
     const raw = session.title.trim()
     const title = raw
@@ -446,7 +468,7 @@ async function pollTitles(save: SaveTitles): Promise<void> {
       .trim()
     if (!title || lastTitles.get(agentId) === title) continue
     updates.set(agentId, title)
-    for (const e of clients.values()) post(e.clientId, 'pty:title', { agentId, title })
+    broadcast('pty:title', { agentId, title })
   }
   if (updates.size) {
     save(updates)
@@ -455,7 +477,7 @@ async function pollTitles(save: SaveTitles): Promise<void> {
 }
 
 export function describeWorker(agent: SessionAgent) {
-  const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exited)
+  const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exit)
   const status = live ? parseState(lastStates.get(agent.id) ?? '', agent.kindId) : null
   return {
     state: status?.state ?? (live ? 'unknown' : 'offline'),
@@ -466,13 +488,13 @@ export function describeWorker(agent: SessionAgent) {
 }
 
 export async function sendWorkerMessage(agent: SessionAgent, text: string): Promise<void> {
-  const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exited)
+  const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exit)
   const sessions = await listSessions(litemuxInfo())
   const session = sessions.find((s) => s.name === entry?.sessionName)
   if (
     !entry ||
     !entry.alive ||
-    entry.exited ||
+    entry.exit ||
     entry.kindId !== agent.kindId ||
     session?.state !== 'idle' ||
     !conversationId(litemuxInfo(), agent.id)
@@ -481,6 +503,6 @@ export async function sendWorkerMessage(agent: SessionAgent, text: string): Prom
   }
   entry.p.write('\x1b[200~' + text + '\x1b[201~')
   await new Promise((resolve) => setTimeout(resolve, 80))
-  if (!entry.alive || entry.exited) throw new Error('Terminal disconnected before submission')
+  if (!entry.alive || entry.exit) throw new Error('Terminal disconnected before submission')
   entry.p.write('\r')
 }

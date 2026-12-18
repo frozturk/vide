@@ -8,6 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { peerConnections, type RelayGroup } from '../src/main/peers'
 import { makeKeys } from '../src/main/deviceKeys'
 import { configureRemote } from '../src/main/web'
+import { post } from '../src/main/clients'
 import { PROTOCOL } from '../src/shared/protocol'
 import { parsePacket } from '../src/shared/pairing'
 
@@ -85,17 +86,26 @@ export async function viewerLifecycle() {
       kind: id === 'main' ? 'main' : 'worktree',
       ...(id === 'main' ? {} : { branch: id, chatOwner: 'all' })
     })),
-    agents: []
+    agents: ['Current shell', 'Database migration'].map((title, i) => ({
+      id: 'shell-' + i,
+      title,
+      kindId: 'shell',
+      workspaceId: 'main',
+      cwd: '/fixture/main',
+      createdAt: i + 1
+    }))
   }
   let firstSnapshot: ((value: unknown) => void) | undefined
   let snapshotCount = 0
   let interruptPending = false
   const deletions: unknown[] = []
   const inputs: unknown[] = []
+  const attachments: string[] = []
   configureRemote({
     blocked: new Set(),
-    send(channel, arg) {
+    send(channel, arg, client) {
       if (channel === 'pty:input') inputs.push(arg)
+      if (channel === 'pty:sync') post(client, 'pty:state', { agentId: 'shell-1', state: 'waiting', activity: null })
     },
     async invoke(channel, arg) {
       if (channel === 'state:load') {
@@ -106,6 +116,13 @@ export async function viewerLifecycle() {
         return state
       }
       if (channel === 'config:get') return { agentKinds: [] }
+      if (channel === 'terminal:attach') {
+        assert(arg && typeof arg === 'object' && 'id' in arg)
+        const agent = state.agents.find((a) => a.id === arg.id)
+        assert(agent)
+        attachments.push(agent.id)
+        return { ...agent, projectRoot: project.rootPath }
+      }
       if (channel === 'recent:load' || channel === 'chat:workers' || channel === 'ports:list') return []
       if (channel === 'git:summary') return { dirty: 'malformed' }
       if (channel === 'git:worktreeStatus') return { dirty: true, hasOwnCommits: !deletions.length }
@@ -206,6 +223,10 @@ export async function viewerLifecycle() {
     assert.equal(confirmations, 1)
     deferred?.({ all: 1 })
     assert.deepEqual(await evaluate('vide.stateLoad()'), state)
+    const beforeSwitch = attachments.length
+    await evaluate('checkViewerTerminals()')
+    assert(attachments.length > beforeSwitch)
+    assert(attachments.every((id) => id === 'shell-0'))
     await evaluate('checkDeletionDialogs()')
     assert.deepEqual(deletions, [
       { workspaceId: 'first', force: true, deleteBranch: false },
@@ -219,7 +240,7 @@ export async function viewerLifecycle() {
       'viewer disconnect after revocation'
     )
     console.log(
-      'Verified browser pairing, interrupted startup and RPC, pinned reconnect, deletion dialogs and revocation'
+      'Verified browser pairing, interrupted startup and RPC, pinned reconnect, terminal focus, saved titles, deletion dialogs and revocation'
     )
   } finally {
     browser.destroy()

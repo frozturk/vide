@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { Agent, AttachRequest, SpawnRequest, Workspace } from '../../shared/types'
 import { acceptsPrompt } from '../chatTools'
-import { broadcast } from '../clients'
+import { broadcast, DESKTOP } from '../clients'
 import { getConfig } from '../config'
 import { projectRootOf } from '../git'
 import { defaultShell } from '../platform'
@@ -36,7 +36,7 @@ export async function launchTerminal(
     await killPty(saved)
     throw error
   }
-  return { ...saved, title, sessionName: title, projectRoot }
+  return { ...saved, title, projectRoot }
 }
 
 export function spawnTerminal(req: SpawnRequest, clientId: string) {
@@ -75,6 +75,9 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
   })
   if (!loadState().agents.some((a) => a.id === id)) return null
   if (!attached && (!kind || !canResume(id, kind))) {
+    // A remote view may be reopening an exited tab with retained scrollback.
+    // Only the host reconciles missing sessions when restoring its inventory.
+    if (clientId !== DESKTOP) return null
     forgetAgent(id)
     broadcast('state:changed', null, clientId)
     return null
@@ -83,7 +86,6 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
     ...saved,
     resumeFailed: !attached,
     title,
-    sessionName: title,
     projectRoot,
     createdAt: saved.createdAt ?? Date.now()
   }

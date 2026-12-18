@@ -13,7 +13,6 @@ export interface Agent {
   workspaceId: string
   kindId: string
   title: string
-  sessionName: string
   cwd: string
   projectRoot: string
   createdAt: number
@@ -272,6 +271,7 @@ export interface VideApi {
   clipboardReadText(): Promise<string>
   ptyInput(agentId: string, data: string): void
   ptyResize(agentId: string, cols: number, rows: number): void
+  ptySync(): void
   ptyView(agentId: string | null): void
   onPtyData(cb: (p: { agentId: string; data: string | Uint8Array }) => void): () => void
   onPtyExit(cb: (p: { agentId: string; exitCode: number; resumable?: boolean }) => void): () => void

@@ -9,6 +9,7 @@ import { remoteDiff } from './ipc/git'
 import { configFor } from './ipc/desktop'
 import { readTerminal } from './chatRuntime'
 import { wireIpc } from './ipc'
+import { attachTerminal } from './services/terminals'
 import { attachPty, canResume, spawnPty } from './pty'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { cancelScripts } from './lifecycle'
@@ -134,6 +135,20 @@ describe('conversation recovery', () => {
     vi.mocked(attachPty).mockResolvedValueOnce(false)
     vi.mocked(canResume).mockReturnValueOnce(false)
     expect(await invoke('terminal:attach', { id: saved.id })).toBeNull()
+    expect(mocks.state.agents).toEqual([])
+  })
+
+  it('keeps an exited worktree tab until explicit close when a viewer tries to reattach', async () => {
+    const saved = { id: 'exit', workspaceId: 'w', cwd: root, kindId: 'shell' }
+    mocks.state.agents = [saved]
+    vi.mocked(attachPty).mockResolvedValueOnce(false)
+    vi.mocked(canResume).mockReturnValueOnce(false)
+    const host = vi.fn()
+    registerClient(DESKTOP, host)
+    expect(await attachTerminal({ id: saved.id }, 'web-phone')).toBeNull()
+    expect(mocks.state.agents).toEqual([saved])
+    expect(host).not.toHaveBeenCalled()
+    await invoke('terminal:kill', { agentId: saved.id })
     expect(mocks.state.agents).toEqual([])
   })
 })

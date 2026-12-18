@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const resizes: [number, number][] = []
-const attached: { emit: (data: string) => void; killed: boolean }[] = []
+const attached: { emit: (data: string) => void; exit: (event: { exitCode: number }) => void; killed: boolean }[] = []
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp', getAppPath: () => '/tmp', isPackaged: false } }))
 vi.mock('./litemux', () => ({
@@ -9,7 +9,7 @@ vi.mock('./litemux', () => ({
   request: vi.fn(async () => ({})),
   listSessions: vi.fn(async () => []),
   attach: vi.fn(async () => {
-    const conn = { emit: (_: string) => {}, killed: false }
+    const conn = { emit: (_: string) => {}, exit: (_: { exitCode: number }) => {}, killed: false }
     attached.push(conn)
     return {
       write: () => {},
@@ -20,7 +20,9 @@ vi.mock('./litemux', () => ({
       onData: (listener: (data: string) => void) => {
         conn.emit = listener
       },
-      onExit: () => {}
+      onExit: (listener: typeof conn.exit) => {
+        conn.exit = listener
+      }
     }
   })
 }))
@@ -36,6 +38,7 @@ const {
   smallestSize,
   spawnPty,
   startTitlePoller,
+  syncPtyMetadata,
   viewPty,
   writePty
 } = await import('./pty')
@@ -64,6 +67,12 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     await vi.advanceTimersByTimeAsync(1000)
     expect(received).toEqual(['waiting'])
     expect(save).toHaveBeenCalledWith(new Map([['question', 'Working']]))
+    const viewer = vi.fn()
+    registerClient('web-phone', viewer)
+    syncPtyMetadata('web-phone')
+    expect(viewer).toHaveBeenCalledWith('pty:title', { agentId: 'question', title: 'Working' })
+    expect(viewer).toHaveBeenCalledWith('pty:state', { agentId: 'question', state: 'waiting', activity: null })
+    expect(attached).toHaveLength(1)
     detachClient('desktop')
     await attachPty('desktop', 'question', 'codex', '/tmp')
     writePty('desktop', 'question', '\r')
@@ -71,12 +80,25 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     expect(received).toEqual(['waiting', 'waiting'])
     session.state = 'busy'
     await vi.advanceTimersByTimeAsync(1000)
+    expect(viewer).toHaveBeenLastCalledWith('pty:state', expect.objectContaining({ state: 'busy' }))
     session.state = 'idle'
+    session.title = 'Updated'
+    session.reply = 'Done'
+    session.replyAt = 123
     await vi.advanceTimersByTimeAsync(1000)
     expect(received.slice(2)).toEqual(['busy', 'idle'])
+    expect(viewer).toHaveBeenCalledWith('pty:title', { agentId: 'question', title: 'Updated' })
+    expect(viewer).toHaveBeenCalledWith('pty:state', { agentId: 'question', state: 'idle', activity: null })
+    expect(viewer).toHaveBeenCalledWith('pty:reply', { agentId: 'question', text: 'Done', at: 123 })
+    attached.at(-1)!.emit('private screen bytes')
+    expect(viewer).not.toHaveBeenCalledWith('pty:data', expect.anything())
+    viewer.mockClear()
+    syncPtyMetadata('web-phone')
+    expect(viewer).toHaveBeenCalledWith('pty:reply', { agentId: 'question', text: 'Done', at: 123 })
   } finally {
     detachAll()
     unregisterClient('desktop')
+    unregisterClient('web-phone')
     vi.mocked(listSessions).mockReset()
     vi.useRealTimers()
   }
@@ -162,6 +184,25 @@ describe('pty sizing', () => {
     detachClient('phone')
     await pending
     expect(liveCount()).toBe(0)
+  })
+
+  it('reports the host exit once and restores it for a viewer without reopening the shell', async () => {
+    const viewer = vi.fn()
+    registerClient('phone', viewer)
+    try {
+      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+      await openPhone()
+      attached[0].exit({ exitCode: 0 })
+      attached[1].exit({ exitCode: 0 })
+      expect(viewer).toHaveBeenCalledExactlyOnceWith('pty:exit', { agentId: 'a', exitCode: 0, resumable: false })
+      viewer.mockClear()
+      viewPty('phone', null)
+      syncPtyMetadata('phone')
+      expect(viewer).toHaveBeenCalledExactlyOnceWith('pty:exit', { agentId: 'a', exitCode: 0, resumable: false })
+      expect(liveCount()).toBe(0)
+    } finally {
+      unregisterClient('phone')
+    }
   })
 
   it('always streams to the desktop', async () => {
