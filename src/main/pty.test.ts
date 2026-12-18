@@ -53,7 +53,7 @@ const {
   writePty
 } = await import('./pty')
 const { registerClient, unregisterClient } = await import('./clients')
-const { listSessions, request } = await import('./litemux')
+const { attach, listSessions, request } = await import('./litemux')
 
 it('replays a failed resume without a live attachment until closed', async () => {
   const send = vi.fn()
@@ -150,16 +150,6 @@ describe('pty sizing', () => {
 
   async function openPhone() {
     viewPty('phone', 'a')
-    vi.mocked(listSessions).mockResolvedValueOnce([
-      {
-        name: sessionName('a'),
-        pid: 1,
-        title: '',
-        reply: '',
-        replyAt: 0,
-        state: ''
-      }
-    ])
     await attachPty('phone', 'a', 'shell')
   }
 
@@ -296,9 +286,24 @@ it('uses the full session name to close an unattached terminal', async () => {
   })
 })
 
-it('propagates a failed session lookup instead of forgetting the terminal', async () => {
-  vi.mocked(listSessions).mockRejectedValueOnce(new Error('timeout'))
-  await expect(attachPty('desktop', 'a', 'shell')).rejects.toThrow('timeout')
+it('attaches dozens of tabs with one inventory read and retains tabs after a timeout', async () => {
+  detachAll()
+  const names = Array.from({ length: 48 }, () => crypto.randomUUID())
+  vi.mocked(listSessions)
+    .mockReset()
+    .mockResolvedValue(
+      names.map((id) => ({ name: sessionName(id), pid: 1, title: '', reply: '', replyAt: 0, state: 'idle' }))
+    )
+  const inventory = await inspectSessions()
+  expect(inventory.size).toBe(names.length)
+  await Promise.all(names.map((id) => attachPty('desktop', id, 'shell')))
+  expect(listSessions).toHaveBeenCalledOnce()
+  vi.mocked(attach)
+    .mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'SESSION_MISSING' }))
+    .mockRejectedValueOnce(new Error('timeout'))
+  expect(await attachPty('desktop', 'missing', 'shell')).toBe(false)
+  expect(await attachPty('desktop', 'retry', 'shell')).toBe(true)
+  detachAll()
 })
 
 it('reconciles a closed litemux connection only when the session is gone', async () => {

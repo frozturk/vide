@@ -63,11 +63,11 @@ function prepareToQuit(): void {
   detachAll()
 }
 
-async function createWindow(): Promise<void> {
+async function createWindow(live: ReadonlySet<string>): Promise<void> {
   const cfg = getConfig()
   const shellPath = cfg.shell ?? defaultShell()
   await probePath(shellPath)
-  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath).catch((error) =>
+  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath, live).catch((error) =>
     console.error('[vide/resume] Could not reach litemux', error)
   )
   const win = new BrowserWindow({
@@ -173,7 +173,7 @@ async function start() {
   const saved = loadState().agents
   const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id)))
   if (canReapSessions()) await reapOrphanSessions(live, keep)
-  await createWindow()
+  await createWindow(live)
 }
 
 // The workspace inventory, terminal server and chat histories have one writer.
