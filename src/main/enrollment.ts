@@ -40,7 +40,9 @@ function persist(encrypted: Buffer | null) {
 function start(identity: RelayIdentity) {
   active = identity
   disconnect = connectRelay(identity, state => {
-    info = { state, base: identity.base, id: identity.id }
+    info = state === 'incompatible'
+      ? { state: 'error', base: identity.base, id: identity.id, error: 'Vide and the Worker use different protocols. Update both and restart Vide.' }
+      : { state, base: identity.base, id: identity.id }
   })
 }
 

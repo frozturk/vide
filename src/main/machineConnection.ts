@@ -1,12 +1,8 @@
+import { RemoteRequests } from '../shared/remoteRequests'
 import { decodePtyFrame } from '../shared/ptyFrame'
 import type { Machine, MachineOverview } from '../shared/machines'
 import type { Packet, Peer, PeerWrite } from './relay'
 import { openRemoteClient } from './web'
-
-interface Request {
-  resolve(value: any): void
-  reject(error: Error): void
-}
 
 // Only these fields may cross from one machine's inventory to another view.
 function readOverview(value: MachineOverview): MachineOverview {
@@ -30,8 +26,7 @@ function readOverview(value: MachineOverview): MachineOverview {
 // A logical client in each direction over the verified data channel.
 // A new relay socket gets a new session and cannot inherit pending work.
 export class MachineConnection {
-  private sequence = 0
-  private pending = new Map<number, Request>()
+  private requests = new RemoteRequests()
   private server?: ReturnType<typeof openRemoteClient>
   private closed = false
   readonly machine: Machine
@@ -62,7 +57,7 @@ export class MachineConnection {
     if (msg.t === 'revoked') {
       this.machine.status = 'locked'
       delete this.machine.overview
-      this.cancelPending()
+      this.requests.cancel('Machine disconnected')
       this.changed()
     } else if (msg.t === 'overview') {
       try { this.machine.overview = readOverview(msg.value) } catch { return }
@@ -80,11 +75,7 @@ export class MachineConnection {
         this.event(msg.ch, msg.payload)
       }
     } else if (msg.t === 'result') {
-      const request = this.pending.get(msg.id)
-      if (!request) return
-      this.pending.delete(msg.id)
-      if (msg.ok) request.resolve(msg.value)
-      else request.reject(new Error(String(msg.error || 'Remote request failed')))
+      this.requests.receive(msg)
     }
   }
 
@@ -92,14 +83,9 @@ export class MachineConnection {
     if (!this.closed && this.peer.session && this.machine.allowed) this.write({ t: 'overview', value })
   }
 
-  invoke(ch: string, arg?: unknown): Promise<any> {
+  invoke(ch: string, arg?: unknown): Promise<unknown> {
     if (this.closed || this.machine.status !== 'online') return Promise.reject(new Error('Machine offline'))
-    const id = ++this.sequence
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
-      try { this.write({ t: 'invoke', id, ch, arg }) }
-      catch (e) { this.pending.delete(id); reject(e) }
-    })
+    return this.requests.invoke(ch, arg, this.write)
   }
 
   send(ch: string, arg: unknown): void {
@@ -111,17 +97,12 @@ export class MachineConnection {
     this.server = undefined
     this.machine.status = 'offline'
     delete this.machine.overview
-    this.cancelPending()
+    this.requests.cancel('Machine disconnected')
   }
 
   close(): void {
     this.closed = true
     this.server?.close()
-    this.cancelPending()
-  }
-
-  private cancelPending(): void {
-    for (const p of this.pending.values()) p.reject(new Error('Machine disconnected'))
-    this.pending.clear()
+    this.requests.cancel('Machine disconnected')
   }
 }

@@ -1,18 +1,19 @@
-import { createRoot } from 'react-dom/client'
 import { Direct } from '../../shared/direct'
 import { RtcLink } from '../../shared/rtc'
 import { PROTOCOL, readSignal } from '../../shared/protocol'
 import type { Body, LinkState } from '../../shared/pairing'
 import { viewerKeys } from './viewerKeys'
-import { PairDevice } from './components/PairDevice'
 
-export function viewerConnection(open: () => void, close: () => void, receive: (body: Body) => void) {
+export type ViewerOverlay = (state: LinkState, controls: {
+  confirm(): void
+  reject(): void
+  retry(): void
+}) => void
+
+export function viewerConnection(render: ViewerOverlay, open: () => void, close: () => void, receive: (body: Body) => void) {
   const url = new URL('ws?v=' + PROTOCOL, location.href)
   url.protocol = 'wss:'
   const host = location.pathname.split('/')[2]
-  const overlay = document.createElement('div')
-  document.body.append(overlay)
-  const root = createRoot(overlay)
   let socket: WebSocket | undefined
   let direct: Direct | undefined
   let online = false
@@ -22,20 +23,22 @@ export function viewerConnection(open: () => void, close: () => void, receive: (
 
   function show(next: LinkState) {
     state = next
+    const session = direct
+    render(state, {
+      confirm: () => { if (next.code) session?.confirm(next.code) },
+      reject: () => session?.reject(),
+      retry: () => {
+        if (state !== next) return
+        if (session && state.status === 'failed' && socket?.readyState === WebSocket.OPEN) session.retry()
+        else connect()
+      }
+    })
     if (state.status === 'direct') {
-      root.render(null)
       attempts = 0
       if (!online) { online = true; open() }
       return
     }
     if (online && state.status !== 'reconnecting') { online = false; close() }
-    root.render(<div className="fixed inset-0 z-[999] flex items-center justify-center bg-zinc-950 p-5 text-zinc-100">
-      <section className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
-        <h1 className="px-3 py-2 font-semibold">Vide · Remote access</h1>
-        <PairDevice link={state} confirm={() => direct?.confirm(next.code!)} reject={() => direct?.reject()} retry={connect} />
-        <a href="/" className="block p-3 text-sm text-sky-400">Back to computers</a>
-      </section>
-    </div>)
   }
 
   function connect() {
@@ -95,7 +98,10 @@ export function viewerConnection(open: () => void, close: () => void, receive: (
     }
   }
   const resume = () => {
-    if (!document.hidden && (state.status === 'failed' || state.status === 'reconnecting' || !socket && state.status === 'connecting')) connect()
+    if (document.hidden) return
+    if (state.status !== 'failed') return
+    if (direct && socket?.readyState === WebSocket.OPEN) direct.retry()
+    else connect()
   }
   window.addEventListener('online', resume)
   document.addEventListener('visibilitychange', resume)

@@ -246,7 +246,7 @@ function RemoteAccess(): React.JSX.Element {
       </> : <>
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="truncate">{info.base}</span>
-          <span className={online ? 'text-emerald-400' : 'text-amber-400'}>{online ? 'Connected' : info.state === 'revoked' ? 'Revoked' : 'Connecting…'}</span>
+          <span className={online ? 'text-emerald-400' : 'text-amber-400'}>{online ? 'Connected' : info.state === 'revoked' ? 'Revoked' : info.error ? 'Unavailable' : 'Connecting…'}</span>
         </div>
         <p className="mt-1 text-xs text-zinc-500">This computer · <code className="select-all">{info.id}</code></p>
         {info.state !== 'revoked' && <>
