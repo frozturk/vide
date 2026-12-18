@@ -43,23 +43,48 @@ function syncViewport(): void {
 const scope = location.pathname.match(/^\/i\/[\w-]+\//)?.[0] ?? ''
 const remote = runtime.remoteDesktop
 
-async function connectWeb(): Promise<void> {
-  if (!runtime.viewer) return
-  const { api, connection, ready } = createWebApi()
-  window.vide = api
+function loadSnapshot() {
+  return Promise.all([window.vide.configGet(), window.vide.recentDirsLoad(), window.vide.stateLoad()])
+}
+
+function initialSnapshot(): ReturnType<typeof loadSnapshot> {
+  if (!runtime.viewer) return loadSnapshot()
   document.documentElement.classList.add('web')
   if ('serviceWorker' in navigator && !import.meta.env.DEV)
     void navigator.serviceWorker.register('sw.js').catch(() => {})
-  connection.onClose(() => useStore.setState({ connection: 'reconnecting' }))
-  connection.onOpen((reconnected) => {
-    useStore.setState({ connection: 'online' })
-    resetView()
-    if (reconnected) {
-      void actions.reattachAll()
-      void refreshChatPending()
-    }
+
+  // Each connection gets a fresh snapshot until the renderer can mount.
+  // Only retry reads interrupted by a disconnect, never user actions.
+  return new Promise((resolve, reject) => {
+    let initialized = false
+    let generation = 0
+    window.vide = createWebApi(
+      () => {
+        useStore.setState({ connection: 'online' })
+        resetView()
+        if (initialized) {
+          void actions.reattachAll()
+          void refreshChatPending()
+          return
+        }
+        const current = generation
+        void loadSnapshot().then(
+          (snapshot) => {
+            if (current !== generation) return
+            initialized = true
+            resolve(snapshot)
+          },
+          (error) => {
+            if (current === generation) reject(error)
+          }
+        )
+      },
+      () => {
+        generation++
+        useStore.setState({ connection: 'reconnecting' })
+      }
+    )
   })
-  await ready
 }
 
 // A worker can change while the initial list is in flight, especially on reconnect.
@@ -81,12 +106,7 @@ async function refreshChatPending(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   syncViewport()
-  await connectWeb()
-  const [config, recentDirs, persisted] = await Promise.all([
-    window.vide.configGet(),
-    window.vide.recentDirsLoad(),
-    window.vide.stateLoad()
-  ])
+  const [config, recentDirs, persisted] = await initialSnapshot()
   useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })
 
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
