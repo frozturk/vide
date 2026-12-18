@@ -11,7 +11,7 @@ import { ChatPush, PushDevices } from './chatPush'
 import type { ChatUpdate } from '../shared/chat'
 import type { Packet, PeerWrite } from './relay'
 
-export interface Dispatch {
+interface Dispatch {
   invoke(channel: string, arg: unknown, clientId: string): Promise<unknown>
   send(channel: string, arg: unknown, clientId: string): void
   blocked: Set<string>
@@ -64,6 +64,12 @@ export function openRemoteClient(write: PeerWrite, deviceId?: string) {
       return reply({ t: 'event', ch, payload })
     }
     const { agentId, data } = remoteEvents['pty:data'].parse(payload)
+    // litemux starts each attachment with a complete screen reset and
+    // snapshot. Keep that write intact so xterm can restore the viewport.
+    if (typeof data === 'string' && data.startsWith('\x1bc')) {
+      flush()
+      return reply(encodePtyFrame(agentId, Buffer.from(data)))
+    }
     const parts = output.get(agentId)
     if (parts) parts.push(Buffer.from(data))
     else output.set(agentId, [Buffer.from(data)])

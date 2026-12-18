@@ -18,50 +18,11 @@ export interface Agent {
   createdAt: number
 }
 
-export interface SessionAgent {
-  id: string
-  workspaceId: string
-  kindId: string
-  cwd: string
-  title?: string
-  createdAt?: number
-}
-
-export interface Project {
-  id: string
-  name: string
-  rootPath: string
-  createdAt: number
-  lastOpenedAt: number
-}
-
-export interface TaskReference {
-  provider: string
-  type?: 'issue' | 'pr' | 'other'
-  id: string
-  url: string
-  title: string
-}
-
-export interface Workspace {
-  id: string
-  projectId: string
-  name: string
-  chatOwner?: string
-  references?: TaskReference[]
-  kind: 'main' | 'worktree'
-  path: string
-  branch?: string
-  baseSha?: string
-  createdAt: number
-}
-
-export interface PersistedState {
-  version: 2
-  projects: Project[]
-  workspaces: Workspace[]
-  agents: SessionAgent[]
-}
+export type PersistedState = import('zod').infer<typeof import('./contracts').state>
+export type SessionAgent = PersistedState['agents'][number]
+export type Project = PersistedState['projects'][number]
+export type Workspace = PersistedState['workspaces'][number]
+export type TaskReference = NonNullable<Workspace['references']>[number]
 
 export interface RecentDir {
   path: string
@@ -145,7 +106,7 @@ export interface OrphanWorktree {
   branch: string
 }
 
-export type DiffFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
+type DiffFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
 
 export interface DiffFile {
   path: string
@@ -246,7 +207,7 @@ export interface VideApi {
   workspaceAdopt(req: WorkspaceAdoptRequest): Promise<{ workspace: Workspace; agent?: Agent; launchError?: string }>
   workspaceDelete(req: WorkspaceDeleteRequest): Promise<{ branchKept: boolean }>
   recentDirsLoad(): Promise<RecentDir[]>
-  recentDirsSave(dirs: RecentDir[]): Promise<void>
+  onRecentChanged(cb: (dirs: RecentDir[]) => void): () => void
   terminalSpawn(req: SpawnRequest): Promise<Agent>
   terminalAttach(req: AttachRequest): Promise<Agent | null>
   worktreeStatus(path: string, baseSha?: string): Promise<WorktreeStatus>

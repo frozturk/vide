@@ -14,26 +14,30 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(mock.dir, { recursive: true, force: true }))
 
-it.each(['{', '{}', '{"version":2,"projects":[],"workspaces":[],"agents":[{"id":"a"}]}'])(
-  'refuses to load or replace invalid state %s',
-  async (raw) => {
-    writeFileSync(file(), raw)
-    const { loadState, updateTitles } = await import('./state')
-    expect(loadState).toThrow('Invalid')
-    expect(() => updateTitles(new Map())).toThrow('Invalid')
-    expect(readFileSync(file(), 'utf8')).toBe(raw)
-  }
-)
+it.each([
+  '{"version":2,"projects":[{"name":"test","rootPath":"/test","id":"p"}],"workspaces":[],"agents":[]}',
+  '{',
+  '{}',
+  '{"version":2,"projects":[],"workspaces":[],"agents":[{"id":"a"}]}'
+])('refuses to load or replace invalid state %s', async (raw) => {
+  writeFileSync(file(), raw)
+  const { loadState, updateTitles } = await import('./state')
+  expect(loadState).toThrow('Invalid')
+  expect(() => updateTitles(new Map())).toThrow('Invalid')
+  expect(readFileSync(file(), 'utf8')).toBe(raw)
+})
 
 it('merges titles into current state and rejects stale links and dangling agents', async () => {
   const { canReapSessions, loadState, updateState, updateTitles, saveWorkspaceReferences } = await import('./state')
   expect(loadState().projects).toEqual([])
   expect(canReapSessions()).toBe(false)
-  const project = { id: 'p', name: 'Test', rootPath: mock.dir, createdAt: 0, lastOpenedAt: 0 }
+  const project = { id: 'p', name: 'Test', rootPath: mock.dir, createdAt: 0 }
   const workspace = { id: 'w', projectId: 'p', path: mock.dir, kind: 'main' as const, name: 'Main', createdAt: 0 }
   const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
   const agent = { id: 'a', workspaceId: 'w', kindId: 'codex', cwd: mock.dir }
   updateState((s) => ({ ...s, projects: [project], workspaces: [workspace], agents: [agent] }))
+  expect(() => updateState((s) => ({ ...s, projects: [project, project] }))).toThrow('Inconsistent')
+  expect(() => updateState((s) => ({ ...s, projects: [{ ...project, createdAt: NaN }] }))).toThrow('Inconsistent')
   const other = { ...agent, id: 'b' }
   updateState((s) => ({ ...s, agents: [...s.agents, other] }))
   saveWorkspaceReferences(workspace, [issue])

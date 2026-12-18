@@ -1,3 +1,27 @@
+import { Terminal } from '@xterm/xterm'
+import { writeReplay } from '../src/renderer/src/terminalReplay'
+
+async function checkReplay() {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const term = new Terminal({ cols: 40, rows: 6 })
+  try {
+    term.open(container)
+    const snapshot = new TextEncoder().encode('\x1bc' + Array.from({ length: 24 }, (_, i) => 'line ' + i).join('\r\n'))
+    const replay = () => new Promise<void>((resolve) => writeReplay(term, snapshot, resolve))
+    await replay()
+    term.scrollLines(-8)
+    const row = term.buffer.active.viewportY
+    term.select(0, row, 4)
+    await replay()
+    if (row === term.buffer.active.baseY || term.buffer.active.viewportY !== row || term.getSelection() !== 'line')
+      throw new Error('Terminal replay lost scroll position or selection')
+  } finally {
+    term.dispose()
+    container.remove()
+  }
+}
+
 // The fixture binds only to loopback. Keep the production viewer on wss.
 if (location.hostname !== '127.0.0.1') throw new Error('Expected local signaling fixture')
 window.WebSocket = class extends WebSocket {
@@ -46,6 +70,8 @@ async function waitFor(condition: () => boolean, label: string) {
 }
 
 async function checkViewerTerminals() {
+  await checkReplay()
+  await waitFor(() => !!document.querySelector('[aria-label="Offline task: exited"]'), 'exit during disconnect')
   await waitFor(() => !!document.querySelector('.xterm'), 'selected terminal')
   await waitFor(() => !!document.querySelector('[aria-label="Database migration: waiting"]'), 'hidden terminal status')
   const mac = /mac|darwin/i.test(navigator.platform)

@@ -4,7 +4,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import type { MenuItemConstructorOptions } from 'electron'
 import { getConfig } from './config'
-import { machineOverview, startChats, stopChats } from './chatRuntime'
+import { chat, machineOverview, startChats, stopChats } from './chatRuntime'
 import { wireIpc } from './ipc'
 import {
   liveCount,
@@ -159,6 +159,8 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.error('[vide/browser] Could not load bundled skill:', error)
   }
+  // Resolve interrupted handoffs against inventory before restoring terminals.
+  await chat().restore()
   const saved = loadState().agents
   const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id, s.kindId, s.cwd)))
   if (canReapSessions()) await reapOrphanSessions(keep)

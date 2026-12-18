@@ -89,7 +89,7 @@ function query<T>(
   })
 }
 
-export function listModels(): Promise<ChatModel[]> {
+function listModels(): Promise<ChatModel[]> {
   const models: ChatModel[] = []
   return query(process.cwd(), 'model/list', { cursor: null }, (result) => {
     for (const model of wire.models.parse(result.data)) {

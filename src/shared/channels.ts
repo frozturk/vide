@@ -123,7 +123,6 @@ export const channels = {
     'state:changed'
   ),
   'recent:load': command('recentDirsLoad', empty, schema.recent),
-  'recent:save': command('recentDirsSave', schema.recent, empty),
   'git:orphanWorktrees': command('orphanWorktrees', cwd, obj({ path: text, branch: text }).array()),
   'git:deleteOrphan': command('deleteOrphanWorktree', path, empty, 'state:changed'),
   'diff:get': command(
@@ -208,6 +207,7 @@ type Events = {
   'pty:state': 'onPtyState'
   'pty:reply': 'onPtyReply'
   'state:changed': 'onStateChanged'
+  'recent:changed': 'onRecentChanged'
   'config:changed': 'onConfigChanged'
 }
 type EventPayloads = { [K in keyof Events]: Parameters<Input<Events[K]>>[0] }
@@ -223,5 +223,6 @@ export const remoteEvents: { [K in keyof Events]: z.ZodType<EventPayloads[K]> } 
   'pty:state': obj({ agentId: text, state: schema.status, activity: text.nullable() }),
   'pty:reply': obj({ agentId: text, text, at: num }),
   'state:changed': z.null().transform(() => undefined),
+  'recent:changed': schema.recent,
   'config:changed': z.null().transform(() => undefined)
 }

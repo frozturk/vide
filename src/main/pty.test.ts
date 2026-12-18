@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const resizes: [number, number][] = []
-const attached: { emit: (data: string) => void; exit: (event: { exitCode: number }) => void; killed: boolean }[] = []
+const attached: { emit: (data: string) => void; exit: (event: { exitCode: number }) => void; detached: boolean }[] = []
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp', getAppPath: () => '/tmp', isPackaged: false } }))
 vi.mock('./litemux', () => ({
@@ -9,13 +9,13 @@ vi.mock('./litemux', () => ({
   request: vi.fn(async () => ({})),
   listSessions: vi.fn(async () => []),
   attach: vi.fn(async () => {
-    const conn = { emit: (_: string) => {}, exit: (_: { exitCode: number }) => {}, killed: false }
+    const conn = { emit: (_: string) => {}, exit: (_: { exitCode: number }) => {}, detached: false }
     attached.push(conn)
     return {
       write: () => {},
       resize: (cols: number, rows: number) => resizes.push([cols, rows]),
-      kill: () => {
-        conn.killed = true
+      detach: () => {
+        conn.detached = true
       },
       onData: (listener: (data: string) => void) => {
         conn.emit = listener
@@ -39,11 +39,29 @@ const {
   spawnPty,
   startTitlePoller,
   syncPtyMetadata,
+  markInterrupted,
   viewPty,
   writePty
 } = await import('./pty')
 const { registerClient, unregisterClient } = await import('./clients')
 const { listSessions, request } = await import('./litemux')
+
+it('replays a failed resume without a live attachment until closed', async () => {
+  const send = vi.fn()
+  registerClient('web-replay', send)
+  try {
+    markInterrupted('failed')
+    send.mockClear()
+    syncPtyMetadata('web-replay')
+    expect(send).toHaveBeenCalledWith('pty:exit', { agentId: 'failed', exitCode: -1, resumable: true })
+    await killPty({ id: 'failed', kindId: 'codex', cwd: '/tmp' })
+    send.mockClear()
+    syncPtyMetadata('web-replay')
+    expect(send).not.toHaveBeenCalled()
+  } finally {
+    unregisterClient('web-replay')
+  }
+})
 
 it('preserves Codex waiting status across polling, reattachment and menu keys', async () => {
   const session = {
@@ -169,7 +187,7 @@ describe('pty sizing', () => {
       await openPhone()
       attached[0].emit('live')
       viewPty('phone', null)
-      expect(attached[0].killed).toBe(true)
+      expect(attached[0].detached).toBe(true)
       attached[0].emit('old')
       await openPhone()
       attached[1].emit('\x1bc snapshot')

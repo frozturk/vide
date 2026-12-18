@@ -1,7 +1,7 @@
 import { Direct } from '../../shared/direct'
 import { RtcLink } from '../../shared/rtc'
-import { PROTOCOL, readSignal } from '../../shared/protocol'
-import { parsePacket, type Body, type LinkState } from '../../shared/pairing'
+import { PROTOCOL, readToViewer, type FromViewer } from '../../shared/protocol'
+import { type Body, type LinkState } from '../../shared/pairing'
 import { viewerKeys } from './viewerKeys'
 
 export type ViewerOverlay = (
@@ -84,17 +84,9 @@ export function viewerConnection(
         .then(async () => {
           if (ws !== socket || ws.readyState !== WebSocket.OPEN) return
           if (typeof event.data !== 'string') throw new Error('Invalid signaling message')
-          const msg = parsePacket(JSON.parse(event.data))
+          const msg = readToViewer(JSON.parse(event.data))
+          if (!msg) throw new Error('Invalid signaling message')
           if (msg.t === 'welcome' && !direct) {
-            if (
-              typeof msg.id !== 'string' ||
-              typeof msg.session !== 'string' ||
-              typeof msg.stream !== 'string' ||
-              !/^[a-f0-9]{32}$/.test(msg.id) ||
-              !/^[a-f0-9-]{36}$/.test(msg.session) ||
-              !/^[a-f0-9-]{36}$/.test(msg.stream)
-            )
-              throw new Error('Invalid viewer')
             const identity = await viewerKeys(msg.id)
             if (ws !== socket || ws.readyState !== WebSocket.OPEN) return
             const rtc = new RtcLink(false, (event) => session.event(event))
@@ -106,13 +98,13 @@ export function viewerConnection(
               receive,
               state: show,
               signal: (signal) => {
-                if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'signal', signal }))
+                if (ws.readyState === WebSocket.OPEN)
+                  ws.send(JSON.stringify({ t: 'signal', signal } satisfies FromViewer))
               }
             }))
             session.start(false)
           } else if (msg.t === 'signal') {
-            const signal = readSignal(msg.signal)
-            if (signal) direct?.signal(signal)
+            direct?.signal(msg.signal)
           }
         })
         .catch(() => {

@@ -57,6 +57,7 @@ export const snapshot = z.object({
   mcpIssues: z.array(z.object({ server: text, reason: z.enum(['sign-in', 'unavailable']) })).optional()
 })
 export const update = z.object({
+  activity: z.object({ agentId: text, label: text }).optional(),
   scope: text,
   running: bool,
   pending: num,
@@ -77,24 +78,25 @@ export const reference = z.object({
   url: text,
   title: text
 })
-export const project = z.object({ id: text, name: text, rootPath: text, createdAt: num, lastOpenedAt: num })
+const required = text.min(1)
+export const project = z.object({ id: required, name: required, rootPath: required, createdAt: num })
 export const workspace = z.object({
-  id: text,
-  projectId: text,
-  name: text,
+  id: required,
+  projectId: required,
+  name: required,
   chatOwner: text.optional(),
   references: reference.array().optional(),
   kind: z.enum(['main', 'worktree']),
-  path: text,
+  path: required,
   branch: text.optional(),
   baseSha: text.optional(),
   createdAt: num
 })
 const session = z.object({
-  id: text,
-  workspaceId: text,
-  kindId: text,
-  cwd: text,
+  id: required,
+  workspaceId: required,
+  kindId: required,
+  cwd: required,
   title: text.optional(),
   createdAt: num.optional()
 })
@@ -105,12 +107,24 @@ export const agent = session.extend({
   resumeFailed: bool.optional()
 })
 export const launched = z.object({ workspace, agent: agent.optional(), launchError: text.optional() })
-export const state = z.object({
-  version: z.literal(2),
-  projects: project.array(),
-  workspaces: workspace.array(),
-  agents: session.array()
-})
+export const state = z
+  .object({
+    version: z.literal(2),
+    projects: project.array(),
+    workspaces: workspace.array(),
+    agents: session.array()
+  })
+  .refine(({ projects, workspaces, agents }) => {
+    const projectIds = new Set(projects.map((p) => p.id))
+    const workspaceIds = new Set(workspaces.map((w) => w.id))
+    return (
+      projectIds.size === projects.length &&
+      workspaceIds.size === workspaces.length &&
+      new Set(agents.map((a) => a.id)).size === agents.length &&
+      workspaces.every((w) => projectIds.has(w.projectId)) &&
+      agents.every((a) => workspaceIds.has(a.workspaceId))
+    )
+  }, 'Duplicate IDs or missing workspace references')
 export const recent = z.array(z.object({ path: text, lastUsed: num }))
 export const diff = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('no-repo') }),

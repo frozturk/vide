@@ -1,7 +1,8 @@
 import { statSync } from 'fs'
 import { basename, isAbsolute, join } from 'path'
 import { app } from 'electron'
-import { defaultShell, shellArgv } from './platform'
+import { codex, taskLaunch } from './agentCommands'
+import { shellArgv } from './platform'
 import type { AgentKind, SessionAgent } from '../shared/types'
 import {
   claudeTranscriptHint,
@@ -65,7 +66,7 @@ interface Entry {
   size: Size | null
 }
 
-export interface Size {
+interface Size {
   cols: number
   rows: number
 }
@@ -101,18 +102,9 @@ async function launch(
   prompt?: string
 ): Promise<void> {
   const env = { ...sessionEnv(buildEnv()), ...capture }
-  let argv = shellArgv(shell, command)
-  if (prompt) {
-    // Only Vide's built-in interactive commands can receive a chat task.
-    // Keep the text out of shell syntax, including multiline prompts.
-    if (command !== 'claude' && command !== 'codex --no-daemon') throw new Error('Unsupported worker command')
-    if (process.platform === 'win32') {
-      env.VIDE_INITIAL_TASK = prompt
-      argv = shellArgv(defaultShell(), command + ' -- $env:VIDE_INITIAL_TASK')
-    } else {
-      argv = [...command.split(' '), '--', prompt]
-    }
-  }
+  const task = prompt ? taskLaunch(command, prompt) : undefined
+  if (task) Object.assign(env, task.env)
+  const argv = task?.argv ?? shellArgv(shell, command)
   await request(litemuxInfo(), { op: 'spawn', name, cwd, argv, env, cols: 80, rows: 24 })
 }
 
@@ -174,9 +166,10 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
   const p = await attach(litemuxInfo(), name)
   const existing = entryOf(clientId, agentId)
   if ((clientId !== DESKTOP && views.get(clientId) !== agentId) || (existing && !existing.exit)) {
-    p.kill()
+    p.detach()
     return
   }
+  interrupted.delete(agentId)
   const entry: Entry = {
     p,
     agentId,
@@ -223,9 +216,17 @@ function sendMetadata(clientId: string, entry: Entry): void {
     post(clientId, 'pty:state', { agentId, ...(state ?? { state: 'idle', activity: null }) })
 }
 
+// A failed resume has no live socket to retain its exit status.
+const interrupted = new Set<string>()
+export function markInterrupted(agentId: string) {
+  interrupted.add(agentId)
+  broadcast('pty:exit', { agentId, exitCode: -1, resumable: true })
+}
+
 // Replay current sidebar data once the remote renderer has its inventory.
 // Only screen bytes and terminal input require a live viewer attachment.
 export function syncPtyMetadata(clientId: string): void {
+  for (const agentId of interrupted) post(clientId, 'pty:exit', { agentId, exitCode: -1, resumable: true })
   for (const clients of ptys.values()) {
     const entry = clients.get(DESKTOP) ?? clients.values().next().value
     if (entry) sendMetadata(clientId, entry)
@@ -317,9 +318,10 @@ export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>
   clearPty(agent.id)
 }
 
-function clearPty(agentId: string): void {
+function clearPty(agentId: string, keepResume = false): void {
   const clients = ptys.get(agentId)
-  forgetConversation(litemuxInfo(), agentId)
+  interrupted.delete(agentId)
+  if (!keepResume) forgetConversation(litemuxInfo(), agentId)
   lastStates.delete(agentId)
   lastTitles.delete(agentId)
   lastReplies.delete(agentId)
@@ -357,17 +359,22 @@ export async function takeIdleCodex(
       throw new Error('Codex session changed or busy')
     transfer.closing = true
     await request(info, { op: 'kill', name })
-    clearPty(agent.id)
+    clearPty(agent.id, true)
     return { threadId, ...preview }
   } finally {
     transfers.delete(agent.id)
   }
 }
 
+export function finishCodexTransfer(agentId: string, committed: boolean) {
+  if (committed) forgetConversation(litemuxInfo(), agentId)
+  else markInterrupted(agentId)
+}
+
 export async function resumeCodexPty(agent: SessionAgent, threadId: string, shell: string): Promise<void> {
   const info = litemuxInfo()
   const name = sessionName(agent.id, agent.kindId, agent.cwd)
-  const kind = { id: 'codex', command: 'codex --no-daemon' }
+  const kind = codex
   await ensureServer(nativeBinary('litemux'), info)
   if (agent.kindId !== kind.id || (await listSessions(info)).some((s) => s.name === name))
     throw new Error('Terminal unavailable or already open')
@@ -401,6 +408,7 @@ export function detachAll(): void {
   for (const clients of ptys.values()) {
     for (const e of clients.values()) detachEntry(e)
   }
+  interrupted.clear()
   ptys.clear()
   views.clear()
   applied.clear()
@@ -408,7 +416,7 @@ export function detachAll(): void {
 
 function detachEntry(e: Entry): void {
   e.alive = false
-  if (!e.exit) e.p.kill()
+  if (!e.exit) e.p.detach()
 }
 
 export function liveCount(): number {

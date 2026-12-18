@@ -7,7 +7,7 @@ import { overview } from '../shared/machines'
 import { getBrowser } from './browser'
 import { ChatService } from './chat'
 import { codexProvider, readCodexHistory, readConversation } from './chatCodex'
-import { acceptsPrompt } from './chatTools'
+import { acceptsPrompt } from './agentCommands'
 import { broadcast, DESKTOP, post } from './clients'
 import { getConfig } from './config'
 import { defaultShell } from './platform'
@@ -16,6 +16,8 @@ import {
   sendWorkerMessage,
   resumeCodexPty,
   takeIdleCodex,
+  finishCodexTransfer,
+  killPty,
   terminalReadTarget,
   readClaudeTerminal
 } from './pty'
@@ -72,7 +74,7 @@ export function chat(): ChatService {
       terminal: readTerminal,
       describe: describeWorker,
       send: sendWorkerMessage,
-      transfer: (agent, scope, threadId) =>
+      transfer: (agent, scope, commit, threadId) =>
         withWorkspace(agent.cwd, async () => {
           const cfg = getConfig()
           if (!cfg.agentKinds.some((k) => k.id === 'codex' && acceptsPrompt(k)))
@@ -83,18 +85,27 @@ export function chat(): ChatService {
             await resumeCodexPty(agent, threadId, cfg.shell || defaultShell())
             result = { threadId }
           } else result = await takeIdleCodex(agent, readConversation)
-          updateState((state) => {
-            const workspace = state.workspaces.find((w) => w.id === agent.workspaceId)
-            if (!workspace) throw new Error('Workspace no longer available')
-            const agents = state.agents.filter((a) => a.id !== agent.id)
-            if (threadId) agents.push({ ...agent, workspaceId: workspace.id, createdAt: agent.createdAt ?? Date.now() })
-            const workspaces = threadId
-              ? state.workspaces
-              : state.workspaces.map((w) => (w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w))
-            return { ...state, agents, workspaces }
-          })
+          try {
+            commit(result, () =>
+              updateState((state) => {
+                const workspace = state.workspaces.find((w) => w.id === agent.workspaceId)
+                if (!workspace) throw new Error('Workspace no longer available')
+                const agents = state.agents.filter((a) => a.id !== agent.id)
+                if (threadId)
+                  agents.push({ ...agent, workspaceId: workspace.id, createdAt: agent.createdAt ?? Date.now() })
+                const workspaces = threadId
+                  ? state.workspaces
+                  : state.workspaces.map((w) => (w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w))
+                return { ...state, agents, workspaces }
+              })
+            )
+          } catch (error) {
+            if (threadId) await killPty(agent)
+            else finishCodexTransfer(agent.id, false)
+            throw error
+          }
+          if (!threadId) finishCodexTransfer(agent.id, true)
           broadcast('state:changed', null)
-          return result
         }),
       start: async (req, prompt, owner, scriptChat) => {
         const result = await createWorkspace(req, DESKTOP, prompt, owner, scriptChat)
@@ -121,7 +132,6 @@ export function stopProject(scope: string) {
 
 export function startChats(): void {
   const instance = chat()
-  void instance.restore().catch(console.error)
   chatTimer = setInterval(() => {
     void instance.tick().catch(console.error)
   }, 2000)

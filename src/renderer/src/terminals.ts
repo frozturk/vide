@@ -1,3 +1,4 @@
+import { writeReplay } from './terminalReplay'
 import { runtime } from './runtime'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -18,7 +19,7 @@ const MAC_LINE_EDIT: Record<string, string> = {
   ArrowRight: '\x05'
 }
 
-export interface TermEntry {
+interface TermEntry {
   term: Terminal
   fit: FitAddon
   search: SearchAddon
@@ -44,7 +45,9 @@ export function feedData(agentId: string, data: string | Uint8Array): void {
   const e = terminals.get(agentId)
   if (e) {
     e.lastOutputAt = Date.now()
-    e.term.write(data)
+    if (!runtime.local && data instanceof Uint8Array && data[0] === 0x1b && data[1] === 0x63) {
+      writeReplay(e.term, data)
+    } else e.term.write(data)
   } else {
     const q = pending.get(agentId) ?? []
     q.push(data)

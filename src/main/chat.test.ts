@@ -1,5 +1,5 @@
 import { withWorkspace } from './services/workspaceAccess'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -28,7 +28,7 @@ beforeEach(() => {
   changed.mockReset()
   state = {
     version: 2,
-    projects: ['one', 'two'].map((id) => ({ id, name: id, rootPath: join(dir, id), createdAt: 0, lastOpenedAt: 0 })),
+    projects: ['one', 'two'].map((id) => ({ id, name: id, rootPath: join(dir, id), createdAt: 0 })),
     workspaces: ['one', 'two'].map((id) => ({
       id,
       name: 'Main',
@@ -47,7 +47,7 @@ beforeEach(() => {
     saveReferences: vi.fn((workspace, references) => {
       state.workspaces = state.workspaces.map((w) => (w === workspace ? { ...w, references } : w))
     }),
-    kinds: () => [{ id: 'codex', name: 'Codex', color: '', command: 'codex --no-daemon {prompt}' }],
+    kinds: () => [{ id: 'codex', name: 'Codex', color: '', command: 'codex --no-daemon' }],
     describe: () => ({ state: 'idle' }),
     start: vi.fn(async () => ({ workspace: state.workspaces[0], agent: state.agents[0] })),
     send: vi.fn(async () => {})
@@ -376,10 +376,68 @@ it('steers once, queues rejected corrections and pauses the queue on stop', asyn
   expect(run.mock.calls[1][0].prompt).toBe('later')
 })
 
+it.each(['chat', 'terminal'] as const)('keeps the previous owner on failed %s handoff writes', async (destination) => {
+  let fail = false
+  workers.transfer = async (agent, _scope, commit, id) => {
+    commit({ threadId: 'original' }, () => {
+      if (fail) throw new Error('state rename failed')
+      state.agents = id ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
+    })
+  }
+  if (destination === 'terminal') await service.switchMode('one', 'one', 'chat')
+  await service.get('one')
+  const tmp = join(dir, 'history', 'one.json.tmp')
+  mkdirSync(tmp)
+  await expect(service.switchMode('one', 'one', destination)).rejects.toThrow()
+  rmSync(tmp, { recursive: true })
+  fail = true
+  await expect(service.switchMode('one', 'one', destination)).rejects.toThrow('state rename')
+  service.close()
+  service = create()
+  await service.restore()
+  expect(service.workerTabs().some((t) => t.agentId === 'one')).toBe(destination === 'terminal')
+  expect(state.agents.some((a) => a.id === 'one')).toBe(destination === 'chat')
+  fail = false
+  await service.switchMode('one', 'one', destination)
+  expect(service.workerTabs().some((t) => t.agentId === 'one')).toBe(destination === 'chat')
+})
+
+it.each(['chat', 'terminal'] as const)(
+  'recovers interrupted switches to %s on either side of the inventory commit',
+  async (destination) => {
+    const file = join(dir, 'history', 'one.json')
+    let prepared = ''
+    workers.transfer = async (agent, _scope, commit, threadId) => {
+      commit({ threadId: threadId ?? 'original' }, () => {
+        prepared = readFileSync(file, 'utf8')
+        state.agents = threadId ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
+      })
+    }
+    if (destination === 'terminal') await service.switchMode('one', 'one', 'chat')
+    const before = state.agents
+    await service.switchMode('one', 'one', destination)
+    const after = state.agents
+    for (const agents of [before, after]) {
+      service.close()
+      writeFileSync(file, prepared)
+      state.agents = agents
+      service = create()
+      await service.restore()
+      const terminal = agents.some((a) => a.id === 'one')
+      const native = service.workerTabs().filter((t) => t.agentId === 'one')
+      expect(native).toHaveLength(terminal ? 0 : 1)
+      const saved = JSON.parse(readFileSync(file, 'utf8'))
+      expect(saved).not.toHaveProperty('handoff')
+      if (!terminal) expect(saved.jobs[0].threadId).toBe('original')
+    }
+  }
+)
+
 it('continues the same Codex thread on a worker card and back in the terminal', async () => {
-  workers.transfer = vi.fn(async (agent, _scope, id) => {
-    state.agents = id ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
-    return { threadId: 'original', task: 'previous task', reply: 'previous response' }
+  workers.transfer = vi.fn(async (agent, _scope, commit, id) => {
+    commit({ threadId: 'original', task: 'previous task', reply: 'previous response' }, () => {
+      state.agents = id ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
+    })
   })
   await expect(service.switchMode('two', 'one', 'chat')).rejects.toThrow()
   expect(workers.transfer).not.toHaveBeenCalled()
@@ -401,11 +459,22 @@ it('continues the same Codex thread on a worker card and back in the terminal', 
   expect(service.busy('one')).toBe(true)
   const turn = await started
   expect(turn).toMatchObject({ worker: true, threadId: 'original', prompt: 'continue' })
+  const file = join(dir, 'history', 'one.json')
+  const before = readFileSync(file, 'utf8')
+  turn.activity?.('Reading')
+  turn.activity?.('Writing')
+  expect(changed.mock.calls.at(-1)?.[0].activity).toEqual({ agentId: 'one', label: 'Writing' })
+  expect(readFileSync(file, 'utf8')).toBe(before)
   await expect(service.switchMode('one', 'one', 'terminal')).rejects.toThrow()
   service.stop('one', 'one')
   await vi.waitFor(async () => expect((await service.get('one')).jobs[0].status).toBe('stopped'))
   await service.switchMode('one', 'one', 'terminal')
-  expect(workers.transfer).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'one' }), 'one', 'original')
+  expect(workers.transfer).toHaveBeenLastCalledWith(
+    expect.objectContaining({ id: 'one' }),
+    'one',
+    expect.any(Function),
+    'original'
+  )
   expect((await service.get('one')).jobs[0].native).toBe(false)
   expect(workers.send).not.toHaveBeenCalled()
 })
@@ -682,9 +751,10 @@ it('routes Claude history to its bound session and supports terminal output when
 })
 
 it('opens a scoped worker tab with paged history and closes it on terminal handoff', async () => {
-  workers.transfer = vi.fn(async (agent, _scope, id) => {
-    state.agents = id ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
-    return { threadId: 'original', task: 'inspect plan', reply: 'ready' }
+  workers.transfer = vi.fn(async (agent, _scope, commit, id) => {
+    commit({ threadId: 'original', task: 'inspect plan', reply: 'ready' }, () => {
+      state.agents = id ? [...state.agents, agent] : state.agents.filter((a) => a.id !== agent.id)
+    })
   })
   await service.switchMode('one', 'one', 'chat')
   expect((await service.get('one')).messages.at(-1)).toMatchObject({ workerEvent: 'switched', agentId: 'one' })

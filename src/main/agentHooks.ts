@@ -51,7 +51,7 @@ export function parseState(raw: string, kindId?: string): { state: AgentStatus; 
   return null
 }
 
-export function shellQuote(s: string): string {
+function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 

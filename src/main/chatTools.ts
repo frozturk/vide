@@ -1,3 +1,4 @@
+import { acceptsPrompt } from './agentCommands'
 import type { ChatMessage, Job, McpIssue } from '../shared/chat'
 import type {
   AgentKind,
@@ -85,15 +86,18 @@ export const tools = [
   ])
 ]
 
+interface TransferPreview {
+  threadId: string
+  task?: string
+  reply?: string
+}
+type CommitTransfer = (preview: TransferPreview, commitInventory: () => void) => void
+
 export interface Workers {
   readTarget(agent: SessionAgent): { native: boolean; threadId?: string; reply?: string }
   history(agent: SessionAgent, threadId: string, cursor: string | undefined, signal: AbortSignal): Promise<HistoryBatch>
   terminal(agent: SessionAgent, signal: AbortSignal): Promise<{ lines: string[]; clipped: boolean }>
-  transfer?(
-    agent: SessionAgent,
-    scope: string,
-    threadId?: string
-  ): Promise<{ threadId: string; task?: string; reply?: string }>
+  transfer?(agent: SessionAgent, scope: string, commit: CommitTransfer, threadId?: string): Promise<void>
   state(): Promise<PersistedState>
   saveReferences(workspace: Workspace, references: TaskReference[]): void
   kinds(): AgentKind[]
@@ -113,11 +117,6 @@ export interface Workers {
     owner?: string,
     chat?: ScriptChat
   ): Promise<{ workspace: Workspace; agent?: SessionAgent; launchError?: string }>
-}
-
-export function acceptsPrompt(kind: AgentKind): boolean {
-  const command = kind.command.replace('{prompt}', '').trim()
-  return (kind.id === 'codex' && command === 'codex --no-daemon') || (kind.id === 'claude' && command === 'claude')
 }
 
 interface Context {

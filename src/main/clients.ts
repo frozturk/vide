@@ -1,4 +1,4 @@
-export type Sink = (channel: string, payload: unknown) => void
+type Sink = (channel: string, payload: unknown) => void
 
 export const DESKTOP = 'desktop'
 

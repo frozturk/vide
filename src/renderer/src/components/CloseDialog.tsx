@@ -54,7 +54,7 @@ function DeleteWorkspace({
           </p>
           {dialog.dirty && (
             <div className="rounded-lg border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-400">
-              Uncommitted changes will be permanently lost.
+              All local changes, including untracked and ignored files, will be permanently lost.
             </div>
           )}
           {dialog.hasOwnCommits && (

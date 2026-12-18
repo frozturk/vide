@@ -30,7 +30,7 @@ interface ChordDef {
 
 const jumps = Array.from({ length: 9 }, (_, i): ChordDef => ({ id: `jump-${i + 1}` as ChordId, key: String(i + 1) }))
 
-export const CHORDS: ChordDef[] = [
+const CHORDS: ChordDef[] = [
   { id: 'prev', key: 'arrowup' },
   { id: 'next', key: 'arrowdown' },
   { id: 'spawn', key: 't' },

@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws'
-import { PROTOCOL } from '../shared/protocol'
-import { parsePacket, type Packet } from '../shared/pairing'
+import { PROTOCOL, readToHost, type FromHost } from '../shared/protocol'
+import type { Packet } from '../shared/pairing'
 import { peerConnections, type RelayGroup } from './peers'
 
 export type { PairAction, Peer, PeerWrite, RelayGroup } from './peers'
@@ -31,7 +31,7 @@ export function connectRelay(
   let attempts = 0
   let retry: NodeJS.Timeout | undefined
 
-  const send = (packet: Packet) => {
+  const send = (packet: FromHost) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(packet))
   }
   const { handle, leave } = peerConnections(
@@ -80,7 +80,7 @@ export function connectRelay(
       }
       let msg
       try {
-        msg = parsePacket(JSON.parse(raw))
+        msg = readToHost(JSON.parse(raw))
       } catch {
         return
       }

@@ -1,4 +1,4 @@
-export interface FileLinkCandidate {
+interface FileLinkCandidate {
   text: string
   start: number
   path: string

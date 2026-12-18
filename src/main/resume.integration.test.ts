@@ -62,7 +62,7 @@ it.runIf(available)(
     const info = runtimeStateFile(join(dir, 'litemux'))
     const shell = join(dir, 'shell')
     const log = join(dir, 'launches')
-    const kind = { id: 'codex', name: 'Codex', command: 'codex --no-daemon {prompt}', color: '' }
+    const kind = { id: 'codex', name: 'Codex', command: 'codex --no-daemon', color: '' }
     const tabs = [randomUUID(), randomUUID()].map((id) => ({ id, kindId: 'codex', cwd: dir, workspaceId: 'w' }))
     const ids = tabs.map(() => randomUUID())
     const names = tabs.map((tab) => sessionName(tab.id, tab.kindId, tab.cwd))

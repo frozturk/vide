@@ -8,6 +8,7 @@ import type { PersistedState } from '../shared/types'
 import { remoteDiff } from './ipc/git'
 import { configFor } from './ipc/desktop'
 import { readTerminal } from './chatRuntime'
+import { removeProject } from './services/projects'
 import { wireIpc } from './ipc'
 import { attachTerminal } from './services/terminals'
 import { attachPty, canResume, spawnPty } from './pty'
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   state: { version: 2, projects: [], workspaces: [], agents: [] } as PersistedState
 }))
 vi.mock('electron', () => ({
+  app: { getPath: () => root },
   ipcMain: {
     handle: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler),
     on: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler)
@@ -37,7 +39,7 @@ vi.mock('./config', () => ({
   getConfig: () => ({
     agentKinds: [
       { id: 'shell', command: '' },
-      { id: 'claude', command: 'claude {prompt}' }
+      { id: 'claude', command: 'claude' }
     ],
     shell: '/bin/sh'
   }),
@@ -51,6 +53,7 @@ vi.mock('./pty', () => ({
   attachPty: vi.fn(),
   canResume: vi.fn(),
   killPty: vi.fn(),
+  markInterrupted: vi.fn(),
   resizePty: vi.fn(),
   writePty: vi.fn()
 }))
@@ -68,6 +71,30 @@ afterEach(() => {
   cancelScripts()
   unregisterClient(DESKTOP)
   rmSync(root, { recursive: true, force: true })
+})
+
+it('merges sequential launches from two clients on the host', async () => {
+  const api = wireIpc({} as BrowserWindow)
+  const listener = vi.fn()
+  registerClient(DESKTOP, listener)
+  for (const client of [DESKTOP, 'phone', DESKTOP]) {
+    const path = join(root, client)
+    mkdirSync(path, { recursive: true })
+    const { workspace } = await invoke('project:add', { path })
+    await api.invoke('terminal:spawn', { workspaceId: workspace.id, kindId: 'shell' }, client)
+  }
+  const recent = await invoke('recent:load', undefined)
+  expect(recent.map((d: { path: string }) => d.path)).toEqual([join(root, DESKTOP), join(root, 'phone')])
+  expect(listener.mock.calls.filter(([ch]) => ch === 'recent:changed')).toHaveLength(3)
+  expect(listener).toHaveBeenCalledWith('recent:changed', recent)
+})
+
+it('keeps projects with a running or waiting worker even without terminals', async () => {
+  const { project, workspace } = await invoke('project:add', { path: root })
+  const stop = vi.fn()
+  expect(() => removeProject(project.id, (id) => id === workspace.id, stop)).toThrow('chat worker')
+  expect(mocks.state.projects).toEqual([project])
+  expect(stop).not.toHaveBeenCalled()
 })
 
 it('reads terminal snapshots only from the host renderer and cancels outstanding requests', async () => {

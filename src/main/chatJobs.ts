@@ -30,7 +30,8 @@ export class ChatJobs {
     private provider: ChatProvider,
     private ask: Ask,
     private changed: (alert?: ChatUpdate['alert']) => void,
-    private switching: Set<string>
+    private switching: Set<string>,
+    private activity: (activity: NonNullable<ChatUpdate['activity']>) => void
   ) {
     for (const job of jobs) {
       if (job.native && active(job)) {
@@ -200,7 +201,7 @@ export class ChatJobs {
         activity: (label) => {
           if (job.activity !== label) {
             job.activity = label
-            this.changed()
+            this.activity({ agentId: job.agentId, label })
           }
         },
         message: (_id, text, delta) => {

@@ -1,21 +1,13 @@
-import { z } from 'zod'
 import { randomUUID } from 'crypto'
-import { readSignal } from '../shared/protocol'
+import type { FromHost, ToHost, Member } from '../shared/protocol'
 import { Direct } from '../shared/direct'
-import type { Body, LinkState, Packet } from '../shared/pairing'
+import type { Body, LinkState } from '../shared/pairing'
 import { desktopKeys } from './deviceKeys'
 import type { RelayIdentity } from './relay'
 import { rtcView } from './rtc'
 import { openRemoteClient, allowPush } from './web'
 
-export interface Peer {
-  id: string
-  name: string
-  session: string
-  role?: 'desktop' | 'viewer'
-  granted?: boolean
-  invited?: boolean
-}
+export type Peer = Pick<Member, 'id' | 'name' | 'session'> & Partial<Pick<Member, 'role' | 'granted' | 'invited'>>
 export type PeerWrite = (body: Body) => void
 export type PairAction = 'confirm' | 'reject' | 'retry'
 export interface RelayGroup {
@@ -32,20 +24,10 @@ interface Link {
   client?: ReturnType<typeof openRemoteClient>
 }
 
-const member = z.object({
-  id: z.string().regex(/^[a-f0-9]{32}$/),
-  name: z.string(),
-  role: z.enum(['desktop', 'viewer']),
-  session: z.string().regex(/^(?:[a-f0-9-]{36})?$/),
-  invited: z.boolean().optional(),
-  granted: z.boolean().optional()
-})
-const uuid = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
-
 export function peerConnections(
   identity: RelayIdentity,
   group: RelayGroup,
-  send: (msg: Packet) => void,
+  send: (msg: FromHost) => void,
   failed: () => void,
   online: () => void
 ) {
@@ -134,12 +116,10 @@ export function peerConnections(
     allowPush([])
     group.roster([], write)
   }
-  const handle = (msg: Packet) => {
-    if (msg.t === 'peers' && Array.isArray(msg.peers) && uuid(msg.session)) {
+  const handle = (msg: ToHost) => {
+    if (msg.t === 'peers') {
       localSession = msg.session
-      const parsed = member.array().safeParse(msg.peers)
-      if (!parsed.success) return
-      members = parsed.data.filter((peer) => peer.id !== id)
+      members = msg.peers.filter((peer) => peer.id !== id)
       group.roster(members, write, permit)
       for (const [route, link] of links) {
         const current = members.find((m) => m.id === link.peer.id)
@@ -161,15 +141,14 @@ export function peerConnections(
           attach(peer, peer.session)
       }
       online()
-    } else if (msg.t === 'open' && uuid(msg.id)) {
+    } else if (msg.t === 'open') {
       const peer = members.find((m) => m.id === msg.viewer && m.role === 'viewer')
       if (!peer || !permitted.has(peer.id) || links.has(msg.id)) return send({ t: 'close', id: msg.id })
       attach(peer, msg.id)
-    } else if (msg.t === 'close' && uuid(msg.id) && links.get(msg.id)?.peer.role === 'viewer') {
+    } else if (msg.t === 'close' && links.get(msg.id)?.peer.role === 'viewer') {
       detach(msg.id)
-    } else if (msg.t === 'signal' && uuid(msg.from)) {
-      const signal = readSignal(msg.signal)
-      if (signal) links.get(msg.from)?.direct.signal(signal)
+    } else if (msg.t === 'signal') {
+      links.get(msg.from)?.direct.signal(msg.signal)
     }
   }
 

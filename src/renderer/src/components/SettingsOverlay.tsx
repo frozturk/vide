@@ -192,12 +192,15 @@ function AgentProviders({ kinds, change }: { kinds: AgentKind[]; change(kinds: A
                   className={inputCls}
                 />
               </Field>
-              <Field label="Command" hint="Shell command. Use {prompt} for prompt substitution">
+              <Field
+                label="Command"
+                hint="Leave empty to open a shell. Chat tasks require the built-in Claude or Codex command."
+              >
                 <input
                   type="text"
                   value={k.command}
                   onChange={(e) => updateKind(i, { command: e.target.value })}
-                  placeholder="e.g. claude {prompt}"
+                  placeholder="e.g. claude"
                   className={inputCls}
                 />
               </Field>

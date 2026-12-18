@@ -2,7 +2,7 @@ import type { LinkState } from './pairing'
 import { sidebarWorkspaces } from './sidebar'
 import type { AgentStatus, PersistedState, SessionAgent } from './types'
 
-export type MachineStatus = 'locked' | 'online' | 'offline'
+type MachineStatus = 'locked' | 'online' | 'offline'
 export interface MachineOverview {
   projects: { id: string; name: string }[]
   workspaces: { projectId: string; id: string; name: string; chatOwner?: string }[]

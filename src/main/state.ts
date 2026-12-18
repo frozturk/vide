@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { PersistedState, TaskReference, Workspace } from '../shared/types'
+import { state as stateSchema } from '../shared/contracts'
 import { runtimeStateFile } from './runtime'
 
 let current: PersistedState | undefined
@@ -13,31 +14,6 @@ export function canReapSessions(): boolean {
 
 function statePath(): string {
   return join(app.getPath('userData'), runtimeStateFile('state'))
-}
-
-function validState(value: unknown): value is PersistedState {
-  if (!value || typeof value !== 'object') return false
-  const s = value as PersistedState
-  if (s.version !== 2 || !Array.isArray(s.projects) || !Array.isArray(s.workspaces) || !Array.isArray(s.agents))
-    return false
-  const id = (v: unknown) => typeof v === 'string' && v.length > 0
-  const projects = new Set(s.projects.map((p) => p?.id))
-  const workspaces = new Set(s.workspaces.map((w) => w?.id))
-  return (
-    projects.size === s.projects.length &&
-    workspaces.size === s.workspaces.length &&
-    new Set(s.agents.map((a) => a?.id)).size === s.agents.length &&
-    s.projects.every((p) => id(p?.id) && id(p.rootPath) && id(p.name)) &&
-    s.workspaces.every(
-      (w) =>
-        id(w?.id) &&
-        projects.has(w.projectId) &&
-        id(w.path) &&
-        id(w.name) &&
-        (w.kind === 'main' || w.kind === 'worktree')
-    ) &&
-    s.agents.every((a) => id(a?.id) && id(a.kindId) && id(a.cwd) && !!a.workspaceId && workspaces.has(a.workspaceId))
-  )
 }
 
 // Startup uses these IDs to decide which litemux sessions to keep. Only a
@@ -59,9 +35,10 @@ export function loadState(): PersistedState {
   } catch {
     throw new Error('Invalid JSON in ' + path)
   }
-  if (!validState(parsed)) throw new Error('Invalid or unsupported workspace state in ' + path)
+  const result = stateSchema.safeParse(parsed)
+  if (!result.success) throw new Error('Invalid or unsupported workspace state in ' + path)
   loadedFromDisk = true
-  current = parsed
+  current = result.data
   return current
 }
 
@@ -71,7 +48,8 @@ export function updateState(change: (latest: PersistedState) => PersistedState):
   const previous = loadState()
   const next = change(previous)
   if (next === previous) return
-  if (!validState(next)) throw new Error('Inconsistent workspace state')
+  // Keep unchanged references for operations that check workspace identity.
+  if (!stateSchema.safeParse(next).success) throw new Error('Inconsistent workspace state')
   const path = statePath()
   writeFileSync(path + '.tmp', JSON.stringify(next, null, 2), { mode: 0o600 })
   renameSync(path + '.tmp', path)

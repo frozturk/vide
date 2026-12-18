@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import {
   ATTACHMENT_LIMIT,
@@ -19,14 +19,8 @@ import type { ChatProvider, ChatTurn } from './chatProvider'
 import type { SessionAgent } from '../shared/types'
 import { callTool, tools, type Workers } from './chatTools'
 import { ChatReads } from './chatReads'
+import { save, readHistory, commitHandoff, type History } from './chatHistory'
 
-interface History {
-  messages: ChatMessage[]
-  jobs: TrackedJob[]
-  settings: ChatSettings
-  threadId?: string
-  interrupted?: boolean
-}
 interface Conversation {
   mcpIssues: Map<string, McpIssue['reason']>
   queue: { id: string; text: string; files: Attachment[]; settings: ChatSettings }[]
@@ -44,12 +38,6 @@ interface Conversation {
 
 function mcpIssues(c: Conversation): McpIssue[] {
   return Array.from(c.mcpIssues, ([server, reason]) => ({ server, reason }))
-}
-
-function save(c: Conversation): void {
-  if (c.history.messages.length > 150) c.history.messages = c.history.messages.slice(-150)
-  writeFileSync(c.file + '.tmp', JSON.stringify(c.history), { mode: 0o600 })
-  renameSync(c.file + '.tmp', c.file)
 }
 
 function validate(settings: ChatSettings, files: Attachment[]): void {
@@ -172,22 +160,14 @@ export class ChatService {
   }
 
   private async open(scope: string): Promise<Conversation> {
-    const project = scope === 'all' ? undefined : (await this.workers.state()).projects.find((p) => p.id === scope)
+    const state = await this.workers.state()
+    const project = scope === 'all' ? undefined : state.projects.find((p) => p.id === scope)
     if ((!project && scope !== 'all') || !/^[\w-]+$/.test(scope)) throw new Error('Project unavailable')
     const existing = this.chats.get(scope)
     if (existing) return existing
     mkdirSync(this.directory, { recursive: true, mode: 0o700 })
     const file = join(this.directory, scope + '.json')
-    const history: History = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { messages: [] }
-    history.jobs ??= []
-    history.settings ??= { summarize: true, native: false }
-    if (history.interrupted) {
-      history.messages.push({
-        role: 'notice',
-        text: 'Interrupted when Vide closed. Check progress before trying again.'
-      })
-      history.interrupted = false
-    }
+    const history = readHistory(file, state.agents)
     const ask: Ask = (details, signal) =>
       new Promise((resolve) => {
         signal.throwIfAborted()
@@ -215,7 +195,8 @@ export class ChatService {
       this.provider,
       ask,
       (alert) => this.persist(scope, c, alert),
-      this.switching
+      this.switching,
+      (activity) => this.changed({ scope, activity, running: !!c.run, pending: c.pending.size })
     )
     const c: Conversation = {
       file,
@@ -619,6 +600,23 @@ export class ChatService {
       ) {
         throw new Error('Switch requires an idle worker in this project')
       }
+      const commit = (next: TrackedJob, commitInventory: () => void) => {
+        commitHandoff(
+          c,
+          {
+            next,
+            notice: {
+              role: 'notice',
+              text: workspace.name + ' · Continued in ' + destination,
+              workspaceId: workspace.id,
+              agentId,
+              workerEvent: 'switched'
+            }
+          },
+          commitInventory
+        )
+        this.persist(target, c)
+      }
       if (destination === 'terminal' && job?.native && job.kindId === 'codex' && job.threadId && !terminal) {
         const agent: SessionAgent = {
           id: agentId,
@@ -627,9 +625,12 @@ export class ChatService {
           kindId: job.kindId,
           createdAt: Date.now()
         }
-        await this.workers.transfer(agent, target, job.threadId)
-        job.native = false
-        job.threadId = undefined
+        await this.workers.transfer(
+          agent,
+          target,
+          (_, update) => commit({ ...job, native: false, threadId: undefined }, update),
+          job.threadId
+        )
       } else if (
         destination === 'chat' &&
         terminal?.kindId === 'codex' &&
@@ -637,34 +638,28 @@ export class ChatService {
         terminal.cwd === workspace.path &&
         terminal.workspaceId === workspace.id
       ) {
-        const preview = await this.workers.transfer(terminal, target)
-        const moved: TrackedJob = {
-          agentId,
-          kindId: 'codex',
-          name: workspace.name,
-          workspaceId: workspace.id,
-          native: true,
-          threadId: preview.threadId,
-          status: 'idle',
-          task: preview.task || job?.task || 'Resumed from terminal',
-          reply: preview.reply ?? job?.reply,
-          started: Date.now(),
-          baseline: 0,
-          settings: c.history.settings,
-          group: job?.group ?? randomUUID(),
-          summarize: job?.summarize ?? false
-        }
-        if (job) c.history.jobs.splice(c.history.jobs.indexOf(job), 1)
-        c.history.jobs.push(moved)
+        await this.workers.transfer(terminal, target, (preview, update) =>
+          commit(
+            {
+              agentId,
+              kindId: 'codex',
+              name: workspace.name,
+              workspaceId: workspace.id,
+              native: true,
+              threadId: preview.threadId,
+              status: 'idle',
+              task: preview.task || job?.task || 'Resumed from terminal',
+              reply: preview.reply ?? job?.reply,
+              started: Date.now(),
+              baseline: 0,
+              settings: c.history.settings,
+              group: job?.group ?? randomUUID(),
+              summarize: job?.summarize ?? false
+            },
+            update
+          )
+        )
       } else throw new Error('This Codex session cannot switch modes')
-      c.history.messages.push({
-        role: 'notice',
-        text: workspace.name + ' · Continued in ' + destination,
-        workspaceId: workspace.id,
-        agentId,
-        workerEvent: 'switched'
-      })
-      this.persist(target, c)
       return target
     } finally {
       this.switching.delete(agentId)

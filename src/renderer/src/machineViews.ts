@@ -27,9 +27,7 @@ export function reportView(): void {
   const visible = remote || document.visibilityState === 'visible'
   const id = visible && selected && s.statuses[selected] !== 'exited' ? selected : null
   if (id === viewed) return
-  const initial = viewed === undefined
   viewed = id
-  if (initial && !runtime.local) window.vide.ptySync()
   window.vide.ptyView(id)
   if (!id || runtime.local) return
   void window.vide
@@ -50,7 +48,7 @@ export function reportView(): void {
     })
 }
 
-export function installMachines(refreshChatPending: () => Promise<void>): void {
+export function installMachines(refreshRemote: () => void): void {
   const api = window.machines
   if (!api) return
   const update = (machines: Machine[]) => {
@@ -63,11 +61,7 @@ export function installMachines(refreshChatPending: () => Promise<void>): void {
     const online = machine?.status === 'online'
     const reconnected = online && s.connection !== 'online'
     useStore.setState({ machines, connection: online ? 'online' : 'reconnecting' })
-    if (reconnected) {
-      void actions.syncState()
-      void actions.reloadConfigFromServer().catch(() => {})
-      void refreshChatPending()
-    }
+    if (reconnected) refreshRemote()
   }
   let received = false
   api.onList((items) => {

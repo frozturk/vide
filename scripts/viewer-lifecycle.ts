@@ -9,8 +9,7 @@ import { peerConnections, type RelayGroup } from '../src/main/peers'
 import { makeKeys } from '../src/main/deviceKeys'
 import { configureRemote } from '../src/main/web'
 import { post } from '../src/main/clients'
-import { PROTOCOL } from '../src/shared/protocol'
-import { parsePacket } from '../src/shared/pairing'
+import { PROTOCOL, readFromViewer } from '../src/shared/protocol'
 
 async function until(check: () => boolean | Promise<boolean>, what: string) {
   for (let i = 0; i < 200; i++) {
@@ -73,7 +72,7 @@ export async function viewerLifecycle() {
   let pair: Parameters<RelayGroup['scope']>[1]
   let permit: Parameters<RelayGroup['roster']>[2]
   let deferred: ((result: unknown) => void) | undefined
-  const project = { id: 'project', name: 'Project', rootPath: '/fixture', createdAt: 1, lastOpenedAt: 1 }
+  const project = { id: 'project', name: 'Project', rootPath: '/fixture', createdAt: 1 }
   const state = {
     version: 2,
     projects: [project],
@@ -104,6 +103,8 @@ export async function viewerLifecycle() {
   configureRemote({
     blocked: new Set(),
     send(channel, arg, client) {
+      if (channel === 'pty:sync' && state.agents.length > 2)
+        post(client, 'pty:exit', { agentId: 'offline', exitCode: 0 })
       if (channel === 'pty:input') inputs.push(arg)
       if (channel === 'pty:sync') post(client, 'pty:state', { agentId: 'shell-1', state: 'waiting', activity: null })
     },
@@ -129,6 +130,7 @@ export async function viewerLifecycle() {
       if (channel === 'workspace:delete') {
         assert(arg && typeof arg === 'object' && 'workspaceId' in arg)
         deletions.push(arg)
+        state.agents = state.agents.filter((a) => a.workspaceId !== arg.workspaceId)
         state.workspaces = state.workspaces.filter((w) => w.id !== arg.workspaceId)
         return { branchKept: true }
       }
@@ -165,22 +167,27 @@ export async function viewerLifecycle() {
       }
     },
     (msg) => {
-      if (msg.t === 'signal' && msg.to === route) socket?.send(JSON.stringify({ t: 'signal', signal: msg.signal }))
+      if (msg.t === 'signal' && msg.to === route)
+        socket?.send(JSON.stringify({ t: 'signal', from: session, signal: msg.signal }))
     },
     () => {
       throw new Error('Host RTC process stopped')
     },
     () => {}
   )
-  peers.handle({ t: 'peers', session, peers: [{ id: viewer, role: 'viewer', name: 'Browser', session: '' }] })
+  peers.handle({
+    t: 'peers',
+    session,
+    peers: [{ id: viewer, role: 'viewer', name: 'Browser', session: '', granted: true, invited: false }]
+  })
   sockets.on('connection', (ws, req) => {
     assert.equal(req.url, '/i/' + host + '/ws?v=' + PROTOCOL)
     socket = ws
     const stream = (route = crypto.randomUUID())
     ws.on('message', (data) => {
       if (data.toString() === 'ping') return ws.send('pong')
-      const msg = parsePacket(JSON.parse(data.toString()))
-      assert.equal(msg.t, 'signal')
+      const msg = readFromViewer(JSON.parse(data.toString()))
+      assert(msg)
       peers.handle({ t: 'signal', from: stream, signal: msg.signal })
     })
     ws.on('close', () => peers.handle({ t: 'close', id: stream }))
@@ -219,6 +226,14 @@ export async function viewerLifecycle() {
     const beforeReconnect = snapshotCount
     socket?.terminate()
     assert.equal(await pending, 'Connection lost')
+    state.agents.push({
+      id: 'offline',
+      title: 'Offline task',
+      workspaceId: 'first',
+      kindId: 'shell',
+      cwd: '/fixture/first',
+      createdAt: 3
+    })
     await until(() => route !== previous && direct && snapshotCount > beforeReconnect, 'automatic pinned reconnect')
     assert.equal(confirmations, 1)
     deferred?.({ all: 1 })

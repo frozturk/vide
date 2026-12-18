@@ -6,7 +6,7 @@ export type CdpSend = (method: string, params?: Record<string, unknown>, session
 export type Frames = Map<string, { session: string; url: string }>
 export type CdpListener = (method: string, params: any, session?: string) => void
 export type Cdp = { send: CdpSend; frames: () => Promise<Frames>; on: (listener: CdpListener) => () => void }
-export type Ref = { node: number; frame?: string; role: string; name: string }
+type Ref = { node: number; frame?: string; role: string; name: string }
 export type PageOutline = { id: string; text: string; refs: Map<string, Ref> }
 // Unique across tabs, including tabs restored from disk after an app restart.
 let sequence = randomInt(2 ** 40)

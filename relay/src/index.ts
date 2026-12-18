@@ -1,4 +1,11 @@
-import { PROTOCOL, readSignal } from '../../src/shared/protocol'
+import {
+  PROTOCOL,
+  readFromHost,
+  readFromViewer,
+  isDeviceId as isId,
+  type ToViewer,
+  type ToHost
+} from '../../src/shared/protocol'
 import { DurableObject } from 'cloudflare:workers'
 import { requireAdmin, type AccessConfig } from './access'
 import { Registry, digest, random, secret } from './registry'
@@ -30,7 +37,6 @@ interface Host {
   allowed: string[]
   protocol: string
 }
-const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 const HASH = /^[a-f0-9]{64}$/
 const COOKIE = '__Host-vide_client_v3'
 const TTL = 300_000
@@ -162,7 +168,7 @@ export class Instance extends DurableObject<Env> {
           invited: sessions.get(d.id)?.allowed.includes(h.id) ?? false,
           granted: h.allowed.includes(d.id)
         }))
-      ws.send(JSON.stringify({ t: 'peers', session: h.session, peers }))
+      ws.send(JSON.stringify({ t: 'peers', session: h.session, peers } satisfies ToHost))
     }
   }
 
@@ -217,8 +223,8 @@ export class Instance extends DurableObject<Env> {
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server, ['device:' + id, 'target:' + target, 'viewer:' + stream])
     server.serializeAttachment({ viewer: id, target, stream, session: h.session })
-    server.send(JSON.stringify({ t: 'welcome', id, stream, session: h.session }))
-    host.send(JSON.stringify({ t: 'open', id: stream, viewer: id }))
+    server.send(JSON.stringify({ t: 'welcome', id, stream, session: h.session } satisfies ToViewer))
+    host.send(JSON.stringify({ t: 'open', id: stream, viewer: id } satisfies ToHost))
     return new Response(null, { status: 101, webSocket: client })
   }
 
@@ -231,24 +237,26 @@ export class Instance extends DurableObject<Env> {
     const info = ws.deserializeAttachment()
     if (!info || ws.readyState !== WebSocket.OPEN) return
     if (typeof message !== 'string' || message.length > 65536) return
-    let msg
+    let raw: unknown
     try {
-      msg = JSON.parse(message)
+      raw = JSON.parse(message)
     } catch {
       return
     }
-    if (!msg) return
-    const signal = msg.t === 'signal' && readSignal(msg.signal)
     if (info.viewer) {
+      const signal = readFromViewer(raw)?.signal
       const host = this.socket('session:' + info.session)
       if (!host || !host.deserializeAttachment().allowed.includes(info.viewer)) return ws.close(4001, 'access revoked')
-      if (signal && signal.kind !== 'offer') host.send(JSON.stringify({ t: 'signal', from: info.stream, signal }))
+      if (signal && signal.kind !== 'offer')
+        host.send(JSON.stringify({ t: 'signal', from: info.stream, signal } satisfies ToHost))
       return
     }
     const h: Host = info
     if (this.socket('host:' + h.id) !== ws || h.protocol !== String(PROTOCOL)) return
-    if (msg.t === 'access' && Array.isArray(msg.ids)) {
-      const allowed = msg.ids.filter(isId)
+    const msg = readFromHost(raw)
+    if (!msg) return
+    if (msg.t === 'access') {
+      const allowed = msg.ids
       if (JSON.stringify(allowed) === JSON.stringify(h.allowed)) return
       h.allowed = allowed
       ws.serializeAttachment(h)
@@ -257,18 +265,18 @@ export class Instance extends DurableObject<Env> {
       }
       return this.publish()
     }
-    if (msg.t === 'close' && typeof msg.id === 'string') return this.viewer(h, msg.id)?.close(4001, 'closed')
-    if (!signal || typeof msg.to !== 'string' || !/^[a-f0-9-]{36}$/.test(msg.to)) return
+    if (msg.t === 'close') return this.viewer(h, msg.id)?.close(4001, 'closed')
+    const { signal } = msg
     const target = this.socket('session:' + msg.to)
     if (target) {
       const dest: Host = target.deserializeAttachment()
       if (target === ws || !(h.allowed.includes(dest.id) || dest.allowed.includes(h.id))) return
       if ((signal.kind === 'offer' && h.id > dest.id) || (signal.kind === 'answer' && h.id < dest.id)) return
-      target.send(JSON.stringify({ t: 'signal', from: h.session, signal }))
+      target.send(JSON.stringify({ t: 'signal', from: h.session, signal } satisfies ToHost))
     } else {
       const viewer = this.viewer(h, msg.to)
       if (viewer && h.allowed.includes(viewer.deserializeAttachment().viewer) && signal.kind !== 'answer') {
-        viewer.send(JSON.stringify({ t: 'signal', from: h.session, signal }))
+        viewer.send(JSON.stringify({ t: 'signal', from: h.session, signal } satisfies ToViewer))
       }
     }
   }
@@ -277,7 +285,7 @@ export class Instance extends DurableObject<Env> {
     const info = ws.deserializeAttachment()
     if (!info) return
     if (info.viewer) {
-      this.socket('session:' + info.session)?.send(JSON.stringify({ t: 'close', id: info.stream }))
+      this.socket('session:' + info.session)?.send(JSON.stringify({ t: 'close', id: info.stream } satisfies ToHost))
     } else {
       if (!this.socket('host:' + info.id)) this.disconnect(info.id, 1012)
       await this.publish()

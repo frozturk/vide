@@ -10,7 +10,7 @@ import { PaneCdp, type CdpPage } from './browser-cdp'
 import { loadState } from './state'
 import { runtimeStateFile } from './runtime'
 
-export function authorizedBrowserRequest(req: IncomingMessage, token: string): boolean {
+function authorizedBrowserRequest(req: IncomingMessage, token: string): boolean {
   // A normal website must never be able to use this local agent endpoint.
   if (req.headers.origin) return false
   const supplied = Buffer.from(req.headers.authorization?.replace(/^Bearer /, '') ?? '')

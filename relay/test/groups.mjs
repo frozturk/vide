@@ -1,3 +1,4 @@
+import { PROTOCOL, readToHost, readToViewer } from '../../src/shared/protocol.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -85,12 +86,13 @@ function setup(t, config = access) {
   async function host(name, token) {
     const { id, code, authorization } = await start(name)
     assert.equal((await post('activate', { id, code, token })).status, 204)
-    const res = await request('/host?v=4', { authorization, upgrade: 'websocket' })
+    const res = await request('/host?v=' + PROTOCOL, { authorization, upgrade: 'websocket' })
     assert.equal(res.status, 101)
     const ws = res.webSocket
     const client = { id, authorization, messages: [], peers: null, ws, send: (msg) => ws.send(JSON.stringify(msg)) }
     ws.addEventListener('message', (e) => {
       const m = typeof e.data === 'string' ? JSON.parse(e.data) : Buffer.from(e.data)
+      assert.deepEqual(readToHost(m), m)
       if (m.t === 'peers') client.peers = m.peers
       else client.messages.push(m)
     })
@@ -121,8 +123,11 @@ test('activation is code-bound and single-use, and an enrollment key is never a 
   assert.equal((await post('activate', { id, code, token: a })).status, 204)
   assert.equal((await post('activate', { id, code, token: b })).status, 401)
   assert.equal((await request('/api/status', { authorization })).status, 204)
-  assert.equal((await request('/host?v=3', { authorization, upgrade: 'websocket' })).status, 409)
-  assert.equal((await request('/host?v=4', { authorization: 'Bearer ' + a, upgrade: 'websocket' })).status, 401)
+  assert.equal((await request('/host?v=' + (PROTOCOL - 1), { authorization, upgrade: 'websocket' })).status, 409)
+  assert.equal(
+    (await request('/host?v=' + PROTOCOL, { authorization: 'Bearer ' + a, upgrade: 'websocket' })).status,
+    401
+  )
   assert.equal((await post('leave', {}, { authorization })).status, 204)
   assert.equal((await request('/api/status', { authorization })).status, 401)
 })
@@ -204,7 +209,7 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   assert.equal(desk.peers[0].role, 'viewer')
   assert.equal(desk.peers[0].session, '')
   const headers = { origin, cookie: viewer.cookie, upgrade: 'websocket' }
-  const path = '/i/' + desk.id + '/ws?v=4'
+  const path = '/i/' + desk.id + '/ws?v=' + PROTOCOL
   assert.equal((await request('/host', headers)).status, 401)
   assert.equal((await request(path, headers)).status, 403)
   desk.send({ t: 'access', ids: [viewer.id] })
@@ -229,6 +234,8 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   const [welcome, signal] = output.map((value) => JSON.parse(value))
   assert.equal(welcome.stream, stream)
   assert.equal(welcome.id, viewer.id)
+  assert.deepEqual(readToViewer(welcome), welcome)
+  assert.deepEqual(readToViewer(signal), signal)
   assert.deepEqual(signal, { t: 'signal', from: welcome.session, signal: ice })
   assert.equal(output.length, 2)
   assert.equal((await request('/i/' + desk.id + '/ws', headers)).status, 409)
@@ -347,8 +354,9 @@ test('deleting a network revokes all credentials and closes live connections in 
   const unaffected = await host('home', other.key)
   desk.send({ t: 'access', ids: [viewer.id] })
   await until(async () => (await viewer.devices()).hosts[0].allowed)
-  const ws = (await request('/i/' + desk.id + '/ws?v=4', { cookie: viewer.cookie, origin, upgrade: 'websocket' }))
-    .webSocket
+  const ws = (
+    await request('/i/' + desk.id + '/ws?v=' + PROTOCOL, { cookie: viewer.cookie, origin, upgrade: 'websocket' })
+  ).webSocket
   const closed = []
   ws.addEventListener('close', (e) => closed.push(['viewer', e.code]))
   desk.ws.addEventListener('close', (e) => closed.push(['desktop', e.code]))
