@@ -150,6 +150,13 @@ export async function createWorktree(
   return { path, branch, baseSha: sha, name: slug }
 }
 
+// Git can silently remove ignored files even without --force. Include them
+// and override any local status.showUntrackedFiles setting for this decision.
+export async function hasLocalFiles(path: string): Promise<boolean> {
+  const status = await git(path, ['--no-optional-locks', 'status', '--porcelain=v2', '--untracked-files=normal', '--ignored=matching', '--ignore-submodules=none'])
+  return status.length > 0
+}
+
 export async function worktreeStatus(path: string, baseSha?: string): Promise<WorktreeStatus> {
   const out = await git(path, ['--no-optional-locks', 'status', '--porcelain=v2'])
   const head = await headSha(path)

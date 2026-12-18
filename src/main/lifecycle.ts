@@ -50,6 +50,19 @@ function show(clientId: string, card: Omit<ChatApproval, 'id'>, decide: (value: 
   return close
 }
 
+export function confirmDiscard(clientId: string, path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    show(clientId, {
+      script: 'discard',
+      title: 'Delete worktree and discard local changes?',
+      text: path + '\n\nThis permanently removes local edits, untracked and ignored files. The Git branch will be kept.'
+    }, value => {
+      if (value === 'discard') resolve()
+      else reject(new Error('Deletion cancelled. Worktree kept.'))
+    })
+  })
+}
+
 async function configured(root: string, phase: Phase): Promise<string | undefined> {
   const file = join(root, '.vide', 'config.json')
   let raw: string
