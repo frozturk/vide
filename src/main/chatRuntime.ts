@@ -52,7 +52,7 @@ export function readTerminal(agent: SessionAgent, signal: AbortSignal): Promise<
 }
 
 export async function machineOverview() {
-  return overview(loadState(), service?.pending(), describeWorker, getBrowser().workspaceIds())
+  return overview(loadState(), service?.pending(), describeWorker, getBrowser().workspaceIds(), service?.workerTabs())
 }
 
 export function chat(): ChatService {
@@ -93,10 +93,7 @@ export function chat(): ChatService {
                 const agents = state.agents.filter((a) => a.id !== agent.id)
                 if (threadId)
                   agents.push({ ...agent, workspaceId: workspace.id, createdAt: agent.createdAt ?? Date.now() })
-                const workspaces = threadId
-                  ? state.workspaces
-                  : state.workspaces.map((w) => (w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w))
-                return { ...state, agents, workspaces, lastHandoffs: { ...state.lastHandoffs, [scope]: handoffId } }
+                return { ...state, agents, lastHandoffs: { ...state.lastHandoffs, [scope]: handoffId } }
               })
             )
           } catch (error) {
@@ -123,6 +120,9 @@ export function chat(): ChatService {
 }
 
 let chatTimer: NodeJS.Timeout | undefined
+export function hasWorker(id: string) {
+  return service?.workerTabs().some((t) => t.workspaceId === id) ?? false
+}
 export function workspaceBusy(id: string) {
   return service?.busy(id) ?? false
 }

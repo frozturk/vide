@@ -17,6 +17,7 @@ const machines: MachineApi = {
   allow: (id, enabled) => ipcRenderer.invoke('machines:allow', id, enabled),
   pair: (route, action, code) => ipcRenderer.invoke('machines:pair', route, action, code),
   select: (target) => ipcRenderer.invoke('machines:select', target),
+  drafts: (dirty) => ipcRenderer.send('machines:drafts', dirty),
   ready: () => ipcRenderer.send('machines:ready'),
   failed: () => ipcRenderer.send('machines:failed'),
   onList: (cb) => sub('machines:changed', cb),

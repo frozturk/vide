@@ -265,13 +265,13 @@ function WorkspaceList({ touch = false }: { touch?: boolean }): React.JSX.Elemen
   const workspaces = useStore((s) => s.workspaces)
   const agents = useStore((s) => s.agents)
   const browserTabs = useStore((s) => s.browserTabs)
+  const workers = useStore((s) => s.workerTabs)
   const listed = sidebarWorkspaces(
     projects,
     workspaces,
-    agents,
+    [...agents, ...workers],
     browserTabs.map((t) => t.workspaceId)
   )
-  const workers = useStore((s) => s.workerTabs)
   const navigation = workspaceNavigation(projects, workspaces, agents, workers)
   const visible = projects.filter((p) => listed.some((w) => w.projectId === p.id))
 

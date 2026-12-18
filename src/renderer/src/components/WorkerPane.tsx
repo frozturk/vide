@@ -1,3 +1,4 @@
+import { draftStore } from '../drafts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkerPage, WorkerTab } from '../../../shared/chat'
 import { openChat, selectAgent, syncState, toggleOverlay } from '../actions'
@@ -7,7 +8,7 @@ import { Decision, RichText } from './ChatCards'
 
 const button =
   'rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40'
-const drafts = new Map<string, string>()
+const drafts = draftStore('worker')
 
 function Entry({ kind, text }: WorkerPage['events'][number]): React.JSX.Element | null {
   if (kind === 'user')
@@ -108,7 +109,7 @@ export function WorkerPane({ worker }: { worker: WorkerTab }): React.JSX.Element
     void act(async () => {
       follow.current = true
       await window.vide.chatWorkerSend(scope, agentId, text)
-      drafts.delete(agentId)
+      drafts.set(agentId, '')
       setText('')
     })
   }

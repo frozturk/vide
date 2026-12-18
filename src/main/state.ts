@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { PersistedState, TaskReference, Workspace } from '../shared/types'
-import { state as stateSchema } from '../shared/contracts'
+import { persistedState as stateSchema } from '../shared/contracts'
 import { runtimeStateFile } from './runtime'
 
 let current: PersistedState | undefined

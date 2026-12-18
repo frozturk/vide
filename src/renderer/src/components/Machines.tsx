@@ -115,14 +115,15 @@ function MachineGroup({ machine: m, children }: { machine: Machine; children: Re
                         <button className={row} onClick={() => open({ workspace: w.id })}>
                           <span className="truncate">{w.name}</span>
                         </button>
-                        {w.chatOwner && (
+                        {w.workers.map(({ agentId, scope }, index) => (
                           <button
                             className={row + ' pl-6! text-xs! text-sky-400!'}
-                            onClick={() => open({ chat: w.chatOwner })}
+                            key={agentId}
+                            onClick={() => open({ worker: agentId, chat: scope })}
                           >
-                            Worker chat
+                            Worker {w.workers.length > 1 ? index + 1 : ''} · {scope === 'all' ? 'All projects' : p.name}
                           </button>
-                        )}
+                        ))}
                         {agents.map((a) => (
                           <button
                             key={a.id}

@@ -108,6 +108,7 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     machine: z.string(),
     workspace: z.string().optional(),
     agent: z.string().optional(),
+    worker: z.string().optional(),
     chat: z.string().optional(),
     sidebar: z
       .object({ panelPinned: z.boolean(), panelWidth: z.number(), expandedMachines: z.string().array() })

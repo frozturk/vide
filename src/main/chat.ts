@@ -15,6 +15,7 @@ import {
   type WorkerTab
 } from '../shared/chat'
 import { active, ChatJobs, type Ask, type TrackedJob } from './chatJobs'
+import type { ChatWork } from './shutdown'
 import type { ChatProvider, ChatTurn } from './chatProvider'
 import type { SessionAgent } from '../shared/types'
 import { callTool, tools, type Workers } from './chatTools'
@@ -698,6 +699,17 @@ export class ChatService {
     c.mcpIssues.clear()
     c.history.threadId = undefined
     this.persist(scope, c)
+  }
+
+  shutdownSummary(): ChatWork {
+    const work = { turns: 0, workers: 0, approvals: 0, queued: 0 }
+    for (const c of this.chats.values()) {
+      if (c.run) work.turns++
+      work.workers += c.history.jobs.filter((j) => j.native && active(j)).length
+      work.approvals += c.pending.size
+      work.queued += c.queue.length
+    }
+    return work
   }
 
   close(): void {

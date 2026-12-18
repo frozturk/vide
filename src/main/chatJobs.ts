@@ -4,15 +4,8 @@ import type { SessionAgent, Workspace } from '../shared/types'
 import type { ChatProvider } from './chatProvider'
 import type { Workers } from './chatTools'
 
-export interface TrackedJob extends Job {
-  group: string
-  started: number
-  replyAt?: number
-  threadId?: string
-  summarize: boolean
-  settings: ChatSettings
-  baseline: number
-}
+import type { TrackedJob } from './chatHistory'
+export type { TrackedJob } from './chatHistory'
 
 export function active(job: Job): boolean {
   return ['starting', 'busy', 'waiting'].includes(job.status)

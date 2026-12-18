@@ -209,10 +209,23 @@ describe('workspace keyboard navigation', () => {
       ...projects.map((p): Workspace => ({ ...workspace(p.id, p.id), kind: 'main' })),
       workspace('running', 'terminal'),
       workspace('idle', 'terminal'),
-      { ...workspace('worker', 'chat'), chatOwner: 'all' }
+      workspace('worker', 'chat')
     ]
     const agents = [agent('live', 'running'), agent('orphan', 'removed')]
-    const summary = overview({ projects, workspaces, agents, version: 2 }, {}, undefined, ['browser'])
+    const summary = overview(
+      { projects, workspaces, agents, version: 2 },
+      {},
+      undefined,
+      ['browser'],
+      [
+        { scope: 'all', workspaceId: 'worker', agentId: 'first' },
+        { scope: 'chat', workspaceId: 'worker', agentId: 'second' }
+      ]
+    )
+    expect(summary.workspaces.at(-1)?.workers).toEqual([
+      { scope: 'all', agentId: 'first' },
+      { scope: 'chat', agentId: 'second' }
+    ])
     expect(summary.projects.map((p) => p.id)).toEqual(['terminal', 'browser', 'chat'])
     expect(summary.workspaces.map((w) => w.id)).toEqual(['terminal', 'running', 'browser', 'chat', 'worker'])
     expect(summary.agents.map((a) => a.id)).toEqual(['live'])
@@ -395,7 +408,7 @@ describe('workspace status', () => {
 })
 
 it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent of terminal focus', () => {
-  const w = { ...workspace('plan', 'a'), chatOwner: 'all' }
+  const w = workspace('plan', 'a')
   const worker = {
     scope: 'all',
     agentId: 'worker',

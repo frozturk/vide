@@ -83,7 +83,7 @@ export async function viewerLifecycle() {
       path: '/fixture/' + id,
       createdAt: 1,
       kind: id === 'main' ? 'main' : 'worktree',
-      ...(id === 'main' ? {} : { branch: id, chatOwner: 'all' })
+      ...(id === 'main' ? {} : { branch: id, setupFailed: true })
     })),
     agents: ['Current shell', 'Database migration'].map((title, i) => ({
       id: 'shell-' + i,

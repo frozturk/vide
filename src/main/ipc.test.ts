@@ -73,6 +73,11 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
+it('keeps handoff commit IDs private to host storage', async () => {
+  mocks.state.lastHandoffs = { all: '55f3a5ff-39e3-4f4a-b9c0-498178d24487' }
+  expect(await invoke('state:load', undefined)).not.toHaveProperty('lastHandoffs')
+})
+
 it('merges sequential launches from two clients on the host', async () => {
   const api = wireIpc({} as BrowserWindow)
   const listener = vi.fn()

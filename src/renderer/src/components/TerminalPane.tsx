@@ -27,8 +27,8 @@ export function TerminalPane(): React.JSX.Element {
   const selectedWorkspaceId = useStore((s) => s.selectedWorkspaceId)
   const config = useStore((s) => s.config)
   const compact = useStore((s) => s.compact)
-  const chatOwner = useStore((s) => s.workspaces.find((w) => w.id === s.selectedWorkspaceId)?.chatOwner)
-  const showStartup = useStore((s) => !s.booting && !s.chatScope && !s.agents.length) && !chatOwner
+  const setupFailed = useStore((s) => s.workspaces.find((w) => w.id === s.selectedWorkspaceId)?.setupFailed)
+  const showStartup = useStore((s) => !s.booting && !s.chatScope && !s.agents.length) && !setupFailed
   const workspaceAgents = workspaceTerminals(agents, selectedWorkspaceId)
   const workers = useStore((s) => s.workerTabs).filter((w) => w.workspaceId === selectedWorkspaceId)
   const inChat = useStore((s) => !!s.chatScope)
@@ -51,7 +51,7 @@ export function TerminalPane(): React.JSX.Element {
       <EmptyState />
     </Chat>
   ) : selectedWorkspaceId && workspaceAgents.length === 0 ? (
-    <WorkspaceEmpty owner={chatOwner} />
+    <WorkspaceEmpty />
   ) : null
   const projectId = useStore((s) => s.workspaces.find((w) => w.id === s.selectedWorkspaceId)?.projectId)
   const idle = useStore((s) => selectedId && s.statuses[selectedId] === 'idle')
@@ -333,15 +333,10 @@ function RecentDirRow({
   )
 }
 
-function WorkspaceEmpty({ owner }: { owner?: string }): React.JSX.Element {
+function WorkspaceEmpty(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3">
       <div className="text-sm text-zinc-500">This workspace has no running terminals.</div>
-      {owner && (
-        <button className="rounded-lg bg-zinc-100 px-4 py-2 text-sm text-zinc-900" onClick={() => openChat(owner)}>
-          Open Vide Chat
-        </button>
-      )}
       <button
         onClick={openAddTerminalDialog}
         className="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
