@@ -4,6 +4,8 @@ import type { AgentKind } from '../shared/types'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+export const isUUID = (value: string) => UUID.test(value)
+
 // Use the full Vide tab ID, separate from the provider's conversation ID.
 // The litemux info path already distinguishes development from packaged Vide.
 function resumeFile(info: string, agentId: string): string {

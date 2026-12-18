@@ -140,8 +140,7 @@ async function bootstrap(): Promise<void> {
       useStore.setState({ statuses: { ...s.statuses, [agentId]: 'exited' } })
       return
     }
-    if (runtime.local) void actions.requestClose(agentId)
-    else actions.dropAgent(agentId)
+    actions.dropAgent(agentId)
   })
 
   window.vide.onPtyState(({ agentId, state, activity }) => actions.applyAgentState(agentId, state, activity))

@@ -138,6 +138,7 @@ export interface Attached {
   resize(cols: number, rows: number): void
   detach(): void
   onData(listener: (data: string) => void): void
+  onDisconnect(listener: () => void): void
   onExit(listener: (e: { exitCode: number }) => void): void
 }
 
@@ -148,12 +149,14 @@ export async function attach(info: string, name: string): Promise<Attached> {
   const exitListeners: ((e: { exitCode: number }) => void)[] = []
   const backlog: string[] = []
   let buffer = rest
-  let exitCode = -1
+  let exitCode: number | undefined
+  let detached = false
+  let disconnected = () => {}
   const read = (chunk: Buffer): void => {
     const decoded = decodeFrames(Buffer.concat([buffer, chunk]))
     buffer = decoded.rest
     for (const { kind, payload } of decoded.frames) {
-      if (kind === 'X') exitCode = Number(payload.toString()) || 0
+      if (kind === 'X') exitCode = Number.parseInt(payload.toString(), 10)
       if (kind !== 'D') continue
       const text = decoder.write(payload)
       if (!text) continue
@@ -164,6 +167,8 @@ export async function attach(info: string, name: string): Promise<Attached> {
   conn.on('data', read)
   conn.on('error', () => conn.destroy())
   conn.on('close', () => {
+    if (detached) return
+    if (exitCode === undefined || !Number.isInteger(exitCode)) return disconnected()
     for (const l of exitListeners) l({ exitCode })
   })
   queueMicrotask(() => read(Buffer.alloc(0)))
@@ -177,7 +182,13 @@ export async function attach(info: string, name: string): Promise<Attached> {
       size.writeUInt16BE(rows, 2)
       if (!conn.destroyed) conn.write(encodeFrame('R', size))
     },
-    detach: () => conn.destroy(),
+    detach: () => {
+      detached = true
+      conn.destroy()
+    },
+    onDisconnect: (listener) => {
+      disconnected = listener
+    },
     onData: (listener) => {
       dataListeners.push(listener)
       for (const text of backlog.splice(0)) listener(text)

@@ -409,7 +409,9 @@ function AgentLine({ agent, touch }: { agent: Agent; touch: boolean }): React.JS
         ? 'Needs input'
         : status === 'exited'
           ? 'Exited'
-          : reply?.text || title || agent.title || kind?.name
+          : status === 'disconnected'
+            ? 'Disconnected'
+            : reply?.text || title || agent.title || kind?.name
   const tone =
     status === 'busy'
       ? 'text-zinc-400'

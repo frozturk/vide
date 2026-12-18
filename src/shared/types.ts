@@ -1,4 +1,4 @@
-export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'exited'
+export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'disconnected' | 'exited'
 
 export interface AgentKind {
   id: string

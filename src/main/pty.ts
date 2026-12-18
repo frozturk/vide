@@ -1,10 +1,11 @@
 import { statSync } from 'fs'
-import { basename, isAbsolute, join } from 'path'
+import { isAbsolute, join } from 'path'
 import { app } from 'electron'
 import { codex, taskLaunch } from './agentCommands'
 import { shellArgv } from './platform'
 import type { AgentKind, SessionAgent } from '../shared/types'
 import {
+  isUUID,
   claudeTranscriptHint,
   conversationId,
   forgetConversation,
@@ -13,7 +14,8 @@ import {
   resumeEnv
 } from './resume'
 import { readClaudeHistory } from './chatClaude'
-import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
+import { TerminalAttachment } from './terminalAttachment'
+import { ensureServer, listSessions, request, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
 import { broadcast, DESKTOP, post } from './clients'
 import { parseState, replyText, stateAfterInput, type Reply } from './agentHooks'
@@ -56,7 +58,7 @@ function sessionEnv(env: Record<string, string>): Record<string, string> {
 }
 
 interface Entry {
-  p: Attached
+  p: TerminalAttachment
   agentId: string
   kindId: string
   clientId: string
@@ -85,12 +87,23 @@ function entryOf(clientId: string, agentId: string): Entry | undefined {
   return ptys.get(agentId)?.get(clientId)
 }
 
-function sanitize(s: string): string {
-  return s.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'session'
+export function sessionName(agentId: string): string {
+  return sessionPrefix() + agentId
 }
 
-export function sessionName(agentId: string, kindId: string, cwd: string): string {
-  return [sessionPrefix() + sanitize(kindId), sanitize(basename(cwd)), agentId.slice(0, 6)].join('-')
+export async function inspectSessions() {
+  const sessions = await listSessions(litemuxInfo()).catch((error) => {
+    if (serverAbsent(error)) return []
+    throw error
+  })
+  const prefix = sessionPrefix()
+  const owned = sessions.filter((s) => s.name.startsWith(prefix))
+  if (owned.some((s) => !isUUID(s.name.slice(prefix.length)))) {
+    throw new Error(
+      'Older Vide terminals are still running. Open the previous version, close its terminal tabs, then relaunch this version.'
+    )
+  }
+  return new Set(owned.map((s) => s.name))
 }
 
 async function launch(
@@ -134,7 +147,7 @@ export async function resumeConversations(saved: SessionAgent[], kinds: AgentKin
   // failed list request as an empty server.
   const live = new Set((await listSessions(litemuxInfo())).map((s) => s.name))
   for (const { agent, kind, command } of pending) {
-    const name = sessionName(agent.id, kind.id, agent.cwd)
+    const name = sessionName(agent.id)
     if (live.has(name)) continue
     try {
       await launch(name, agent.cwd, shell, command, resumeEnv(litemuxInfo(), agent.id, kind.id, kind.command))
@@ -154,7 +167,7 @@ export async function spawnPty(
   kindId: string,
   prompt?: string
 ): Promise<void> {
-  const name = sessionName(agentId, kindId, cwd)
+  const name = sessionName(agentId)
   await ensureServer(nativeBinary('litemux'), litemuxInfo())
   await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId, command), prompt)
   // Unviewed attachments prevent litemux from answering startup queries.
@@ -162,44 +175,57 @@ export async function spawnPty(
   if (!prompt && clientId === DESKTOP) await attachInternal(clientId, agentId, name, kindId)
 }
 
+let onNaturalExit: (agentId: string) => boolean = () => false
+export function monitorTerminalExits(handle: typeof onNaturalExit) {
+  onNaturalExit = handle
+}
+
 async function attachInternal(clientId: string, agentId: string, name: string, kindId: string): Promise<void> {
-  const p = await attach(litemuxInfo(), name)
-  const existing = entryOf(clientId, agentId)
-  if ((clientId !== DESKTOP && views.get(clientId) !== agentId) || (existing && !existing.exit)) {
-    p.detach()
-    return
-  }
-  interrupted.delete(agentId)
-  const entry: Entry = {
-    p,
-    agentId,
-    kindId,
-    clientId,
-    sessionName: name,
-    alive: true,
-    size: null
-  }
   const clients = ptys.get(agentId) ?? new Map<string, Entry>()
+  const existing = clients.get(clientId)
+  if (existing && !existing.exit) return
+  const p = new TerminalAttachment(litemuxInfo(), name, {
+    data(data) {
+      if (entry.alive) post(clientId, 'pty:data', { agentId, data })
+    },
+    connected(connected) {
+      if (!entry.alive || entry.exit) return
+      if (!connected) return post(clientId, 'pty:state', { agentId, state: 'disconnected', activity: null })
+      applied.delete(agentId)
+      applySize(agentId)
+      sendMetadata(clientId, entry, true)
+    },
+    exit(exitCode) {
+      if (shuttingDown || !entry.alive || transfers.get(agentId)?.closing) return
+      const resumable = exitCode !== 0 && Boolean(conversationId(litemuxInfo(), agentId))
+      entry.exit = { exitCode, resumable }
+      if (clientId !== DESKTOP && clients.has(DESKTOP)) return
+      if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
+      broadcast('pty:exit', { agentId, ...entry.exit })
+      if (!resumable && onNaturalExit(agentId)) clearPty(agentId)
+    }
+  })
+  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, size: null }
   clients.set(clientId, entry)
   ptys.set(agentId, clients)
-  p.onData((data) => {
+  try {
+    await p.connect()
+  } catch (error) {
     if (!entry.alive) return
-    post(clientId, 'pty:data', { agentId, data })
-  })
-  p.onExit(({ exitCode }) => {
-    if (shuttingDown || !entry.alive || transfers.get(agentId)?.closing) return
-    const resumable = exitCode !== 0 && Boolean(conversationId(litemuxInfo(), agentId))
-    entry.exit = { exitCode, resumable }
-    // The host monitors the whole session, including tabs hidden on viewers.
-    // Don't report a second exit from each attached viewer's socket.
-    if (clientId !== DESKTOP && clients.has(DESKTOP)) return
-    if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
-    broadcast('pty:exit', { agentId, ...entry.exit })
-  })
+    if (serverAbsent(error as NodeJS.ErrnoException) || (error as Error).message === 'no such session') {
+      detachFrom(agentId, clientId)
+      throw error
+    }
+    console.warn('[vide/terminal] Retrying attachment', name, error)
+    p.retry()
+    return
+  }
+  if (!entry.alive) return
+  interrupted.delete(agentId)
   if (clientId === DESKTOP) sendMetadata(clientId, entry)
 }
 
-function sendMetadata(clientId: string, entry: Entry): void {
+function sendMetadata(clientId: string, entry: Entry, recovered = false): void {
   const { agentId, kindId, exit } = entry
   const title = lastTitles.get(agentId)
   if (title) post(clientId, 'pty:title', { agentId, title })
@@ -209,10 +235,14 @@ function sendMetadata(clientId: string, entry: Entry): void {
     post(clientId, 'pty:exit', { agentId, ...exit })
     return
   }
+  if (!entry.p.connected) {
+    post(clientId, 'pty:state', { agentId, state: 'disconnected', activity: null })
+    return
+  }
   const state = parseState(lastStates.get(agentId) ?? '', kindId)
   // A reconnected viewer may still show an earlier exit for this ID if
   // the host resumed it. Shells without hooks start in the idle state.
-  if (state || clientId !== DESKTOP)
+  if (state || recovered || clientId !== DESKTOP)
     post(clientId, 'pty:state', { agentId, ...(state ?? { state: 'idle', activity: null }) })
 }
 
@@ -233,8 +263,8 @@ export function syncPtyMetadata(clientId: string): void {
   }
 }
 
-export async function attachPty(clientId: string, agentId: string, kindId: string, cwd: string): Promise<boolean> {
-  const name = sessionName(agentId, kindId, cwd)
+export async function attachPty(clientId: string, agentId: string, kindId: string): Promise<boolean> {
+  const name = sessionName(agentId)
   if (!(await sessionExists(name))) return false
   const existing = entryOf(clientId, agentId)
   if (existing && !existing.exit) return true
@@ -281,7 +311,7 @@ export function smallestSize(sizes: Size[]): Size | null {
 }
 
 function applySize(agentId: string): void {
-  const live = [...(ptys.get(agentId)?.values() ?? [])].filter((e) => e.alive && !e.exit)
+  const live = [...(ptys.get(agentId)?.values() ?? [])].filter((e) => e.alive && !e.exit && e.p.connected)
   const size = smallestSize(live.flatMap((e) => (views.get(e.clientId) === agentId && e.size ? [e.size] : [])))
   const last = applied.get(agentId)
   if (!size || !live.length || (last?.cols === size.cols && last.rows === size.rows)) return
@@ -308,7 +338,7 @@ export function viewPty(clientId: string, agentId: string | null): void {
 }
 
 export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>): Promise<void> {
-  const name = sessionName(agent.id, agent.kindId, agent.cwd)
+  const name = sessionName(agent.id)
   await request(litemuxInfo(), { op: 'kill', name }).catch(async (error) => {
     if (serverAbsent(error)) return
     // The last shell can exit and stop litemux before it answers our kill.
@@ -338,7 +368,7 @@ export async function takeIdleCodex(
 ) {
   const info = litemuxInfo()
   const threadId = conversationId(info, agent.id)
-  const name = sessionName(agent.id, agent.kindId, agent.cwd)
+  const name = sessionName(agent.id)
   if (transfers.has(agent.id)) throw new Error('Switch already in progress')
   const transfer = { edited: false, closing: false }
   transfers.set(agent.id, transfer)
@@ -373,7 +403,7 @@ export function finishCodexTransfer(agentId: string, committed: boolean) {
 
 export async function resumeCodexPty(agent: SessionAgent, threadId: string, shell: string): Promise<void> {
   const info = litemuxInfo()
-  const name = sessionName(agent.id, agent.kindId, agent.cwd)
+  const name = sessionName(agent.id)
   const kind = codex
   await ensureServer(nativeBinary('litemux'), info)
   if (agent.kindId !== kind.id || (await listSessions(info)).some((s) => s.name === name))
@@ -416,7 +446,7 @@ export function detachAll(): void {
 
 function detachEntry(e: Entry): void {
   e.alive = false
-  if (!e.exit) e.p.detach()
+  e.p.detach()
 }
 
 export function liveCount(): number {
@@ -425,8 +455,8 @@ export function liveCount(): number {
   return n
 }
 
-export async function reapOrphanSessions(keepNames: Set<string>): Promise<void> {
-  for (const { name } of await litemuxSessions()) {
+export async function reapOrphanSessions(live: Set<string>, keepNames: Set<string>): Promise<void> {
+  for (const name of live) {
     if (keepNames.has(name)) continue
     await request(litemuxInfo(), { op: 'kill', name }).catch(() => {})
     console.log('[vide/reap] killed orphan session:', name)
@@ -485,7 +515,7 @@ async function pollTitles(save: SaveTitles): Promise<void> {
 }
 
 export function describeWorker(agent: SessionAgent) {
-  const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exit)
+  const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exit && e.p.connected)
   const status = live ? parseState(lastStates.get(agent.id) ?? '', agent.kindId) : null
   return {
     state: status?.state ?? (live ? 'unknown' : 'offline'),
@@ -496,7 +526,7 @@ export function describeWorker(agent: SessionAgent) {
 }
 
 export async function sendWorkerMessage(agent: SessionAgent, text: string): Promise<void> {
-  const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exit)
+  const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exit && e.p.connected)
   const sessions = await listSessions(litemuxInfo())
   const session = sessions.find((s) => s.name === entry?.sessionName)
   if (
@@ -511,6 +541,6 @@ export async function sendWorkerMessage(agent: SessionAgent, text: string): Prom
   }
   entry.p.write('\x1b[200~' + text + '\x1b[201~')
   await new Promise((resolve) => setTimeout(resolve, 80))
-  if (!entry.alive || entry.exit) throw new Error('Terminal disconnected before submission')
+  if (!entry.alive || !entry.p.connected || entry.exit) throw new Error('Terminal disconnected before submission')
   entry.p.write('\r')
 }

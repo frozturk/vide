@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const resizes: [number, number][] = []
-const attached: { emit: (data: string) => void; exit: (event: { exitCode: number }) => void; detached: boolean }[] = []
+const attached: {
+  lost: () => void
+  emit: (data: string) => void
+  exit: (event: { exitCode: number }) => void
+  detached: boolean
+}[] = []
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp', getAppPath: () => '/tmp', isPackaged: false } }))
 vi.mock('./litemux', () => ({
@@ -9,7 +14,7 @@ vi.mock('./litemux', () => ({
   request: vi.fn(async () => ({})),
   listSessions: vi.fn(async () => []),
   attach: vi.fn(async () => {
-    const conn = { emit: (_: string) => {}, exit: (_: { exitCode: number }) => {}, detached: false }
+    const conn = { lost: () => {}, emit: (_: string) => {}, exit: (_: { exitCode: number }) => {}, detached: false }
     attached.push(conn)
     return {
       write: () => {},
@@ -19,6 +24,9 @@ vi.mock('./litemux', () => ({
       },
       onData: (listener: (data: string) => void) => {
         conn.emit = listener
+      },
+      onDisconnect: (listener: () => void) => {
+        conn.lost = listener
       },
       onExit: (listener: typeof conn.exit) => {
         conn.exit = listener
@@ -34,6 +42,7 @@ const {
   detachClient,
   liveCount,
   resizePty,
+  inspectSessions,
   sessionName,
   smallestSize,
   spawnPty,
@@ -65,7 +74,7 @@ it('replays a failed resume without a live attachment until closed', async () =>
 
 it('preserves Codex waiting status across polling, reattachment and menu keys', async () => {
   const session = {
-    name: sessionName('question', 'codex', '/tmp'),
+    name: sessionName('question'),
     pid: 1,
     title: '⚡ Working',
     reply: '',
@@ -92,7 +101,7 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     expect(viewer).toHaveBeenCalledWith('pty:state', { agentId: 'question', state: 'waiting', activity: null })
     expect(attached).toHaveLength(1)
     detachClient('desktop')
-    await attachPty('desktop', 'question', 'codex', '/tmp')
+    await attachPty('desktop', 'question', 'codex')
     writePty('desktop', 'question', '\r')
     writePty('desktop', 'question', '\x1b')
     expect(received).toEqual(['waiting', 'waiting'])
@@ -143,7 +152,7 @@ describe('pty sizing', () => {
     viewPty('phone', 'a')
     vi.mocked(listSessions).mockResolvedValueOnce([
       {
-        name: sessionName('a', 'shell', '/tmp'),
+        name: sessionName('a'),
         pid: 1,
         title: '',
         reply: '',
@@ -151,7 +160,7 @@ describe('pty sizing', () => {
         state: ''
       }
     ])
-    await attachPty('phone', 'a', 'shell', '/tmp')
+    await attachPty('phone', 'a', 'shell')
   }
 
   it('sizes each terminal to the clients viewing it', async () => {
@@ -232,18 +241,64 @@ describe('pty sizing', () => {
   })
 })
 
+it('uses full UUIDs, refusing old live sessions before cleanup', async () => {
+  const one = sessionName('abcdef01-0000-4000-8000-000000000001')
+  const two = sessionName('abcdef02-0000-4000-8000-000000000001')
+  expect(one).not.toBe(two)
+  const session = { pid: 1, title: '', reply: '', replyAt: 0, state: 'idle' }
+  vi.mocked(listSessions)
+    .mockReset()
+    .mockResolvedValueOnce([
+      { ...session, name: one },
+      { ...session, name: two }
+    ])
+    .mockResolvedValueOnce([{ ...session, name: 'vide-shell-dir-abcdef' }])
+  expect(await inspectSessions()).toEqual(new Set([one, two]))
+  await expect(inspectSessions()).rejects.toThrow('previous version')
+})
+
+it('recovers EOF without an exit or kill and cancels recovery on detach', async () => {
+  detachAll()
+  const send = vi.fn()
+  registerClient('desktop', send)
+  vi.useFakeTimers()
+  try {
+    vi.mocked(request).mockClear()
+    vi.mocked(listSessions)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue([{ name: sessionName('a'), pid: 1, title: '', reply: '', replyAt: 0, state: 'idle' }])
+    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    attached.at(-1)!.lost()
+    expect(send).toHaveBeenCalledWith('pty:state', expect.objectContaining({ state: 'disconnected' }))
+    await vi.advanceTimersByTimeAsync(350)
+    attached.at(-1)!.emit('again')
+    expect(send).toHaveBeenCalledWith('pty:data', { agentId: 'a', data: 'again' })
+    expect(send).not.toHaveBeenCalledWith('pty:exit', expect.anything())
+    expect(request).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ op: 'kill' }))
+    attached.at(-1)!.lost()
+    detachAll()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(listSessions).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+    unregisterClient('desktop')
+    detachAll()
+  }
+})
+
 it('uses the full session name to close an unattached terminal', async () => {
   const agent = { id: 'unseen-id', kindId: 'shell', cwd: '/tmp/task' }
   await killPty(agent)
   expect(request).toHaveBeenLastCalledWith(expect.any(String), {
     op: 'kill',
-    name: sessionName(agent.id, agent.kindId, agent.cwd)
+    name: sessionName(agent.id)
   })
 })
 
 it('propagates a failed session lookup instead of forgetting the terminal', async () => {
   vi.mocked(listSessions).mockRejectedValueOnce(new Error('timeout'))
-  await expect(attachPty('desktop', 'a', 'shell', '/tmp')).rejects.toThrow('timeout')
+  await expect(attachPty('desktop', 'a', 'shell')).rejects.toThrow('timeout')
 })
 
 it('reconciles a closed litemux connection only when the session is gone', async () => {
@@ -255,7 +310,7 @@ it('reconciles a closed litemux connection only when the session is gone', async
   vi.mocked(request).mockRejectedValueOnce(reset)
   vi.mocked(listSessions).mockResolvedValueOnce([
     {
-      name: sessionName(agent.id, agent.kindId, agent.cwd),
+      name: sessionName(agent.id),
       pid: 1,
       title: '',
       reply: '',

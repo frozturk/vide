@@ -161,7 +161,7 @@ export const server = z.object({
   startedAt: num.nullable(),
   ports: z.array(z.object({ host: text, port: num }))
 })
-export const status = z.enum(['busy', 'idle', 'waiting', 'exited'])
+export const status = z.enum(['busy', 'idle', 'waiting', 'disconnected', 'exited'])
 export const overview = z.object({
   projects: z.array(z.object({ id: text, name: text })),
   workspaces: z.array(z.object({ id: text, projectId: text, name: text, chatOwner: text.optional() })),
