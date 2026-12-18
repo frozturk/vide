@@ -19,7 +19,7 @@ All the agent and shell tabs in a workspace see the same files.
 For a workspace named `quick-search`, Vide creates the branch `vide/quick-search`
 and checks it out in `.vide/worktrees/quick-search` under the repository root.
 It adds `.vide/worktrees/` to `.gitignore` if needed and appends a number to
-resolve branch name collisions.
+avoid existing branches and paths that belong to saved workspaces.
 
 By default, the starting point is Main’s current commit. To choose another,
 pick a local branch or a fetched `origin` branch, listed by latest commit date.
@@ -69,8 +69,9 @@ pending. Vide omits it from chat history and the coordinator's tool result.
 ### Reviewing and closing
 
 - The top bar shows the branch, commits ahead and behind, and file counts. In Main, click the branch to switch branches. **IDE** opens the workspace in VS Code.
-- Open **Diff** (`⌘D` or `Ctrl+Shift+D`) to inspect highlighted changes, including untracked files. Select a commit to review its diff.
-- Closing a terminal leaves the checkout in place. Confirming **Delete Workspace** removes all files in that checkout, including ignored files and files created during teardown. Vide keeps branches with their own commits unless you select branch deletion.
+- Open **Diff** (`⌘D` or `Ctrl+Shift+D`) to inspect highlighted changes, including untracked files. Select a commit to review its diff. Press `a` to compare against the workspace’s starting commit. When that commit is unavailable, Vide tries the merge base with Main, then shows only uncommitted changes. The diff header identifies the comparison. Main always shows uncommitted changes in this mode.
+- Closing a terminal leaves the checkout in place. Confirming **Delete Workspace** removes all files in that checkout, including ignored files and files created during teardown. Vide checks the saved workspace branch even if you switched branches. It cleans up a generated branch still at its starting commit. For a branch with changes, leave **Also delete branch** unchecked to keep it.
+- If the checkout has already been removed outside Vide, deleting the saved workspace skips teardown and leaves Git branches alone.
 - Removing an orphaned worktree keeps its branch. If it contains local changes, untracked files, or ignored files, Vide asks you to confirm discarding them on the device where you requested removal. Cancel to keep the checkout.
 
 ## Configuration
@@ -116,8 +117,12 @@ showing two built-in agents.
 
 Keep each `id` stable across sessions. The `name` and `color` identify the agent in
 the UI. Only the built-in Claude and Codex commands support Chat tasks and session recovery.
-Leave the command empty to open a shell. Vide fills in missing built-in agents
-when it loads the file.
+Leave the command empty to open a shell. Provider IDs must be unique and
+nonempty. Vide seeds built-in providers when it first creates `config.json`.
+You can remove any or all providers. Your choices survive a restart and
+existing live terminals stay accessible. **Restore Defaults** replaces the
+provider list with the built-in set. Invalid configuration stops startup
+and leaves the file in place for you to correct.
 
 ## Status and hooks
 
@@ -139,6 +144,10 @@ If Codex status is missing or updates the wrong tab, check the following.
 3. Start a new tab or run `codex --no-daemon resume` to pick up the change.
 
 ## Session recovery
+
+**Before upgrading to full session IDs**, close the terminal tabs in the
+previous version. If any are still running, the new version stops startup and
+leaves those processes running. Reopen the previous version to close them.
 
 **After quitting Vide**, [litemux](https://github.com/frozturk/litemux) keeps
 your processes running in the background. Vide reattaches to open tabs with

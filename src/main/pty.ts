@@ -1,4 +1,4 @@
-import { codex } from './agentCommands'
+import { codex } from '../shared/providers'
 import type { SessionAgent } from '../shared/types'
 import {
   claudeTranscriptHint,

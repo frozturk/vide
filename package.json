@@ -14,6 +14,7 @@
     "format": "prettier --write \"*.ts\" \"src/**/*.{ts,tsx,js,css}\" \"scripts/**/*.{ts,js,mjs}\" \"relay/{src,test}/**/*.{ts,js,mjs}\" \"relay/public/*.{js,css}\"",
     "format:check": "prettier --check \"*.ts\" \"src/**/*.{ts,tsx,js,css}\" \"scripts/**/*.{ts,js,mjs}\" \"relay/{src,test}/**/*.{ts,js,mjs}\" \"relay/public/*.{js,css}\"",
     "test": "vitest run",
+    "test:startup": "npm run build && esbuild scripts/startup-smoke.ts --platform=node --packages=external --bundle --outfile=out/startup-smoke.cjs && node out/startup-smoke.cjs",
     "test:rtc": "npm run build && esbuild scripts/viewer-smoke.ts --platform=browser --bundle --jsx=automatic --outfile=out/main/viewer-smoke.js && esbuild scripts/rtc-smoke.ts --platform=node --packages=external --bundle --outfile=out/main/rtc-smoke.cjs && electron out/main/rtc-smoke.cjs"
   },
   "build": {

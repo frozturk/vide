@@ -32,7 +32,7 @@ export async function launchTerminal(
   const cwd = workspace.path
   const projectRoot = projectRootFor(workspace.id, cwd)
   const id = randomUUID()
-  const title = kind?.name || kindId
+  const title = kind.name || kindId
   const shell = getConfig().shell ?? defaultShell()
   const command = kind.command.trim()
   if (prompt) await spawnPty(clientId, id, shell, command, cwd, kindId, prompt)

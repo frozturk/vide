@@ -150,7 +150,10 @@ For an idle built-in Codex terminal with recovery hooks, select **Chat** in
 the terminal tab bar. After confirmation, Vide closes the terminal and opens
 the worker conversation in that workspace. Unsent terminal input is lost.
 Choose **Continue in terminal** in an idle worker's tab to resume its Codex
-thread in a real terminal in the same directory.
+thread in a real terminal in the same directory. Vide checks that the original
+checkout is available before either switch. Worker tabs belong to their
+original chat. You can open them from another desktop through its machine
+sidebar.
 
 Vide tracks tasks delegated in a single message as a group. When the group
 finishes, Vide requests one extra model turn to summarize results in the
@@ -196,9 +199,10 @@ in that group. They cannot read live terminal screens.
 
 Keep Vide running and your computer awake while using [web access](web-access.md).
 Closing the phone page doesn't stop the work. Summaries appear in chat.
-Quitting Vide interrupts active chat
-turns and chat workers and cancels pending approvals. Check progress before
-continuing an interrupted task. Terminal sessions use the usual recovery flow.
+Vide asks once before quitting if it would interrupt Chat turns, workers
+running in Chat or pending approvals, or discard queued messages or unsent
+drafts and attachments in desktop views. A terminal running on its own stays
+alive without a quit prompt. Check progress before continuing interrupted work.
 
 For push alerts, open **Chat settings** in the approved browser over HTTPS
 and enable **Notify this device about questions and task results**. On
@@ -209,7 +213,9 @@ omit task and project names, prompts and code. Tap to open the chat. Turn
 alerts off in the same menu or disable the device in **Settings → Remote access**.
 
 Vide stores up to 150 recent messages, tracked task details and Codex
-thread IDs in the app data folder under `chats/`. **New chat** clears this
+thread IDs in the app data folder under `chats/`. Vide validates each history
+before loading or saving it. If a history file cannot be read, repair or
+restore that file on the host. Vide leaves the original in place. **New chat** clears this
 conversation and its task cards in Vide. Terminal agents keep running,
 but their updates stop appearing in chat. Wait for chat workers to finish
 or stop them before starting a new chat. Worktrees stay on disk. Codex
