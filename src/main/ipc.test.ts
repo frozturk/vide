@@ -106,6 +106,27 @@ describe('conversation recovery', () => {
     expect(mocks.state.agents).toEqual([])
   })
 
+  it('restores a live custom terminal by saved identity after its provider is removed', async () => {
+    const { project, workspace } = await invoke('project:add', { path: root })
+    const saved = { id: 'custom', workspaceId: workspace.id, kindId: 'removed', cwd: root }
+    mocks.state.agents = [saved]
+    vi.mocked(attachPty).mockResolvedValueOnce(true)
+    expect(await invoke('terminal:attach', { id: saved.id })).toMatchObject(saved)
+    expect(attachPty).toHaveBeenCalledWith(DESKTOP, saved.id, saved.kindId, root)
+    expect(spawnPty).not.toHaveBeenCalled()
+    await invoke('terminal:kill', { agentId: saved.id })
+    await invoke('project:remove', { projectId: project.id })
+    expect(mocks.state.projects).toEqual([])
+  })
+
+  it('forgets a missing custom terminal when the provider no longer exists', async () => {
+    mocks.state.agents = [{ id: 'custom', workspaceId: 'w', kindId: 'removed', cwd: root }]
+    vi.mocked(attachPty).mockResolvedValueOnce(false)
+    expect(await invoke('terminal:attach', { id: 'custom' })).toBeNull()
+    expect(mocks.state.agents).toEqual([])
+    expect(canResume).not.toHaveBeenCalled()
+  })
+
   it('still removes a missing shell without a conversation', async () => {
     const saved = { id: 'a', workspaceId: 'w', cwd: root, kindId: 'shell' }
     mocks.state.agents = [saved]
