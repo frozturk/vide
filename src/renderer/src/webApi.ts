@@ -19,6 +19,7 @@ export function createWebApi(onOpen: () => void, onClose: () => void): VideApi {
     (msg) => {
       if (msg instanceof Uint8Array) {
         const frame = decodePtyFrame(msg)
+        if (!frame) return
         for (const cb of listeners.get('pty:data') ?? []) cb(frame)
         return
       }

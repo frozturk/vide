@@ -22,7 +22,7 @@ it('routes viewer traffic, rejects local-only requests, and stops sending after 
   expect(write.mock.calls[0][0]).toMatchObject({ ok: false })
   await client.receive({ t: 'invoke', id: 2, ch: 'terminal:attach' })
   const frame = decodePtyFrame(write.mock.calls[1][0])
-  expect(Buffer.from(frame.data).toString()).toBe('test')
+  expect(Buffer.from(frame!.data).toString()).toBe('test')
   expect(write.mock.calls[3][0]).toMatchObject({ t: 'result', id: 2, value: 'ok' })
   await client.receive({ t: 'send', ch: 'pty:view', arg: { agentId: 'a' } })
   expect(send).toHaveBeenCalledOnce()

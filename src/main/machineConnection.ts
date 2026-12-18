@@ -44,7 +44,9 @@ export class MachineConnection {
   receive(msg: Packet | Uint8Array): void {
     if (this.closed || !this.peer.session || this.peer.role === 'viewer') return
     if (msg instanceof Uint8Array) {
-      if (this.machine.status === 'online' && msg.length > msg[0] + 1) this.event('pty:data', decodePtyFrame(msg))
+      if (this.machine.status !== 'online') return
+      const frame = decodePtyFrame(msg)
+      if (frame) this.event('pty:data', frame)
       return
     }
     if (msg.t === 'revoked') {

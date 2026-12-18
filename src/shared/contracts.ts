@@ -177,3 +177,13 @@ export const overview = z.object({
   agents: z.array(z.object({ id: text, workspaceId: text, title: text, status: status.optional() })),
   pending: z.record(text, z.int())
 })
+export const destination = z.object({
+  machine: z.string(),
+  workspace: z.string().optional(),
+  agent: z.string().optional(),
+  worker: z.string().optional(),
+  chat: z.string().optional(),
+  sidebar: z
+    .object({ panelPinned: z.boolean(), panelWidth: z.number(), expandedMachines: z.string().array() })
+    .optional()
+})

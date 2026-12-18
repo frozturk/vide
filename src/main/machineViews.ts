@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { destination } from '../shared/contracts'
 import { dialog, ipcMain, shell, WebContentsView, type BrowserWindow, type WebContents } from 'electron'
 import { join } from 'path'
 import type { Destination, Machine } from '../shared/machines'
@@ -104,16 +104,6 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     }
   }
 
-  const destination = z.object({
-    machine: z.string(),
-    workspace: z.string().optional(),
-    agent: z.string().optional(),
-    worker: z.string().optional(),
-    chat: z.string().optional(),
-    sidebar: z
-      .object({ panelPinned: z.boolean(), panelWidth: z.number(), expandedMachines: z.string().array() })
-      .optional()
-  })
   ipcMain.handle('machines:select', (e, target: unknown) => {
     const id = owner(e.sender)
     if (!id) throw new Error('Unknown machine view')

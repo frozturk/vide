@@ -1,14 +1,9 @@
 import type { LinkState } from './pairing'
 import { sidebarWorkspaces } from './sidebar'
-import type { AgentStatus, PersistedState, SessionAgent } from './types'
+import type { Inventory, SessionAgent } from './types'
 
 type MachineStatus = 'locked' | 'online' | 'offline'
-export interface MachineOverview {
-  projects: { id: string; name: string }[]
-  workspaces: { projectId: string; id: string; name: string; workers: { agentId: string; scope: string }[] }[]
-  agents: { id: string; workspaceId: string; title: string; status?: AgentStatus }[]
-  pending: Record<string, number>
-}
+export type MachineOverview = import('zod').infer<typeof import('./contracts').overview>
 
 export interface Machine {
   id: string
@@ -20,14 +15,8 @@ export interface Machine {
   links?: Record<string, LinkState>
 }
 
-export interface Destination {
-  machine: string
-  workspace?: string
-  worker?: string
-  agent?: string
-  chat?: string
-  sidebar?: { panelPinned: boolean; panelWidth: number; expandedMachines: string[] }
-}
+export type Destination = import('zod').infer<typeof import('./contracts').destination>
+
 export interface MachineApi {
   current: string
   list(): Promise<Machine[]>
@@ -44,7 +33,7 @@ export interface MachineApi {
 // Send only the sidebar data to other desktop views. Paths, prompts, diffs
 // and terminal contents belong to the owning machine's renderer.
 export function overview(
-  state: PersistedState,
+  state: Inventory,
   pending: Record<string, number> = {},
   describe?: (agent: SessionAgent) => { state: string },
   browserWorkspaceIds: string[] = [],
@@ -70,7 +59,13 @@ export function overview(
           workspaceId: agent.workspaceId,
           title: agent.title || agent.kindId,
           status:
-            status === 'idle' || status === 'busy' || status === 'waiting' || status === 'exited' ? status : undefined
+            status === 'idle' ||
+            status === 'busy' ||
+            status === 'waiting' ||
+            status === 'disconnected' ||
+            status === 'exited'
+              ? status
+              : undefined
         }
       ]
     }),

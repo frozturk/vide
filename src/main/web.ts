@@ -1,4 +1,4 @@
-import { remoteEvents } from '../shared/channels'
+import { parseInput, remoteEvents } from '../shared/channels'
 import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { join } from 'path'
@@ -83,12 +83,14 @@ export function openRemoteClient(write: PeerWrite, deviceId?: string) {
       return reply({ t: 'result', id: msg.id, ok: false, error: `${msg.ch} is only available in the desktop app` })
     try {
       // Only an enrolled viewer may manage its own subscription.
-      const value =
-        deviceId && msg.ch === 'chat:pushInfo'
-          ? alerts!.info(deviceId)
-          : deviceId && msg.ch === 'chat:pushSet'
-            ? alerts!.set(deviceId, msg.arg)
-            : await dispatch.invoke(msg.ch, msg.arg, clientId)
+      let value: unknown
+      if (msg.ch === 'chat:pushInfo' || msg.ch === 'chat:pushSet') {
+        if (!deviceId || !alerts) throw new Error('Push alerts unavailable')
+        if (msg.ch === 'chat:pushInfo') {
+          parseInput(msg.ch, msg.arg)
+          value = alerts.info(deviceId)
+        } else alerts.set(deviceId, parseInput(msg.ch, msg.arg))
+      } else value = await dispatch.invoke(msg.ch, msg.arg, clientId)
       reply({ t: 'result', id: msg.id, ok: true, value })
     } catch (err) {
       reply({ t: 'result', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) })

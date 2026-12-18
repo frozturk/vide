@@ -7,8 +7,8 @@ vi.mock('./web', () => ({ openRemoteClient: () => server }))
 
 const summary = {
   projects: [{ id: 'p', name: 'Atlas' }],
-  workspaces: [{ id: 'w', projectId: 'p', name: 'Main', workers: [] }],
-  agents: [{ id: 'a', workspaceId: 'w', title: 'Build', status: 'busy' as const }],
+  workspaces: [{ id: 'w', projectId: 'p', name: 'Main', workers: [{ scope: 'all', agentId: 'worker' }] }],
+  agents: [{ id: 'a', workspaceId: 'w', title: 'Build', status: 'disconnected' as const }],
   pending: { all: 1 }
 }
 function peer(id: string) {
