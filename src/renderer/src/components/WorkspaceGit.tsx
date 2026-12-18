@@ -1,19 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { GitSummary, Workspace } from '../../../shared/types'
-import { useStore } from '../store'
+import { useToolbarMenu } from '../store'
 
 export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
   const [summary, setSummary] = useState<GitSummary | null>(null)
-  const [branchesOpen, setBranchesOpen] = useState(false)
+  const [branchesOpen, setBranchesOpen] = useToolbarMenu('branches')
   const [branches, setBranches] = useState<string[]>([])
   const [branchError, setBranchError] = useState<string | null>(null)
-
-  useEffect(() => {
-    useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, branches: branchesOpen } }))
-    return () => {
-      useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, branches: false } }))
-    }
-  }, [branchesOpen])
 
   const cwd = workspace.path
   const [revision, setRevision] = useState(0)
@@ -25,6 +18,7 @@ export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
       const value = await window.vide.gitSummary(cwd).catch(() => null)
       if (cancelled) return
       setSummary(value)
+      if (!value?.branch) setBranchesOpen(false)
       timer = setTimeout(refresh, 3000)
     }
     void refresh()
@@ -32,7 +26,7 @@ export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [cwd, revision])
+  }, [cwd, revision, setBranchesOpen])
 
   useEffect(() => {
     if (!branchesOpen) return
@@ -54,7 +48,7 @@ export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
     if (workspace.kind !== 'main') return
     setBranchError(null)
     setBranches([])
-    setBranchesOpen((open) => !open)
+    setBranchesOpen(!branchesOpen)
   }
 
   const selectBranch = async (branch: string): Promise<void> => {

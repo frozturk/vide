@@ -127,7 +127,7 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
   }
   if (!entry.alive) return
   interrupted.delete(agentId)
-  if (clientId === DESKTOP) sendMetadata(clientId, entry)
+  sendMetadata(clientId, entry)
 }
 
 function sendMetadata(clientId: string, entry: Entry, recovered = false): void {
@@ -163,7 +163,7 @@ export function markInterrupted(agentId: string) {
 export function syncPtyMetadata(clientId: string): void {
   for (const agentId of interrupted) post(clientId, 'pty:exit', { agentId, exitCode: -1, resumable: true })
   for (const clients of ptys.values()) {
-    const entry = clients.get(DESKTOP) ?? clients.values().next().value
+    const entry = clients.get(clientId) ?? clients.get(DESKTOP) ?? clients.values().next().value
     if (entry) sendMetadata(clientId, entry)
   }
 }
@@ -364,10 +364,12 @@ export function describeWorker(agent: SessionAgent) {
 
 export async function sendWorkerMessage(agent: SessionAgent, text: string): Promise<void> {
   const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exit && e.p.connected)
+  const submit = entry?.p.writer()
   const sessions = await listSessions(litemuxInfo())
   const session = sessions.find((s) => s.name === entry?.sessionName)
   if (
     !entry ||
+    !submit ||
     !entry.alive ||
     entry.exit ||
     entry.kindId !== agent.kindId ||
@@ -376,8 +378,8 @@ export async function sendWorkerMessage(agent: SessionAgent, text: string): Prom
   ) {
     throw new Error('No idle, tracked conversation. Open the terminal to continue.')
   }
-  entry.p.write('\x1b[200~' + text + '\x1b[201~')
+  submit('\x1b[200~' + text + '\x1b[201~')
   await new Promise((resolve) => setTimeout(resolve, 80))
-  if (!entry.alive || !entry.p.connected || entry.exit) throw new Error('Terminal disconnected before submission')
-  entry.p.write('\r')
+  if (!entry.alive || entry.exit) throw new Error('Terminal disconnected before submission')
+  submit('\r')
 }

@@ -1,5 +1,6 @@
 import { runtime } from './runtime'
 import { create } from 'zustand'
+import { useCallback, useEffect } from 'react'
 import type { Agent, AgentStatus, BrowserTab, Config, Project, RecentDir, Workspace } from '../../shared/types'
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_WIDTH } from '../../shared/layout'
 
@@ -14,11 +15,11 @@ export type DialogState =
   | { kind: 'add-terminal' }
   | { kind: 'delete-workspace'; workspaceId: string; dirty: boolean; hasOwnCommits: boolean; missing?: boolean }
 
-interface VideStore {
+export interface VideStore {
   machines: import('../../shared/machines').Machine[]
   machineActive: boolean
   expandedMachines: string[]
-  browserMenus: Record<string, boolean>
+  toolbarMenu: 'branches' | 'servers' | null
   browserTabs: BrowserTab[]
   browserOpen: boolean
   browserFraction: number
@@ -62,7 +63,7 @@ export const useStore = create<VideStore>(() => ({
   machines: [],
   expandedMachines: [],
   machineActive: !runtime.remoteDesktop,
-  browserMenus: {},
+  toolbarMenu: null,
   browserTabs: [],
   browserOpen: false,
   browserFraction: Math.max(0.25, Math.min(0.85, Number(localStorage.getItem('browserFraction')) || 0.55)),
@@ -139,15 +140,28 @@ export function kindOf(s: VideStore, agent: Agent) {
   return s.config?.agentKinds.find((k) => k.id === agent.kindId) ?? null
 }
 
+export function useToolbarMenu(menu: NonNullable<VideStore['toolbarMenu']>) {
+  const open = useStore((s) => s.toolbarMenu === menu)
+  const setOpen = useCallback(
+    (show: boolean) => {
+      if (show || useStore.getState().toolbarMenu === menu) useStore.setState({ toolbarMenu: show ? menu : null })
+    },
+    [menu]
+  )
+  useEffect(() => () => setOpen(false), [setOpen])
+  return [open, setOpen] as const
+}
+
 export function interaction(s: VideStore) {
   if (s.dialog) return s.dialog.kind
   if (s.drawerOpen) return 'drawer'
   if (s.overlay === 'diff') return 'diff'
-  if (s.searchOpen) return 'search'
+  if (s.toolbarMenu) return 'menu'
+  if (s.searchOpen && s.selectedId) return 'search'
   if (s.chatScope) return 'chat'
   return 'terminal'
 }
 
 export function browserObscured(s: VideStore) {
-  return interaction(s) !== 'terminal' || s.panel !== 'closed' || Object.values(s.browserMenus).some(Boolean)
+  return interaction(s) !== 'terminal' || s.panel !== 'closed'
 }

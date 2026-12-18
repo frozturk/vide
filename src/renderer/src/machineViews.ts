@@ -99,7 +99,5 @@ export function installMachines(refreshRemote: () => void): void {
     const id = useStore.getState().selectedId
     if (id) activateVisual(id)
   })
-  // Reloading a machine view clears its in-memory composers.
-  api.drafts(false)
   api.ready()
 }

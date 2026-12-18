@@ -120,8 +120,8 @@ export function chat(): ChatService {
 }
 
 let chatTimer: NodeJS.Timeout | undefined
-export function hasWorker(id: string) {
-  return service?.workerTabs().some((t) => t.workspaceId === id) ?? false
+export function mayHaveWorker(id: string, projectId: string) {
+  return service?.mayHaveWorker(id, projectId) ?? false
 }
 export function workspaceBusy(id: string) {
   return service?.busy(id) ?? false

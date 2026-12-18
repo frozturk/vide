@@ -862,9 +862,20 @@ it('isolates malformed chat history without overwriting it', async () => {
   const file = join(dir, 'history', 'one.json')
   const raw = JSON.stringify({ jobs: [], settings: {}, handoff: { id: 'invalid' } })
   writeFileSync(file, raw)
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await service.restore()
+  } finally {
+    log.mockRestore()
+  }
+  expect(service.mayHaveWorker('w', 'one')).toBe(true)
+  expect(service.mayHaveWorker('w', 'two')).toBe(false)
   await expect(service.get('one')).rejects.toThrow('Cannot read chat history for one')
   expect((await service.get('two')).messages).toEqual([])
   expect(readFileSync(file, 'utf8')).toBe(raw)
+  writeFileSync(file, JSON.stringify({ jobs: [], messages: [], settings: {} }))
+  await service.get('one')
+  expect(service.mayHaveWorker('w', 'one')).toBe(false)
 })
 
 it('bounds snapshots without trimming live history on write failure', async () => {

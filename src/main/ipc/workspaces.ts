@@ -1,5 +1,5 @@
 import type { Handlers } from '../../shared/channels'
-import { stopProject, workspaceBusy, hasWorker } from '../chatRuntime'
+import { stopProject, workspaceBusy, mayHaveWorker } from '../chatRuntime'
 import { loadRecent, recordRecent } from '../recent'
 import { addProject, removeProject } from '../services/projects'
 import { attachTerminal, closeTerminal, spawnTerminal } from '../services/terminals'
@@ -31,9 +31,9 @@ export function workspacesHandlers() {
     'project:add': addProject,
     'project:remove': (p) => removeProject(p.projectId, workspaceBusy, () => stopProject(p.projectId)),
     'workspace:create': (req, client) => opened(createWorkspace(req, client)),
-    'workspace:adopt': (req, client) => opened(adoptWorkspace(req, client, hasWorker)),
+    'workspace:adopt': (req, client) => opened(adoptWorkspace(req, client, mayHaveWorker)),
     'workspace:delete': (req, client) => deleteWorkspace(req, client, workspaceBusy),
-    'git:orphanWorktrees': (p) => listOrphans(p.cwd, hasWorker),
-    'git:deleteOrphan': (p, client) => deleteOrphan(p.path, client, workspaceBusy, hasWorker)
+    'git:orphanWorktrees': (p) => listOrphans(p.cwd, mayHaveWorker),
+    'git:deleteOrphan': (p, client) => deleteOrphan(p.path, client, workspaceBusy, mayHaveWorker)
   } satisfies Partial<Handlers>
 }

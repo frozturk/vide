@@ -24,7 +24,8 @@ export function startPolling(ptys: Sources, save: SaveTitles): void {
 
 async function pollTitles(ptys: Sources, save: SaveTitles): Promise<void> {
   const updates = new Map<string, string>()
-  if (!ptys.size) return
+  if (![...ptys.values()].some((clients) => [...clients.values()].some((entry) => !entry.exit && entry.p.connected)))
+    return
   const sessions = new Map((await listSessions(litemuxInfo())).map((s) => [s.name, s]))
   for (const [agentId, clients] of ptys) {
     const entry = [...clients.values()].find((e) => !e.exit && e.p.connected)

@@ -196,6 +196,24 @@ describe('pty sizing', () => {
     }
   })
 
+  it('replays the viewer connection status when switching tabs during backoff', async () => {
+    const send = vi.fn()
+    registerClient('phone', send)
+    try {
+      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+      await openPhone()
+      attached.at(-1)!.lost()
+      syncPtyMetadata('phone')
+      expect(send).toHaveBeenLastCalledWith('pty:state', expect.objectContaining({ state: 'disconnected' }))
+      viewPty('phone', null)
+      await openPhone()
+      expect(send).toHaveBeenLastCalledWith('pty:state', expect.objectContaining({ state: 'idle' }))
+    } finally {
+      detachAll()
+      unregisterClient('phone')
+    }
+  })
+
   it('does not attach a remote terminal after disconnect', async () => {
     const pending = openPhone()
     detachClient('phone')
@@ -209,6 +227,7 @@ describe('pty sizing', () => {
     try {
       await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
       await openPhone()
+      viewer.mockClear()
       attached[0].exit({ exitCode: 0 })
       attached[1].exit({ exitCode: 0 })
       expect(viewer).toHaveBeenCalledExactlyOnceWith('pty:exit', { agentId: 'a', exitCode: 0, resumable: false })
@@ -274,6 +293,51 @@ it('recovers EOF without an exit or kill and cancels recovery on detach', async 
     vi.useRealTimers()
     unregisterClient('desktop')
     detachAll()
+  }
+})
+
+it('confirms that the server exited after losing the last terminal and stops retrying', async () => {
+  detachAll()
+  vi.useFakeTimers()
+  const send = vi.fn()
+  registerClient('desktop', send)
+  try {
+    vi.mocked(listSessions)
+      .mockReset()
+      .mockRejectedValue(Object.assign(new Error('gone'), { code: 'ENOENT' }))
+    await spawnPty('desktop', 'last', '/bin/sh', '', '/tmp', 'shell')
+    attached.at(-1)!.lost()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(send).not.toHaveBeenCalledWith('pty:exit', expect.anything())
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(send).toHaveBeenCalledWith('pty:exit', expect.objectContaining({ agentId: 'last', exitCode: -1 }))
+    expect(listSessions).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+    detachAll()
+    unregisterClient('desktop')
+  }
+})
+
+it('rejects submissions across a changed attachment', async () => {
+  const { TerminalAttachment } = await import('./terminalAttachment')
+  const conn = new TerminalAttachment('info', 'name', { data: vi.fn(), exit: vi.fn(), connected: vi.fn() })
+  vi.useFakeTimers()
+  try {
+    vi.mocked(listSessions)
+      .mockReset()
+      .mockResolvedValue([{ name: 'name', pid: 1, title: '', reply: '', replyAt: 0, state: 'idle' }])
+    await conn.connect()
+    const submit = conn.writer()
+    submit('paste')
+    attached.at(-1)!.lost()
+    expect(() => submit('paste')).toThrow('disconnected')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(conn.connected).toBe(true)
+    expect(() => submit('enter')).toThrow('disconnected')
+  } finally {
+    conn.detach()
+    vi.useRealTimers()
   }
 })
 
