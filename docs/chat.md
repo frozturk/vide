@@ -24,12 +24,12 @@ pick up the configuration on the next message.
 
 Open **Chat settings** below the composer to see any MCP connection
 problems from the latest message in this chat. Each service appears once.
-The transcript shows tool calls. The coordinator explains connection
+Expand a turn’s tool calls to review them together. The coordinator explains connection
 problems when they affect your request.
 
-Tools marked read-only by the server can run without a prompt. Vide asks
-for one-time approval of writes and unmarked tools. Stricter prompt settings
-still apply. Check the server, tool and arguments before approving. Only
+Codex applies your server and tool approval settings. Depending on these
+settings, writes can run without a prompt. When Codex asks for confirmation,
+check the server, tool and arguments before approving. Only
 connect trusted servers. A project chat limits Vide's workspace tools,
 but an MCP service can access whatever its connected account allows.
 
@@ -45,11 +45,9 @@ external issues, tasks and pull requests. Choose **All projects** to check
 across repositories. The coordinator can link to the original issue, a
 workspace, its diff or a running agent from the reply.
 
-When you approve a new workspace for an issue, the approval card shows
-the source references. Vide saves the provider, task ID, title and URL
-with the workspace. The links stay there when you clear chat history.
-If another workspace in that project already has the same URL, the
-approval card warns you before you create a duplicate.
+When you start a workspace for an issue, Vide saves the provider, task ID,
+title and URL with the workspace. The links stay there when you clear chat
+history. Vide flags duplicate links in the transcript.
 
 A matching saved URL confirms the association. Branch names, workspace
 names and worker assignments can suggest matches for older worktrees.
@@ -57,8 +55,7 @@ Vide leaves those suggestions unconfirmed and does not change the issue
 or save a link based on a guess. Open the diff to verify the changes.
 
 To confirm a match, ask “Link ENG-142 and PR #42 to @quick-search.”
-Check the workspace, titles and URLs before approving. To remove an
-association, ask “Unlink PR #42 from @quick-search.” Both actions only
+To remove an association, ask “Unlink PR #42 from @quick-search.” Both actions only
 change the links stored by Vide. Each workspace can hold up to eight links.
 Older Codex conversations may lack the linking tool. You can use a fresh
 coordinator with **Refresh chat tools** in Chat settings.
@@ -90,8 +87,8 @@ Try these messages after opening a project.
 
 Type `@` to select a workspace. Use **+** to attach up to four text files
 or PNG, JPEG or WebP images to the coordinator, up to 3 MB total after
-encoding. Text files are limited to 64,000 characters each. Check the prompt
-before delegating. Workers receive the approved prompt, without attachments.
+encoding. Text files are limited to 64,000 characters each. Workers receive the
+task description without attachments.
 
 ## Send a follow-up
 
@@ -109,11 +106,10 @@ desktop app discards the queue, including unsent attachments.
 
 ## Track tasks and review results
 
-Vide shows the destination and prompt before starting a worker or sending
-a follow-up. **Approve** runs the action once. **Decline** cancels that
-request. Approved browsers and the desktop share these decisions.
-
-The coordinator passes along only your request and relevant links.
+The coordinator can start workers, send follow-ups and change workspace
+links directly. Those actions run without a separate approval prompt.
+The coordinator can rephrase your request and include relevant context
+and links while preserving your scope and constraints.
 The worker decides how to do and verify the work.
 Opening a linked issue depends on the worker's own access to the service.
 

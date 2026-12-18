@@ -32,10 +32,10 @@ export const tools = [
   tool('vide_list', 'List scoped projects with origin repository, workspaces, local Git status, saved tasks and agents. Pass up to 50 references to match external issues or PRs against local work.', []),
   tool('vide_read', 'Read recorded Codex or Claude Code messages and tool activity for one agent. Newest page first, chronological within pages. Defaults to 16 events.', ['agentId']),
   tool('vide_terminal', 'Read the live terminal screen and recent scrollback for one terminal agent as plain text. Defaults to the last 80 rows. No input is sent.', ['agentId']),
-  tool('vide_link', 'Propose linking or unlinking issues or PRs on an existing workspace. For unlink, copy saved references from vide_list. Only changes local metadata. Up to 8 links per workspace.', ['workspaceId', 'action', 'references']),
+  tool('vide_link', 'Link or unlink issues or PRs on an existing workspace. For unlink, copy saved references from vide_list. Only changes local metadata. Up to 8 links per workspace.', ['workspaceId', 'action', 'references']),
   tool('vide_diff', 'Inspect changes since worktree creation, or uncommitted changes on Main. Returns limited patch excerpts.', ['workspaceId']),
-  tool('vide_start', 'Propose a new worktree and coding task. kindId is codex or claude. Use a short slug for name. Vide sends up to 8 reference URLs to the worker and saves the references with the workspace.', ['projectId', 'name', 'kindId', 'prompt']),
-  tool('vide_send', 'Propose a follow-up message for an idle coding agent. Never use to approve terminal prompts.', ['agentId', 'prompt'])
+  tool('vide_start', 'Create a new Git worktree and launch a coding worker with the supplied prompt. kindId is codex or claude. Use a short slug for name. Vide sends up to 8 reference URLs to the worker and saves the references with the workspace.', ['projectId', 'name', 'kindId', 'prompt']),
+  tool('vide_send', 'Send a follow-up message to an idle coding agent. Never use to approve terminal prompts.', ['agentId', 'prompt'])
 ]
 
 export interface Workers {
@@ -60,10 +60,8 @@ interface Context {
   reads: ChatReads
   mcpIssues?: McpIssue[]
   scriptChat: ScriptChat
-  native?: boolean
   scope: string
   workers: Workers
-  approve(title: string, prompt: string): Promise<void>
   notice(message: Omit<ChatMessage, 'role'>): void
   signal: AbortSignal
 }
@@ -172,10 +170,9 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const others = linking ? workspaces.filter((w) => w.projectId === project.id && w.id !== workspace.id &&
         changes.some((r) => matchReference(r, w) === 'linked')) : []
       const warning = others.length ? 'Also linked to ' + others.map((w) => w.name).join(', ') + '.\n\n' : ''
-      await ctx.approve(`${linking ? 'Link to' : 'Unlink from'} ${project.name} / ${workspace.name}`, warning + referenceDetails(changes))
       signal.throwIfAborted()
       workers.saveReferences(workspace, references)
-      ctx.notice({ text: `${linking ? 'Linked' : 'Unlinked'} ${changes.map((r) => r.id).join(', ')} · ${workspace.name}`, workspaceId: workspace.id })
+      ctx.notice({ text: `${linking ? 'Linked' : 'Unlinked'} ${changes.map((r) => r.id).join(', ')} · ${workspace.name}`, detail: warning + referenceDetails(changes), workspaceId: workspace.id })
       return { ...result, changed: true, references }
     }
     case 'vide_diff': {
@@ -198,13 +195,14 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       if (!project || !kinds.includes(kindId) || !/^[\w-]{1,40}$/.test(name)) throw new Error('Choose an available project, default agent and simple workspace name')
       const references = startReferences(sources, prompt)
       const linked = workspaces.filter((w) => w.projectId === project.id && references.some((r) => matchReference(r, w) === 'linked'))
-      const warning = linked.length ? 'Already linked to ' + linked.map((w) => w.name).join(', ') + '. This creates another workspace.\n\n' : ''
       const inline = new Set(prompt.split(/[\s()<>]+/))
       const links = sources ? references.map((r) => r.url).filter((url) => !inline.has(url)) : []
       const task = links.length ? prompt + '\n\n' + links.join('\n') : prompt
       if (task.length > 8000) throw new Error('Worker prompt and links exceed 8000 characters')
-      const details = warning + prompt + (sources && references.length ? '\n\nSend links to worker and save with workspace\n' + referenceDetails(references) : '')
-      await ctx.approve(`Start ${kindId} in ${project.name} / ${name} (new worktree, ${ctx.native && kindId === 'codex' ? 'chat worker' : 'terminal'})`, details)
+      if (linked.length) ctx.notice({
+        text: 'Already linked to ' + linked.map((w) => w.name).join(', ') + '. This creates another workspace.',
+        detail: referenceDetails(references)
+      })
       signal.throwIfAborted()
       const result = await workers.start({ projectId: project.id, kindId, name, ...(references.length ? { references } : {}) }, task, undefined, ctx.scriptChat)
       const { workspace, agent, launchError } = result
@@ -217,14 +215,11 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const agent = state.agents.find((a) => a.id === field('agentId'))
       const workspace = workspaces.find((w) => w.id === agent?.workspaceId)
       if (!agent || !workspace || !kinds.includes(agent.kindId)) throw new Error('Agent unavailable in this chat')
-      const project = projects.find((p) => p.id === workspace.projectId)!
       const prompt = field('prompt')
       if (/^[!\/]/.test(prompt)) throw new Error('Only plain text follow-ups are supported')
-      ctx.notice({ text: `${project.name} / ${workspace.name} · ${agent.kindId}`, workspaceId: workspace.id, agentId: agent.id })
       const status = workers.describe(agent)
       if (status.external) throw new Error('Ask the user to continue in the original chat')
       if (status.state !== 'idle') throw new Error('Agent is not idle. Ask the user to open its terminal.')
-      await ctx.approve(`Message ${agent.kindId} in ${project.name} / ${workspace.name} (${agent.id.slice(0, 6)})`, prompt)
       const current = (await workers.state()).agents.find((a) => a.id === agent.id && a.workspaceId === workspace.id)
       signal.throwIfAborted()
       if (!current || current.kindId !== agent.kindId || !workers.kinds().some((k) => k.id === current.kindId && acceptsPrompt(k))) throw new Error('Agent changed')

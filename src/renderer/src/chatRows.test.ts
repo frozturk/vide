@@ -8,8 +8,8 @@ it('collapses consecutive calls in saved chats and counts repeated tools in orde
   const calls = ['list_issues', 'get_issue', 'get_issue', 'get_issue', 'list_comments', 'list_comments', 'list_comments']
     .map((tool) => notice('linear · ' + tool))
   expect(chatRows(calls)).toEqual([{
-    role: 'calls', server: 'linear', count: 7,
-    tools: [{ name: 'list_issues', count: 1 }, { name: 'get_issue', count: 3 }, { name: 'list_comments', count: 3 }]
+    role: 'calls', sources: ['Linear'], count: 7,
+    tools: [{ message: calls[0], count: 1 }, { message: calls[1], count: 3 }, { message: calls[4], count: 3 }]
   }])
   expect(calls).toHaveLength(7)
 })
@@ -21,7 +21,7 @@ it('hides saved MCP startup noise without hiding actual calls or failures', () =
   const reply = { ...failed, role: 'assistant' as const }
   const call = notice('linear · list_issues')
   expect(chatRows([failed, failed, auth, call, reply, error])).toEqual([
-    { role: 'calls', server: 'linear', count: 1, tools: [{ name: 'list_issues', count: 1 }] }, reply, error
+    { role: 'calls', sources: ['Linear'], count: 1, tools: [{ message: call, count: 1 }] }, reply, error
   ])
 })
 
@@ -37,7 +37,33 @@ it('keeps messages, decisions, failures and workspace actions outside groups', (
     expect(rows).toHaveLength(3)
     expect(rows[1]).toBe(boundary)
   }
-  expect(chatRows([call, notice('github · list_issues'), call])).toHaveLength(3)
+})
+
+it('combines mixed calls in older transcripts and preserves inspection details', () => {
+  const calls = Array.from({ length: 6 }, () => notice('linear · get_issue'))
+  const check = { ...notice('Checked workspaces'), detail: 'Main' }
+  const terminal = notice('Read terminal in phase-updates')
+  const rows = chatRows([...calls, check, ...calls, ...calls, check, ...calls, terminal])
+  expect(rows).toEqual([{
+    role: 'calls', sources: ['Linear', 'Vide'], count: 27,
+    tools: [
+      { message: calls[0], count: 6 }, { message: check, count: 1 },
+      { message: calls[0], count: 12 }, { message: check, count: 1 },
+      { message: calls[0], count: 6 }, { message: terminal, count: 1 }
+    ]
+  }])
+})
+
+it('groups by turn across progress updates while keeping messages and approvals visible', () => {
+  const call = { ...notice('linear · get_issue'), toolTurn: 'one' }
+  const progress = { role: 'assistant' as const, text: 'Checking progress' }
+  const decision = notice('Approved · Update')
+  const diff = { ...notice('Inspected Main'), toolTurn: 'one', workspaceId: 'w', patches: [{ path: 'a', patch: 'diff' }] }
+  const rows = chatRows([call, progress, decision, diff, { ...call, toolTurn: 'two' }])
+  expect(rows).toMatchObject([
+    { role: 'calls', count: 2, tools: [{ message: call }, { message: diff }] },
+    progress, decision, { role: 'calls', count: 1, turn: 'two' }
+  ])
 })
 
 const worker: Job = {

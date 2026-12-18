@@ -19,7 +19,7 @@ function fakeServer() {
   return { child, controller, packets, fromServer }
 }
 
-function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: object = {}) {
+function start(threadId?: string, options: Partial<ChatTurn> = {}, config: object = {}) {
   const { child, controller, packets, fromServer } = fakeServer()
   const turn: ChatTurn = {
     cwd: '/example', prompt: 'Hello', tools: [], instructions: 'Example', signal: controller.signal, threadId,
@@ -27,7 +27,7 @@ function start(threadId?: string, options: Partial<ChatTurn> = {}, servers: obje
   }
   const done = runCodex(turn)
   fromServer({ id: 1, result: {} })
-  if (!turn.worker) fromServer({ id: 0, result: { config: { mcp_servers: servers } } })
+  if (!turn.worker) fromServer({ id: 0, result: { config } })
   return { child, controller, packets, fromServer, turn, done }
 }
 
@@ -143,27 +143,25 @@ it('binds steering to a specific turn and leaves the turn alive on rejection', a
   await done
 })
 
-const servers = {
-  demo: { command: '/local/example', tools: { update: { approval_mode: 'approve' }, inspect: { approval_mode: 'prompt' } } },
-  strict: { default_tools_approval_mode: 'prompt' },
-  inactive: { enabled: false }
-}
-
-it.each([undefined, 'thread'])('applies scoped MCP approvals without forwarding connection details on thread %s', async (threadId) => {
+it.each([undefined, 'thread'])('inherits Codex approval settings and handles manual MCP requests on thread %s', async (threadId) => {
   const approve = vi.fn(async () => true)
   const mcpActivity = vi.fn()
-  const { packets, fromServer, done } = start(threadId, { approve, mcpActivity }, servers)
-  expect(packets.at(-1)?.params).toMatchObject({
-    approvalsReviewer: 'user', sandbox: 'read-only',
-    config: {
-      'features.shell_tool': false, 'features.apps': false,
-      mcp_servers: {
-        demo: { default_tools_approval_mode: 'writes', tools: { update: { approval_mode: 'writes' }, inspect: { approval_mode: 'prompt' } } },
-        strict: { default_tools_approval_mode: 'prompt' }, inactive: { enabled: false }
-      }
-    }
+  const { packets, fromServer, done } = start(threadId, { approve, mcpActivity }, {
+    approvals_reviewer: 'auto_review', approval_policy: 'on-request',
+    mcp_servers: { demo: { command: '/local/example', tools: { update: { approval_mode: 'approve' } } } }
   })
+  expect(packets.at(-1)?.method).toBe(threadId ? 'thread/resume' : 'thread/start')
+  const settings = packets.at(-1)?.params
+  expect(settings).toMatchObject({
+    sandbox: 'read-only', config: { 'features.shell_tool': false, 'features.apps': false }
+  })
+  if (threadId) expect(settings).toMatchObject({ approvalPolicy: 'on-request', approvalsReviewer: 'auto_review' })
+  else {
+    expect(settings).not.toHaveProperty('approvalPolicy')
+    expect(settings).not.toHaveProperty('approvalsReviewer')
+  }
   expect(JSON.stringify(packets)).not.toContain('/local/example')
+  expect(settings).not.toHaveProperty('config.mcp_servers')
   fromServer({ id: 2, result: { thread: { id: 'thread' } } })
   fromServer({ id: 3, result: { turn: { id: 'turn' } } })
   const params = {
@@ -191,7 +189,7 @@ it.each([undefined, 'thread'])('applies scoped MCP approvals without forwarding 
 it('routes startup failures and recovery separately from MCP calls without exposing server errors', async () => {
   const mcpActivity = vi.fn()
   const mcpStatus = vi.fn()
-  const { fromServer, done } = start(undefined, { mcpActivity, mcpStatus }, servers)
+  const { fromServer, done } = start(undefined, { mcpActivity, mcpStatus })
   fromServer({ id: 2, result: { thread: { id: 'thread' } } })
   const method = 'mcpServer/startupStatus/updated'
   const params = { threadId: 'thread', name: 'demo', status: 'failed', error: 'private connection details' }
@@ -206,8 +204,28 @@ it('routes startup failures and recovery separately from MCP calls without expos
   await done
 })
 
+it('registers worker and link actions as direct tools and only serves the active turn', async () => {
+  const tools = ['vide_start', 'vide_send', 'vide_link'].map((name) => ({ name, description: name, inputSchema: { type: 'object' } }))
+  const { packets, fromServer, done, turn } = start(undefined, { tools })
+  expect(packets.at(-1)?.params).toMatchObject({ dynamicTools: tools })
+  expect(packets.at(-1)?.params).not.toHaveProperty('config.mcp_servers')
+  fromServer({ id: 2, result: { thread: { id: 'thread' } } })
+  const params = { threadId: 'thread', turnId: 'turn', tool: 'vide_start', arguments: { name: 'fix' } }
+  fromServer({ id: 6, method: 'item/tool/call', params })
+  fromServer({ id: 3, result: { turn: { id: 'turn' } } })
+  fromServer({ id: 7, method: 'item/tool/call', params: { ...params, turnId: 'old' } })
+  expect(turn.call).not.toHaveBeenCalled()
+  fromServer({ id: 8, method: 'item/tool/call', params })
+  expect(turn.call).toHaveBeenCalledWith(params.tool, params.arguments)
+  fromServer({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } })
+  await done
+})
+
 it('disables configured servers for summaries and leaves worker settings alone', async () => {
-  const summary = start('saved', { mcp: false }, servers)
+  const servers = { demo: { command: '/local/example' }, strict: { default_tools_approval_mode: 'prompt' } }
+  const summary = start('saved', { mcp: false }, { mcp_servers: servers })
+  expect(summary.packets[2]).toMatchObject({ method: 'config/read', params: { cwd: '/example', includeLayers: false } })
+  expect(JSON.stringify(summary.packets)).not.toContain('/local/example')
   expect(summary.packets.at(-1)?.params).toMatchObject({ config: { mcp_servers: { demo: { enabled: false }, strict: { enabled: false } } } })
   summary.controller.abort()
   await expect(summary.done).rejects.toThrow('Stopped')

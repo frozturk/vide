@@ -3,6 +3,7 @@ export interface ChatMessage {
   text: string
   workspaceId?: string
   agentId?: string
+  toolTurn?: string
   workerEvent?: 'started' | 'sent' | 'switched'
   attachments?: string[]
   detail?: string
