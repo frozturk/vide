@@ -99,7 +99,8 @@ export async function createWorktree(
   agentCwd: string,
   kindId: string,
   customName?: string,
-  baseBranch?: string
+  baseBranch?: string,
+  reserved: (path: string) => boolean = () => false
 ): Promise<{ path: string; branch: string; baseSha: string; name: string }> {
   const root = await mainRepoRoot(agentCwd)
   // Pickers send full refs to distinguish local origin/foo from remote origin/foo.
@@ -140,6 +141,7 @@ export async function createWorktree(
     slug = n === 1 ? requested : `${requested}-${n}`
     branch = `vide/${slug}`
     path = join(root, '.vide', 'worktrees', slug)
+    if (reserved(path)) continue
     await mkdir(dirname(path), { recursive: true })
     try {
       await git(root, ['worktree', 'add', '-b', branch, path, sha])
@@ -170,13 +172,11 @@ export async function hasLocalFiles(path: string): Promise<boolean> {
   return status.length > 0
 }
 
-export async function worktreeStatus(path: string, baseSha?: string): Promise<WorktreeStatus> {
+export async function worktreeStatus(path: string, baseSha?: string, branch?: string): Promise<WorktreeStatus> {
   const dirty = await hasLocalFiles(path)
-  const head = await headSha(path)
-  return {
-    dirty,
-    hasOwnCommits: baseSha ? head !== baseSha : true
-  }
+  if (!branch) return { dirty, hasOwnCommits: false }
+  const tip = await git(path, ['rev-parse', '--verify', `refs/heads/${branch}`])
+  return { dirty, hasOwnCommits: tip.trim() !== baseSha }
 }
 
 export async function removeWorktree(opts: {
@@ -357,7 +357,7 @@ async function computeCommitDiff(cwd: string, sha: string, context: number): Pro
     status: statusByPath.get(chunk.path) ?? 'modified',
     hunks: chunk.text
   }))
-  return { kind: 'ok', files, truncated: 0 }
+  return { kind: 'ok', basis: 'commit', base, files, truncated: 0 }
 }
 
 function parseNameStatus(out: string): Map<string, DiffFile['status']> {
@@ -389,8 +389,15 @@ async function forkPoint(root: string): Promise<string | null> {
 async function computeDiff(cwd: string, context: number, allChanges: boolean, baseSha?: string): Promise<DiffResult> {
   const root = await repoRoot(cwd)
   if (!root) return { kind: 'no-repo' }
-  const savedBase = baseSha && /^[a-f0-9]{40,64}$/.test(baseSha) ? baseSha : undefined
+  const savedBase =
+    allChanges && baseSha && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha)
+      ? await git(root, ['cat-file', '-e', baseSha + '^{commit}']).then(
+          () => baseSha,
+          () => null
+        )
+      : null
   const fork = allChanges ? (savedBase ?? (await forkPoint(root))) : null
+  const basis = savedBase ? 'starting-commit' : fork ? 'merge-base' : allChanges ? 'working-tree-only' : 'head'
   const base = fork ?? ((await headSha(root)) ? 'HEAD' : EMPTY_TREE)
   const statusOut = await git(root, [
     '-c',
@@ -428,7 +435,7 @@ async function computeDiff(cwd: string, context: number, allChanges: boolean, ba
     }
     files.push(await untrackedDiff(root, path))
   }
-  return { kind: 'ok', files, truncated }
+  return { kind: 'ok', basis, base, files, truncated }
 }
 
 function parseStatus(out: string): {

@@ -45,7 +45,7 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     onRecentChanged: (cb) => on('recent:changed', cb),
     terminalSpawn: (req) => invoke('terminal:spawn', req),
     terminalAttach: (req) => invoke('terminal:attach', req),
-    worktreeStatus: (path, baseSha) => invoke('git:worktreeStatus', { path, baseSha }),
+    worktreeStatus: (workspaceId) => invoke('git:worktreeStatus', { workspaceId }),
     terminalKill: (agentId) => invoke('terminal:kill', { agentId }),
     orphanWorktrees: (cwd) => invoke('git:orphanWorktrees', { cwd }),
     deleteOrphanWorktree: (path) => invoke('git:deleteOrphan', { path }),

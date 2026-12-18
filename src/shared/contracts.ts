@@ -134,6 +134,8 @@ export const diff = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('error'), message: text }),
   z.object({
     kind: z.literal('ok'),
+    basis: z.enum(['commit', 'starting-commit', 'merge-base', 'working-tree-only', 'head']),
+    base: text,
     truncated: num,
     files: z.array(
       z.object({

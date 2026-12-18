@@ -12,7 +12,7 @@ export type DialogState =
   | { kind: 'spawn' }
   | { kind: 'new-workspace' }
   | { kind: 'add-terminal' }
-  | { kind: 'delete-workspace'; workspaceId: string; dirty: boolean; hasOwnCommits: boolean }
+  | { kind: 'delete-workspace'; workspaceId: string; dirty: boolean; hasOwnCommits: boolean; missing?: boolean }
 
 interface VideStore {
   machines: import('../../shared/machines').Machine[]

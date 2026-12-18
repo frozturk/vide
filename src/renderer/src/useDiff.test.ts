@@ -43,7 +43,7 @@ it('only reloads a working diff when its status changes', async () => {
 
 it('restores the same diff after the connection drops during polling', async () => {
   vi.useFakeTimers()
-  const result = { kind: 'ok' as const, files: [], truncated: 0 }
+  const result = { kind: 'ok' as const, base: 'HEAD', basis: 'head' as const, files: [], truncated: 0 }
   const publish = vi.fn()
   const diffGet = vi.fn(async () => result)
   const diffStatusHash = vi.fn(async () => 'unchanged')

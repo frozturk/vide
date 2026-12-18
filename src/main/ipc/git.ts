@@ -12,6 +12,7 @@ import {
 } from '../git'
 import type { DiffResult } from '../../shared/types'
 import { DESKTOP } from '../clients'
+import { checkoutMissing, samePath } from '../services/workspaceAccess'
 import { loadState } from '../state'
 
 // Leave room in the shared channel for terminal traffic. Count escaped UTF-8
@@ -24,14 +25,20 @@ export function remoteDiff(result: DiffResult, budget = 16 * 1024 * 1024): DiffR
     budget -= size
     return true
   })
-  return { kind: 'ok', files, truncated: result.truncated + result.files.length - files.length }
+  return { ...result, files, truncated: result.truncated + result.files.length - files.length }
 }
 
 export function gitHandlers() {
   return {
     'diff:get': async (p, client) => {
-      const base = p.allChanges ? loadState().workspaces.find((w) => w.path === p.cwd)?.baseSha : undefined
-      const result = await getDiff(p.cwd, p.ref, p.full, p.allChanges, base)
+      const workspace = p.allChanges ? loadState().workspaces.find((w) => samePath(w.path, p.cwd)) : undefined
+      const result = await getDiff(
+        p.cwd,
+        p.ref,
+        p.full,
+        !!p.allChanges && workspace?.kind !== 'main',
+        workspace?.baseSha
+      )
       return client === DESKTOP ? result : remoteDiff(result)
     },
     'diff:statusHash': (p) => statusHash(p.cwd),
@@ -41,6 +48,11 @@ export function gitHandlers() {
     'git:branches': (p) => listBranches(p.cwd),
     'git:worktreeBranches': (p) => listWorktreeBranches(p.cwd),
     'git:checkout': (p) => checkoutBranch(p.cwd, p.branch),
-    'git:worktreeStatus': (p) => worktreeStatus(p.path, p.baseSha)
+    'git:worktreeStatus': async (p) => {
+      const workspace = loadState().workspaces.find((w) => w.id === p.workspaceId)
+      if (!workspace) throw new Error('Workspace not found')
+      if (checkoutMissing(workspace.path)) return { dirty: false, hasOwnCommits: false, missing: true }
+      return worktreeStatus(workspace.path, workspace.baseSha, workspace.branch)
+    }
   } satisfies Partial<Handlers>
 }

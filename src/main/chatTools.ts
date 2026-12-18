@@ -8,6 +8,7 @@ import type {
   Workspace,
   WorkspaceCreateRequest
 } from '../shared/types'
+import { comparisonLabel } from '../shared/diff'
 import { checkoutStatus, getDiff, originRepository } from './git'
 import { matchReference, parseReferences } from './taskReferences'
 import type { ScriptChat } from './lifecycle'
@@ -72,7 +73,7 @@ export const tools = [
   ),
   tool(
     'vide_diff',
-    'Inspect changes since worktree creation, or uncommitted changes on Main. Returns limited patch excerpts.',
+    'Inspect changes since worktree creation, falling back to the merge base or uncommitted changes. Main shows uncommitted changes. Returns limited patch excerpts.',
     ['workspaceId']
   ),
   tool(
@@ -291,7 +292,7 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
     case 'vide_diff': {
       const workspace = workspaces.find((w) => w.id === field('workspaceId'))
       if (!workspace) throw new Error('Workspace unavailable in this chat')
-      const diff = await getDiff(workspace.path, undefined, false, !!workspace.baseSha, workspace.baseSha)
+      const diff = await getDiff(workspace.path, undefined, false, workspace.kind === 'worktree', workspace.baseSha)
       signal.throwIfAborted()
       if (diff.kind !== 'ok') return diff
       // Skip .env files when collecting patch excerpts.
@@ -300,11 +301,17 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
         .slice(0, 20)
         .map((f) => ({ path: f.path, status: f.status, patch: f.hunks.slice(0, 1600) }))
       ctx.notice({
-        text: `Inspected ${workspace.name} · ${diff.files.length} changed files`,
+        text: `Inspected ${workspace.name} · ${diff.files.length} changed files · ${comparisonLabel(diff)}`,
         workspaceId: workspace.id,
         patches: excerpts.slice(0, 4)
       })
-      return { changed: diff.files.length, omitted: diff.truncated + diff.files.length - excerpts.length, excerpts }
+      return {
+        basis: diff.basis,
+        base: diff.base,
+        changed: diff.files.length,
+        omitted: diff.truncated + diff.files.length - excerpts.length,
+        excerpts
+      }
     }
     case 'vide_start': {
       const project = projects.find((p) => p.id === field('projectId'))

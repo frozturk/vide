@@ -455,11 +455,11 @@ export async function requestDeleteWorkspace(workspaceId?: string): Promise<void
   const workspace = s.workspaces.find((w) => w.id === (workspaceId ?? s.selectedWorkspaceId))
   if (!workspace || workspace.kind === 'main') return
   try {
-    const info = await window.vide.worktreeStatus(workspace.path, workspace.baseSha)
+    const info = await window.vide.worktreeStatus(workspace.id)
     useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: workspace.id, ...info } })
   } catch {
     useStore.setState({
-      dialog: { kind: 'delete-workspace', workspaceId: workspace.id, dirty: true, hasOwnCommits: true }
+      dialog: { kind: 'delete-workspace', workspaceId: workspace.id, dirty: true, hasOwnCommits: !!workspace.branch }
     })
   }
 }
@@ -468,7 +468,10 @@ export async function confirmDeleteWorkspace(deleteBranch: boolean): Promise<voi
   const s = useStore.getState()
   const d = s.dialog
   if (d?.kind !== 'delete-workspace') return
-  await window.vide.workspaceDelete({ workspaceId: d.workspaceId, deleteBranch })
+  await window.vide.workspaceDelete({
+    workspaceId: d.workspaceId,
+    branchAction: d.hasOwnCommits ? (deleteBranch ? 'delete' : 'keep') : 'auto'
+  })
   if (useStore.getState().dialog === d) closeDialog()
   await syncState()
 }

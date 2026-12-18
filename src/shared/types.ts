@@ -64,10 +64,11 @@ export interface WorkspaceAdoptRequest {
 
 export interface WorkspaceDeleteRequest {
   workspaceId: string
-  deleteBranch: boolean
+  branchAction: 'auto' | 'keep' | 'delete'
 }
 
 export interface WorktreeStatus {
+  missing?: boolean
   dirty: boolean
   hasOwnCommits: boolean
 }
@@ -96,16 +97,9 @@ export interface OrphanWorktree {
   branch: string
 }
 
-type DiffFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
-
-export interface DiffFile {
-  path: string
-  status: DiffFileStatus
-  hunks: string
-}
-
-export type DiffResult =
-  { kind: 'no-repo' } | { kind: 'error'; message: string } | { kind: 'ok'; files: DiffFile[]; truncated: number }
+export type DiffResult = import('zod').infer<typeof import('./contracts').diff>
+export type DiffComparison = Extract<DiffResult, { kind: 'ok' }>
+export type DiffFile = DiffComparison['files'][number]
 
 export interface GitCommit {
   sha: string
@@ -200,7 +194,7 @@ export interface VideApi {
   onRecentChanged(cb: (dirs: RecentDir[]) => void): () => void
   terminalSpawn(req: SpawnRequest): Promise<Agent>
   terminalAttach(req: AttachRequest): Promise<Agent | null>
-  worktreeStatus(path: string, baseSha?: string): Promise<WorktreeStatus>
+  worktreeStatus(workspaceId: string): Promise<WorktreeStatus>
   terminalKill(agentId: string): Promise<void>
   orphanWorktrees(cwd: string): Promise<OrphanWorktree[]>
   deleteOrphanWorktree(path: string): Promise<void>

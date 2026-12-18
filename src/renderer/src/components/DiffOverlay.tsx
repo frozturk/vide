@@ -1,3 +1,4 @@
+import { comparisonLabel } from '../../../shared/diff'
 import { runtime } from '../runtime'
 import { useCommits, useDiff } from '../useDiff'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
@@ -177,6 +178,7 @@ export function DiffOverlay(): React.JSX.Element | null {
 function DiffHeader({
   selectedCommit,
   allChanges,
+  comparison,
   toggleAllChanges,
   fullFile,
   loading,
@@ -185,6 +187,7 @@ function DiffHeader({
 }: {
   selectedCommit?: GitCommit | null
   allChanges: boolean
+  comparison: string
   toggleAllChanges: () => void
   fullFile: boolean
   loading: boolean
@@ -198,9 +201,9 @@ function DiffHeader({
         <button
           onClick={toggleAllChanges}
           className="shrink-0 rounded border border-sky-900/60 bg-sky-950/40 px-1.5 font-mono text-sky-400"
-          title="Showing all changes vs base (a)"
+          title="Switch to uncommitted changes (a)"
         >
-          all vs base
+          {comparison}
         </button>
       )}
       {loading && <Spinner size={11} />}
@@ -310,6 +313,7 @@ function DiffOverlayInner({ cwd }: { cwd: string | null }): React.JSX.Element {
       <DiffHeader
         selectedCommit={selectedCommit}
         allChanges={allChanges}
+        comparison={result?.kind === 'ok' ? comparisonLabel(result) : 'Comparing…'}
         toggleAllChanges={toggleAllChanges}
         fullFile={fullFile}
         loading={loading}
