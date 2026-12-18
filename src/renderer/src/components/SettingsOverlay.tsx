@@ -1,3 +1,6 @@
+import { defaultProviders } from '../../../shared/providers'
+import { config as schema } from '../../../shared/contracts'
+import { closeDialog } from '../actions'
 import { runtime } from '../runtime'
 import { useEffect, useState } from 'react'
 import { PairDevice } from './PairDevice'
@@ -5,7 +8,7 @@ import { useStore } from '../store'
 import type { AgentKind, Config, WebInfo } from '../../../shared/types'
 
 export function SettingsOverlay(): React.JSX.Element | null {
-  const open = useStore((s) => s.settingsOpen)
+  const open = useStore((s) => s.dialog?.kind === 'settings')
   if (!open) return null
   return <SettingsInner />
 }
@@ -18,16 +21,19 @@ function SettingsInner(): React.JSX.Element {
   const [failure, setFailure] = useState('')
   const [saved, setSaved] = useState(false)
 
-  function close(): void {
-    useStore.setState({ settingsOpen: false })
-  }
+  const close = closeDialog
 
   async function save(): Promise<void> {
     if (!draft) return
+    const result = schema.safeParse(draft)
+    if (!result.success) {
+      setFailure(result.error.issues[0].message)
+      return
+    }
     setBusy(true)
     setFailure('')
     try {
-      const updated = await window.vide.configSave(draft)
+      const updated = await window.vide.configSave(result.data)
       useStore.setState({ config: updated })
       setDraft(updated)
       setSaved(true)
@@ -125,15 +131,24 @@ function SettingsInner(): React.JSX.Element {
 }
 
 function AgentProviders({ kinds, change }: { kinds: AgentKind[]; change(kinds: AgentKind[]): void }) {
+  const [keys, setKeys] = useState(() => kinds.map(() => crypto.randomUUID()))
+  function restore() {
+    const defaults = defaultProviders()
+    setKeys(defaults.map(() => crypto.randomUUID()))
+    change(defaults)
+  }
+
   function updateKind(index: number, patch: Partial<AgentKind>) {
     change(kinds.map((kind, i) => (i === index ? { ...kind, ...patch } : kind)))
   }
 
   function addKind() {
+    setKeys([...keys, crypto.randomUUID()])
     change([...kinds, { id: 'custom-' + Date.now(), name: 'New Agent', command: '', color: '#8b8b8b' }])
   }
 
   function removeKind(index: number) {
+    setKeys(keys.filter((_, i) => i !== index))
     change(kinds.filter((_, i) => i !== index))
   }
 
@@ -141,16 +156,22 @@ function AgentProviders({ kinds, change }: { kinds: AgentKind[]; change(kinds: A
     <div>
       <div className="mb-3 flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">Agent Providers</span>
+        <button className="ml-auto mr-3 text-xs text-zinc-400 hover:text-white" onClick={restore}>
+          Restore Defaults
+        </button>
         <button
           onClick={addKind}
           className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200"
         >
-          + Add
+          + Add Provider
         </button>
       </div>
       <div className="flex flex-col gap-3">
+        {!kinds.length && (
+          <p className="text-sm text-zinc-400">Add a provider or restore defaults to launch terminals.</p>
+        )}
         {kinds.map((k, i) => (
-          <div key={k.id ?? i} className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
+          <div key={keys[i]} className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
             <div className="mb-3 flex items-center gap-2">
               <span
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"

@@ -7,6 +7,8 @@ type PanelState = 'closed' | 'hover' | 'keyboard'
 type OverlayState = 'none' | 'diff'
 
 export type DialogState =
+  | { kind: 'settings' }
+  | { kind: 'palette' }
   | { kind: 'spawn' }
   | { kind: 'new-workspace' }
   | { kind: 'add-terminal' }
@@ -45,9 +47,7 @@ interface VideStore {
   overlay: OverlayState
   dialog: DialogState | null
   recentDirs: RecentDir[]
-  settingsOpen: boolean
   suppressUnread: boolean
-  paletteOpen: boolean
   searchOpen: boolean
   searchSeq: number
   compact: boolean
@@ -94,9 +94,7 @@ export const useStore = create<VideStore>(() => ({
   overlay: 'none',
   dialog: null,
   recentDirs: [],
-  settingsOpen: false,
   suppressUnread: false,
-  paletteOpen: false,
   searchOpen: false,
   searchSeq: 0,
   compact: compactQuery.matches,
@@ -139,4 +137,17 @@ export function selectedProject(s: VideStore): Project | null {
 
 export function kindOf(s: VideStore, agent: Agent) {
   return s.config?.agentKinds.find((k) => k.id === agent.kindId) ?? null
+}
+
+export function interaction(s: VideStore) {
+  if (s.dialog) return s.dialog.kind
+  if (s.drawerOpen) return 'drawer'
+  if (s.overlay === 'diff') return 'diff'
+  if (s.searchOpen) return 'search'
+  if (s.chatScope) return 'chat'
+  return 'terminal'
+}
+
+export function browserObscured(s: VideStore) {
+  return interaction(s) !== 'terminal' || s.panel !== 'closed' || Object.values(s.browserMenus).some(Boolean)
 }

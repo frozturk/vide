@@ -1,7 +1,7 @@
 import { runtime } from '../runtime'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSnapshot } from '../../../shared/types'
-import { useStore } from '../store'
+import { browserObscured, useStore } from '../store'
 import { Resizer } from './Resizer'
 import { browserLoadError, type BrowserShortcut } from '../../../shared/browser-shortcuts'
 import { dispatch } from '../shortcuts'
@@ -12,16 +12,7 @@ export function BrowserPane(): React.JSX.Element | null {
   const workspaceId = useStore((s) => s.selectedWorkspaceId)
   const open = useStore((s) => s.machineActive && s.browserOpen && !s.chatScope)
   const fraction = useStore((s) => s.browserFraction)
-  const obscured = useStore(
-    (s) =>
-      !!s.dialog ||
-      s.settingsOpen ||
-      s.paletteOpen ||
-      s.overlay !== 'none' ||
-      s.drawerOpen ||
-      s.panel !== 'closed' ||
-      Object.values(s.browserMenus).some(Boolean)
-  )
+  const obscured = useStore(browserObscured)
   const [snapshot, setSnapshot] = useState(empty)
   const [address, setAddress] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

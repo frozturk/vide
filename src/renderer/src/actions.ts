@@ -234,7 +234,7 @@ async function spawnAgent(req: SpawnRequest): Promise<void> {
 export async function spawnInDir(cwd: string, kindId?: string): Promise<void> {
   const s = useStore.getState()
   const id = kindId ?? s.config?.agentKinds[0]?.id
-  if (!id) return
+  if (!id) return useStore.setState({ dialog: { kind: 'settings' } })
   const added = await window.vide.projectAdd({ path: cwd })
   const state = useStore.getState()
   if (!state.projects.some((p) => p.id === added.project.id)) {
@@ -498,19 +498,22 @@ export function closeOverlay(): void {
 }
 
 export async function reloadConfig(): Promise<void> {
-  const config = await window.vide.configReload()
-  useStore.setState({ config })
+  try {
+    const config = await window.vide.configReload()
+    useStore.setState({ config })
+  } catch (error) {
+    alert(String(error))
+  }
 }
 
 export function togglePalette(): void {
   const s = useStore.getState()
-  if (s.paletteOpen) closePalette()
-  else useStore.setState({ paletteOpen: true })
+  if (s.dialog?.kind === 'palette') closeDialog()
+  else useStore.setState({ dialog: { kind: 'palette' } })
 }
 
 export function closePalette(): void {
-  useStore.setState({ paletteOpen: false })
-  focusTerminal(useStore.getState().selectedId)
+  if (useStore.getState().dialog?.kind === 'palette') closeDialog()
 }
 
 export function openSearch(): void {

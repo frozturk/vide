@@ -19,8 +19,7 @@ export function desktopHandlers(win: BrowserWindow) {
     'config:reload': (_, clientId) => configFor(reloadConfig(), clientId),
     'config:save': (config: Config, clientId) => {
       saveConfig({ ...configFor(config, clientId), relayUrl: getConfig().relayUrl })
-      const next = reloadConfig()
-      return configFor(next, clientId)
+      return configFor(getConfig(), clientId)
     },
     'config:open': async () => {
       await shell.openPath(configPath())

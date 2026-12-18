@@ -1,11 +1,6 @@
 export type AgentStatus = 'busy' | 'waiting' | 'idle' | 'disconnected' | 'exited'
 
-export interface AgentKind {
-  id: string
-  name: string
-  command: string
-  color: string
-}
+export type AgentKind = Config['agentKinds'][number]
 
 export interface Agent {
   id: string
@@ -30,12 +25,7 @@ export interface RecentDir {
   lastUsed: number
 }
 
-export interface Config {
-  agentKinds: AgentKind[]
-  shell?: string
-  relayUrl?: string
-  hideClaudeInputBox?: boolean
-}
+export type Config = import('zod').infer<typeof import('./contracts').config>
 
 export interface WebInfo {
   state: 'disconnected' | 'loading' | 'pending' | 'connecting' | 'online' | 'error' | 'revoked'
