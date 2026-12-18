@@ -249,7 +249,7 @@ export function EmptyState(): React.JSX.Element {
             )}
             <span className="text-zinc-700">·</span>
             <button
-              onClick={() => useStore.setState({ settingsOpen: true })}
+              onClick={() => useStore.setState({ dialog: { kind: 'settings' } })}
               className="text-zinc-400 hover:text-zinc-200"
             >
               Settings

@@ -97,6 +97,23 @@ async function checkViewerTerminals() {
   Reflect.deleteProperty(document, 'visibilityState')
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   await waitFor(() => !palette(), 'palette dismissal')
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', metaKey: mac, ctrlKey: !mac, shiftKey: !mac }))
+  const picker = () => document.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]:enabled')
+  await waitFor(() => !!picker(), 'base branch picker')
+  const trigger = picker()!
+  trigger.click()
+  await waitFor(() => document.activeElement?.getAttribute('role') === 'option', 'branch list focus')
+  const escape = () =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    )
+  escape()
+  await waitFor(
+    () => document.activeElement === trigger && trigger.getAttribute('aria-expanded') === 'false',
+    'nested Escape'
+  )
+  escape()
+  await waitFor(() => !picker(), 'workspace dialog dismissal')
 }
 
 // This script only runs against the in-memory workspace fixture.

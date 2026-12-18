@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { configPath, reloadConfig } from './config'
+import { configPath, reloadConfig, saveConfig } from './config'
 
 const mock = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => mock.userData } }))
@@ -13,7 +13,7 @@ beforeEach(() => {
 afterEach(() => rmSync(mock.userData, { recursive: true, force: true }))
 
 it('loads only known preferences without editing the saved file', () => {
-  const saved = { relayUrl: 'https://relay.example', shell: '/bin/bash', custom: true }
+  const saved = { agentKinds: [], relayUrl: 'https://relay.example', shell: '/bin/bash', custom: true }
   writeFileSync(configPath(), JSON.stringify(saved))
   expect(reloadConfig()).not.toHaveProperty('custom')
   expect(JSON.parse(readFileSync(configPath(), 'utf8'))).toEqual(saved)
@@ -34,4 +34,26 @@ describe('Codex terminal isolation', () => {
     writeFileSync(configPath(), JSON.stringify({ agentKinds: kinds }))
     expect(reloadConfig().agentKinds.slice(0, 2)).toEqual(kinds)
   })
+})
+
+it('seeds once and persists removed, renamed and empty provider lists', () => {
+  const first = reloadConfig()
+  const renamed = { ...first.agentKinds[0], id: 'new' }
+  saveConfig({ agentKinds: [renamed] })
+  expect(reloadConfig().agentKinds).toEqual([renamed])
+  saveConfig({ agentKinds: [] })
+  expect(reloadConfig().agentKinds).toEqual([])
+})
+
+it('preserves invalid files and rejects empty and duplicate IDs', () => {
+  const {
+    agentKinds: [kind]
+  } = reloadConfig()
+  expect(() => saveConfig({ agentKinds: [kind, { ...kind, id: ' ' + kind.id }] })).toThrow('unique')
+  expect(() => saveConfig({ agentKinds: [{ ...kind, id: ' ' }] })).toThrow('provider ID')
+  for (const raw of ['{', '{"agentKinds":false}', JSON.stringify({ agentKinds: [kind, kind] })]) {
+    writeFileSync(configPath(), raw)
+    expect(() => reloadConfig()).toThrow('Fix the configuration')
+    expect(readFileSync(configPath(), 'utf8')).toBe(raw)
+  }
 })

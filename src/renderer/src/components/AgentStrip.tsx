@@ -134,7 +134,7 @@ export function AgentStrip(): React.JSX.Element | null {
             </a>
           )}
           <button
-            onClick={() => useStore.setState({ settingsOpen: true })}
+            onClick={() => useStore.setState({ dialog: { kind: 'settings' } })}
             className="w-full truncate rounded-lg px-3 py-2 text-left text-sm text-zinc-400 hover:bg-zinc-800"
           >
             Settings
@@ -241,7 +241,7 @@ function CompactDrawer(): React.JSX.Element {
           <button
             onClick={() => {
               close()
-              useStore.setState({ settingsOpen: true })
+              useStore.setState({ dialog: { kind: 'settings' } })
             }}
             className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] text-zinc-400 transition active:bg-zinc-800"
           >

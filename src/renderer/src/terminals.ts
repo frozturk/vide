@@ -10,7 +10,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { inputBoxRows } from './inputBox'
 import '@xterm/xterm/css/xterm.css'
 import { isMacPlatform, keyInput, matchAppChord, shortcutKey } from '../../shared/platform-shortcuts'
-import { useStore } from './store'
+import { interaction, useStore } from './store'
 
 const MAC_LINE_EDIT: Record<string, string> = {
   Backspace: '\x15',
@@ -448,12 +448,7 @@ export function focusTerminal(agentId: string | null): void {
     !agentId ||
     s.selectedId !== agentId ||
     !s.machineActive ||
-    s.chatScope ||
-    s.dialog ||
-    s.paletteOpen ||
-    s.settingsOpen ||
-    s.searchOpen ||
-    s.overlay !== 'none' ||
+    interaction(s) !== 'terminal' ||
     document.querySelector('dialog[open]')
   )
     return

@@ -484,3 +484,20 @@ it('re-reads a stale inventory when a local terminal opens while loading', async
     vi.stubGlobal('window', previous)
   }
 })
+
+it.each(['settings', 'palette', 'spawn'] as const)('protects the underlying terminal when closing %s', (kind) => {
+  const terminalKill = vi.fn()
+  const previous = window.vide
+  window.vide = { terminalKill } as unknown as typeof window.vide
+  try {
+    useStore.setState({ dialog: { kind }, searchOpen: true })
+    dispatch('browser-close-tab')
+    expect(useStore.getState().dialog?.kind).toBe(kind)
+    dispatch('close')
+    expect(terminalKill).not.toHaveBeenCalled()
+    expect(useStore.getState().dialog).toBeNull()
+    expect(useStore.getState().searchOpen).toBe(true)
+  } finally {
+    window.vide = previous
+  }
+})

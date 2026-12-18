@@ -154,9 +154,10 @@ async function start() {
   try {
     loadState()
     live = await inspectSessions()
+    getConfig()
   } catch (error) {
     dialog.showErrorBox(
-      'Vide could not load your workspaces',
+      'Vide could not start',
       String(error) + '\nYour state file and terminal sessions have been left untouched.'
     )
     app.quit()

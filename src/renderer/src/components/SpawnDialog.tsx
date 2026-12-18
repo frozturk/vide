@@ -34,6 +34,11 @@ function AgentChoices({
 }): React.JSX.Element {
   return (
     <div className="mb-5 flex flex-wrap gap-2">
+      {!kinds.length && (
+        <button className="text-sm text-sky-400" onClick={() => useStore.setState({ dialog: { kind: 'settings' } })}>
+          Add a provider in Settings
+        </button>
+      )}
       {kinds.map((kind) => {
         const active = kind.id === kindId
         return (
@@ -180,6 +185,7 @@ function BaseBranchSelect({
   return (
     <div
       className="mb-4"
+      data-escape-owner={open || undefined}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }}
@@ -281,7 +287,11 @@ function NewAgentDialog(): React.JSX.Element {
   const current = useStore(selectedWorkspace)
   const kinds = config?.agentKinds ?? []
   const currentProject = current ? projects.find((p) => p.id === current.projectId) : null
-  const [kindId, setKindId] = useState(agents.find((a) => a.workspaceId === current?.id)?.kindId ?? kinds[0]?.id ?? '')
+  const [kindId, setKindId] = useState(
+    agents.find((a) => a.workspaceId === current?.id && kinds.some((k) => k.id === a.kindId))?.kindId ??
+      kinds[0]?.id ??
+      ''
+  )
   const initialDir = useRef(current?.path ?? recentDirs[0]?.path ?? currentProject?.rootPath ?? '')
   const [dir, setDir] = useState(initialDir.current)
   const worktreeSupported = useWorktreeSupport(dir)
@@ -332,7 +342,7 @@ function NewAgentDialog(): React.JSX.Element {
   }, [dir])
 
   async function launch(adoptPath?: string): Promise<void> {
-    if (busy || !kindId || !dir) return
+    if (busy || !selectedKind || !dir) return
     setBusy(true)
     setError(null)
     try {
@@ -427,7 +437,7 @@ function NewAgentDialog(): React.JSX.Element {
             </button>
             <button
               onClick={() => void launch()}
-              disabled={busy || !dir || !kindId}
+              disabled={busy || !dir || !selectedKind}
               className="rounded-lg bg-zinc-100 px-5 py-2 text-sm font-semibold text-zinc-900 disabled:opacity-40"
             >
               {busy ? 'Starting…' : 'Start Agent'}
@@ -562,7 +572,7 @@ function WorkspaceDialog({ mode }: { mode: 'new-workspace' | 'add-terminal' }): 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   async function confirm(): Promise<void> {
-    if (busy || (mode === 'new-workspace' && !worktreeSupported)) return
+    if (busy || !kinds.some((k) => k.id === kindId) || (mode === 'new-workspace' && !worktreeSupported)) return
     setBusy(true)
     try {
       if (mode === 'add-terminal') {
@@ -590,7 +600,9 @@ function WorkspaceDialog({ mode }: { mode: 'new-workspace' | 'add-terminal' }): 
             <button
               onClick={() => void confirm()}
               disabled={
-                busy || !kindId || (mode === 'new-workspace' && (!projectId || !name.trim() || !worktreeSupported))
+                busy ||
+                !kinds.some((k) => k.id === kindId) ||
+                (mode === 'new-workspace' && (!projectId || !name.trim() || !worktreeSupported))
               }
               className="rounded-lg bg-zinc-100 px-5 py-2 text-sm font-semibold text-zinc-900 disabled:opacity-40"
             >

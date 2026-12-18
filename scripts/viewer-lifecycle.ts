@@ -125,6 +125,8 @@ export async function viewerLifecycle() {
         return { ...agent, projectRoot: project.rootPath }
       }
       if (channel === 'recent:load' || channel === 'chat:workers' || channel === 'ports:list') return []
+      if (channel === 'git:repoRoot') return project.rootPath
+      if (channel === 'git:worktreeBranches') return []
       if (channel === 'git:summary') return { dirty: 'malformed' }
       if (channel === 'git:worktreeStatus') return { dirty: !!deletions.length, hasOwnCommits: !deletions.length }
       if (channel === 'workspace:delete') {

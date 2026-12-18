@@ -51,7 +51,7 @@ function fuzzyScore(query: string, text: string): number | null {
 }
 
 export function CommandPalette(): React.JSX.Element | null {
-  const open = useStore((s) => s.paletteOpen)
+  const open = useStore((s) => s.dialog?.kind === 'palette')
   if (!open) return null
   return <CommandPaletteInner />
 }
@@ -162,7 +162,7 @@ function CommandPaletteInner(): React.JSX.Element {
         id: 'cmd:settings',
         label: 'Settings',
         hint: 'command',
-        action: () => useStore.setState({ settingsOpen: true })
+        action: () => useStore.setState({ dialog: { kind: 'settings' } })
       },
       {
         id: 'cmd:reload',

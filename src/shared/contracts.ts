@@ -66,7 +66,9 @@ export const update = z.object({
   alert: z.enum(['input', 'finished', 'failed']).optional()
 })
 export const config = z.object({
-  agentKinds: z.array(z.object({ id: text, name: text, command: text, color: text })),
+  agentKinds: z
+    .array(z.object({ id: text.trim().min(1, 'Enter a provider ID'), name: text, command: text, color: text }))
+    .refine((kinds) => new Set(kinds.map((k) => k.id)).size === kinds.length, 'Provider IDs must be unique'),
   shell: text.optional(),
   relayUrl: text.optional(),
   hideClaudeInputBox: bool.optional()

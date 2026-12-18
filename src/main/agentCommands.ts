@@ -1,8 +1,8 @@
 import type { AgentKind } from '../shared/types'
 import { defaultShell, shellArgv } from './platform'
 
-export const codex = { id: 'codex', command: 'codex --no-daemon', resume: 'resume' }
-export const claude = { id: 'claude', command: 'claude', resume: '--resume' }
+import { codex, claude } from '../shared/providers'
+export { codex, claude } from '../shared/providers'
 const builtins = [codex, claude]
 
 type Command = Pick<AgentKind, 'id' | 'command'>

@@ -6,7 +6,6 @@ import {
   closeChat,
   closeDialog,
   closeOverlay,
-  closePalette,
   closeSearch,
   openSearch,
   openNewWorkspaceDialog,
@@ -21,12 +20,41 @@ import {
   toggleOverlay,
   togglePalette
 } from './actions'
-import { useStore } from './store'
+import { interaction, useStore } from './store'
 import { workspaceNavigation } from './workspaceNavigation'
+
+export function dismissInteraction(): boolean {
+  const s = useStore.getState()
+  switch (interaction(s)) {
+    case 'terminal':
+      return false
+    case 'chat':
+      closeChat()
+      break
+    case 'diff':
+      closeOverlay()
+      break
+    case 'search':
+      closeSearch()
+      break
+    case 'drawer':
+      useStore.setState({ drawerOpen: false })
+      break
+    default:
+      closeDialog()
+  }
+  return true
+}
 
 export function dispatch(chord: ChordId | BrowserShortcut): void {
   const s = useStore.getState()
-  if (s.dialog) return
+  const layer = interaction(s)
+  if (layer !== 'terminal' && layer !== 'chat') {
+    if (chord === 'close' || (layer === 'palette' && chord === 'palette') || (layer === 'diff' && chord === 'diff'))
+      dismissInteraction()
+    else if (layer === 'search' && chord === 'find') openSearch()
+    return
+  }
   if (['browser-close-tab', 'browser-new-tab', 'browser-reload', 'browser-address'].includes(chord)) {
     window.dispatchEvent(new CustomEvent('vide:browser-shortcut', { detail: chord }))
     return
@@ -90,24 +118,11 @@ export function installKeyboard(): void {
       const s = useStore.getState()
       if (!s.machineActive) return
       if (e.key === 'Escape') {
-        if (s.dialog) {
+        // An expanded picker owns its first Escape and restores trigger focus.
+        if (e.target instanceof Element && e.target.closest('[data-escape-owner]')) return
+        if (dismissInteraction()) {
           e.preventDefault()
           e.stopPropagation()
-          closeDialog()
-        } else if (s.paletteOpen) {
-          e.preventDefault()
-          e.stopPropagation()
-          closePalette()
-        } else if (s.searchOpen) {
-          e.preventDefault()
-          e.stopPropagation()
-          closeSearch()
-        } else if (s.overlay !== 'none') {
-          e.preventDefault()
-          e.stopPropagation()
-          closeOverlay()
-        } else if (s.chatScope && !s.drawerOpen && !s.settingsOpen) {
-          closeChat()
         }
         return
       }
