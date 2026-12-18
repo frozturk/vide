@@ -140,25 +140,6 @@ export function readCodexHistory(cwd: string, threadId: string, cursor: string |
 
 const initialize = { id: 1, method: 'initialize', params: { clientInfo: { name: 'vide', title: 'Vide', version: '1' }, capabilities: { experimentalApi: true } } }
 
-interface McpConfig {
-  enabled?: boolean
-  default_tools_approval_mode?: string
-  tools?: Record<string, { approval_mode?: string }>
-}
-
-// Codex merges these per-thread overrides with the effective configuration.
-// Never copy connection settings or credentials into the thread or chat.
-function mcpOverrides(servers: Record<string, McpConfig>, enabled: boolean) {
-  return Object.fromEntries(Object.entries(servers).map(([name, server]) => {
-    if (!enabled || server.enabled === false) return [name, { enabled: false }]
-    const alwaysAsk = server.default_tools_approval_mode === 'prompt'
-    const tools = Object.fromEntries(Object.entries(server.tools ?? {}).map(([tool, config]) => [
-      tool, { approval_mode: alwaysAsk || config.approval_mode === 'prompt' ? 'prompt' : 'writes' }
-    ]))
-    return [name, { default_tools_approval_mode: alwaysAsk ? 'prompt' : 'writes', tools }]
-  }))
-}
-
 // One stdio server per active turn. Codex owns the conversation and restores
 // its dynamic tools on resume. Idle chats don't need a background process.
 export function runCodex(turn: ChatTurn): Promise<void> {
@@ -197,8 +178,8 @@ export function runCodex(turn: ChatTurn): Promise<void> {
       if (!closed) child.stdin.write(JSON.stringify(packet) + '\n')
     }
     const settings = {
-      cwd: turn.cwd, sandbox: turn.worker ? 'workspace-write' : 'read-only', approvalPolicy: 'on-request',
-      approvalsReviewer: turn.worker ? undefined : 'user',
+      cwd: turn.cwd, sandbox: turn.worker ? 'workspace-write' : 'read-only',
+      ...(turn.worker && { approvalPolicy: 'on-request' }),
       developerInstructions: turn.instructions,
       config: {
         'features.shell_tool': !!turn.worker, 'features.apps': false, 'features.multi_agent': false, web_search: 'disabled',
@@ -235,8 +216,17 @@ export function runCodex(turn: ChatTurn): Promise<void> {
             if (turn.worker) openThread()
             else send({ id: 0, method: 'config/read', params: { cwd: turn.cwd, includeLayers: false } })
           } else if (id === 0) {
-            const servers = mcpOverrides(result.config.mcp_servers ?? {}, !!turn.mcp)
-            Object.assign(settings.config, { mcp_servers: servers })
+            const { approvals_reviewer, approval_policy, mcp_servers = {} } = result.config
+            // Resume otherwise keeps the previous turn's reviewer, even after
+            // config changes. Reset removed settings to the CLI defaults.
+            if (turn.threadId) Object.assign(settings, {
+              approvalsReviewer: approvals_reviewer ?? 'user',
+              approvalPolicy: approval_policy ?? 'on-request'
+            })
+            if (!turn.mcp) {
+              const disabled = Object.fromEntries(Object.keys(mcp_servers).map((name) => [name, { enabled: false }]))
+              Object.assign(settings.config, { mcp_servers: disabled })
+            }
             openThread()
           } else if (id === 2) {
             const tid = result.thread.id
@@ -297,7 +287,7 @@ export function runCodex(turn: ChatTurn): Promise<void> {
             } else respond({ decision: 'decline' })
             return
           }
-          if (method !== 'item/tool/call' || !threadId || params.threadId !== threadId || (turnId && turnId !== params.turnId)) {
+          if (method !== 'item/tool/call' || !threadId || !turnId || params.threadId !== threadId || turnId !== params.turnId) {
             send({ id, error: { code: -32601, message: 'Unsupported chat request' } })
             return
           }

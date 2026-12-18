@@ -56,19 +56,21 @@ export function ChatBar({ scope }: { scope: string }): React.JSX.Element {
 }
 
 function ToolCalls({ group }: { group: CallGroup }): React.JSX.Element {
-  const { server, count, tools } = group
-  const label = server[0].toUpperCase() + server.slice(1)
+  const { sources, count, tools } = group
   const style = 'ml-[30px] -my-1.5 min-w-0 text-[13px] leading-5 text-zinc-400 [overflow-wrap:anywhere]'
-  if (count === 1) return <div className={style}>{label} · {tools[0].name}</div>
+  if (count === 1) return <div className={style}><Message message={tools[0].message} /></div>
   return <details className={style + ' group'}>
     <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-0.5 hover:text-zinc-200">
-      {label} · {count} calls
+      {count} tool calls · {sources.join(', ')}
       <svg aria-hidden className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
         <path d="m6 3.5 4.5 4.5L6 12.5" />
       </svg>
     </summary>
     <ol className="my-1 space-y-0.5 border-l border-zinc-700 pl-3">
-      {tools.map((tool, i) => <li key={i}>{tool.name}{tool.count > 1 && <span className="ml-2 text-zinc-500">×{tool.count}</span>}</li>)}
+      {tools.map(({ message, count }, i) => <li key={i} className="flex items-start gap-2">
+        <div className="min-w-0 flex-1"><Message message={message} /></div>
+        {count > 1 && <span className="text-zinc-500">×{count}</span>}
+      </li>)}
     </ol>
   </details>
 }
@@ -248,7 +250,7 @@ export function Chat({ scope, startup = false, children }: { scope: string; star
               onClick={() => { draft(i === 2 ? 'Start a new task to ' : q); input.current?.focus() }}>{q}</button>)}</div>
           </div>}
           {chatRows(snapshot?.messages ?? [], jobs).map((row, i) => {
-            if (row.role === 'calls') return <ToolCalls key={i} group={row} />
+            if (row.role === 'calls') return <ToolCalls key={row.turn ?? i} group={row} />
             if (row.role !== 'worker') return <Message key={i} message={row} />
             const { job } = row
             return <JobCard key={job.agentId} job={job} notice={row.text} scope={scope} disabled={!online || sending}

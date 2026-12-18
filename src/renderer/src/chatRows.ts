@@ -2,9 +2,10 @@ import type { ChatMessage, Job } from '../../shared/chat'
 
 export interface CallGroup {
   role: 'calls'
-  server: string
+  turn?: string
+  sources: string[]
   count: number
-  tools: { name: string; count: number }[]
+  tools: { message: ChatMessage; count: number }[]
 }
 
 type ChatRow = ChatMessage | CallGroup | { role: 'worker'; job: Job; text: string }
@@ -18,6 +19,7 @@ function workerNotice(message: ChatMessage): boolean {
 
 export function chatRows(messages: ChatMessage[], jobs: Job[] = []): ChatRow[] {
   const rows: ChatRow[] = []
+  const turns = new Map<string, CallGroup>()
   const unplaced = new Map(jobs.map((job) => [job.agentId, job]))
   for (const message of messages) {
     // Keep a single live card at the first retained launch, handoff or send.
@@ -34,19 +36,33 @@ export function chatRows(messages: ChatMessage[], jobs: Job[] = []): ChatRow[] {
       message.retry === undefined && message.detail === undefined && !message.patches
     // Older versions saved startup diagnostics as transcript notices.
     if (plain && /^(?!Approved · |Declined · |Codex · )[\w.-]+ · (?:MCP connection failed|Sign in again through Codex)$/.test(message.text)) continue
-    const call = plain && /^(?!Approved · |Declined · |Codex · )([\w.-]+) · ([\w.\/-]+)$/.exec(message.text)
-    if (!call) {
+    // Older chats have no turn IDs. Recognize their inspection notices
+    // and combine adjacent activity, leaving decisions and errors visible.
+    const mcp = plain && /^(?!Approved · |Declined · |Codex · )([\w.-]+) · ([\w.\/-]+)$/.exec(message.text)
+    const inspection = message.role === 'notice' && message.retry === undefined && (
+      (message.text === 'Checked workspaces' && message.detail !== undefined) ||
+      (message.text.startsWith('Inspected ') && message.patches) ||
+      /^(Read conversation|Read terminal) in /.test(message.text)
+    )
+    if (!message.toolTurn && !mcp && !inspection) {
       rows.push(message)
       continue
     }
-    const [, server, name] = call
+    const server = mcp ? mcp[1] : 'vide'
+    const source = server[0].toUpperCase() + server.slice(1)
     const previous = rows.at(-1)
-    if (previous?.role === 'calls' && previous.server === server) {
-      previous.count++
-      const last = previous.tools.at(-1)
-      if (last?.name === name) last.count++
-      else previous.tools.push({ name, count: 1 })
-    } else rows.push({ role: 'calls', server, count: 1, tools: [{ name, count: 1 }] })
+    let group = message.toolTurn ? turns.get(message.toolTurn)
+      : previous?.role === 'calls' && !previous.turn ? previous : undefined
+    if (!group) {
+      group = { role: 'calls', turn: message.toolTurn, sources: [], count: 0, tools: [] }
+      rows.push(group)
+      if (message.toolTurn) turns.set(message.toolTurn, group)
+    }
+    if (!group.sources.includes(source)) group.sources.push(source)
+    group.count++
+    const last = group.tools.at(-1)
+    if (mcp && last?.message.text === message.text) last.count++
+    else group.tools.push({ message, count: 1 })
   }
   return rows
 }
