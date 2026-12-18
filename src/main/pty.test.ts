@@ -25,12 +25,32 @@ vi.mock('./litemux', () => ({
   })
 }))
 
-const { attachPty, killPty, detachAll, detachClient, liveCount, resizePty, sessionName, smallestSize, spawnPty, startTitlePoller, viewPty, writePty } = await import('./pty')
+const {
+  attachPty,
+  killPty,
+  detachAll,
+  detachClient,
+  liveCount,
+  resizePty,
+  sessionName,
+  smallestSize,
+  spawnPty,
+  startTitlePoller,
+  viewPty,
+  writePty
+} = await import('./pty')
 const { registerClient, unregisterClient } = await import('./clients')
 const { listSessions, request } = await import('./litemux')
 
 it('preserves Codex waiting status across polling, reattachment and menu keys', async () => {
-  const session = { name: sessionName('question', 'codex', '/tmp'), pid: 1, title: '⚡ Working', reply: '', replyAt: 0, state: 'busy:request_user_input' }
+  const session = {
+    name: sessionName('question', 'codex', '/tmp'),
+    pid: 1,
+    title: '⚡ Working',
+    reply: '',
+    replyAt: 0,
+    state: 'busy:request_user_input'
+  }
   const received: string[] = []
   vi.useFakeTimers()
   vi.mocked(listSessions).mockResolvedValue([session])
@@ -70,7 +90,12 @@ describe('pty sizing', () => {
   })
 
   it('takes the smallest box across sizes', () => {
-    expect(smallestSize([{ cols: 120, rows: 30 }, { cols: 45, rows: 40 }])).toEqual({ cols: 45, rows: 30 })
+    expect(
+      smallestSize([
+        { cols: 120, rows: 30 },
+        { cols: 45, rows: 40 }
+      ])
+    ).toEqual({ cols: 45, rows: 30 })
     expect(smallestSize([])).toBeNull()
   })
 
@@ -130,7 +155,9 @@ describe('pty sizing', () => {
       attached[2].emit('\x1bc snapshot')
       expect(received).toEqual(['\x1bc snapshot'])
       expect(liveCount()).toBe(1)
-    } finally { unregisterClient('remote') }
+    } finally {
+      unregisterClient('remote')
+    }
   })
 
   it('drops a pending replay if the remote client has disconnected', async () => {
@@ -154,7 +181,8 @@ it('uses the full session name to close an unattached terminal', async () => {
   const agent = { id: 'unseen-id', kindId: 'shell', cwd: '/tmp/task' }
   await killPty(agent)
   expect(request).toHaveBeenLastCalledWith(expect.any(String), {
-    op: 'kill', name: sessionName(agent.id, agent.kindId, agent.cwd)
+    op: 'kill',
+    name: sessionName(agent.id, agent.kindId, agent.cwd)
   })
 })
 

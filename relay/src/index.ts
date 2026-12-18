@@ -11,14 +11,30 @@ interface Env extends AccessConfig {
 }
 
 type Role = 'desktop' | 'viewer'
-interface Device { id: string; name: string; role: Role; hash: string }
-interface Pending { device: Device; code: string; expires: number; attempts: number }
-interface Host { id: string; name: string; session: string; allowed: string[]; protocol: string }
+interface Device {
+  id: string
+  name: string
+  role: Role
+  hash: string
+}
+interface Pending {
+  device: Device
+  code: string
+  expires: number
+  attempts: number
+}
+interface Host {
+  id: string
+  name: string
+  session: string
+  allowed: string[]
+  protocol: string
+}
 const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 const HASH = /^[a-f0-9]{64}$/
 const COOKIE = '__Host-vide_client_v3'
 const TTL = 300_000
-const cleanName = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 64) : ''
+const cleanName = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 64) : '')
 const deny = (status = 401) => new Response('Access denied', { status })
 const noContent = () => new Response(null, { status: 204 })
 const json = (body: unknown) => Response.json(body)
@@ -27,7 +43,6 @@ const device = (env: Env, id: string) => env.INSTANCE.getByName('v2:device:' + i
 const network = (env: Env, id: string) => env.INSTANCE.getByName('v2:network:' + id)
 const registry = (env: Env) => env.REGISTRY.getByName('registry')
 const encoder = new TextEncoder()
-
 
 function same(a: string, b: string) {
   return a.length === b.length && crypto.subtle.timingSafeEqual(encoder.encode(a), encoder.encode(b))
@@ -46,7 +61,9 @@ export class Instance extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(pending.expires)
   }
 
-  async alarm() { await this.ctx.storage.delete('pending') }
+  async alarm() {
+    await this.ctx.storage.delete('pending')
+  }
 
   async activate(code: string, networkId: string) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -56,7 +73,7 @@ export class Instance extends DurableObject<Env> {
         await this.ctx.storage.put('pending', { ...p, attempts: p.attempts + 1 })
         return false
       }
-      if (!await network(this.env, networkId).add(p.device)) return false
+      if (!(await network(this.env, networkId).add(p.device))) return false
       await this.ctx.storage.put('network', networkId)
       await this.ctx.storage.delete('pending')
       return true
@@ -64,7 +81,7 @@ export class Instance extends DurableObject<Env> {
   }
 
   async registerViewer(d: Device, networkId: string) {
-    if (!await network(this.env, networkId).add(d)) return false
+    if (!(await network(this.env, networkId).add(d))) return false
     await this.ctx.storage.put('network', networkId)
     return true
   }
@@ -115,7 +132,7 @@ export class Instance extends DurableObject<Env> {
   }
 
   private socket(tag: string) {
-    return this.ctx.getWebSockets(tag).find(ws => ws.readyState === WebSocket.OPEN)
+    return this.ctx.getWebSockets(tag).find((ws) => ws.readyState === WebSocket.OPEN)
   }
 
   private disconnect(id: string, code: number) {
@@ -125,7 +142,7 @@ export class Instance extends DurableObject<Env> {
 
   private async publish() {
     const devices = await this.members()
-    const active = this.ctx.getWebSockets('desktop').filter(ws => ws.readyState === WebSocket.OPEN)
+    const active = this.ctx.getWebSockets('desktop').filter((ws) => ws.readyState === WebSocket.OPEN)
     const sessions = new Map<string, Host>()
     for (const ws of active) {
       const h: Host = ws.deserializeAttachment()
@@ -133,12 +150,18 @@ export class Instance extends DurableObject<Env> {
     }
     for (const ws of active) {
       const h: Host = ws.deserializeAttachment()
-      if (h.protocol !== String(PROTOCOL)) { ws.close(4002, 'update Vide'); continue }
-      const peers = devices.filter(d => d.id !== h.id).map(d => ({
-        ...d, session: sessions.get(d.id)?.session ?? '',
-        invited: sessions.get(d.id)?.allowed.includes(h.id) ?? false,
-        granted: h.allowed.includes(d.id)
-      }))
+      if (h.protocol !== String(PROTOCOL)) {
+        ws.close(4002, 'update Vide')
+        continue
+      }
+      const peers = devices
+        .filter((d) => d.id !== h.id)
+        .map((d) => ({
+          ...d,
+          session: sessions.get(d.id)?.session ?? '',
+          invited: sessions.get(d.id)?.allowed.includes(h.id) ?? false,
+          granted: h.allowed.includes(d.id)
+        }))
       ws.send(JSON.stringify({ t: 'peers', session: h.session, peers }))
     }
   }
@@ -150,7 +173,10 @@ export class Instance extends DurableObject<Env> {
     if (!d || !same(d.hash, req.headers.get('x-vide-hash')!)) return deny()
     const url = new URL(req.url)
     const upgrade = req.headers.get('upgrade')?.toLowerCase() === 'websocket'
-    if (url.pathname === '/api/leave') { await this.revoke(id); return noContent() }
+    if (url.pathname === '/api/leave') {
+      await this.revoke(id)
+      return noContent()
+    }
     if (d.role === 'desktop') {
       if (url.pathname === '/api/status') return noContent()
       if (url.pathname !== '/host' || !upgrade) return deny()
@@ -159,15 +185,23 @@ export class Instance extends DurableObject<Env> {
       const session = crypto.randomUUID()
       const [client, server] = Object.values(new WebSocketPair())
       this.ctx.acceptWebSocket(server, ['desktop', 'host:' + id, 'session:' + session])
-      server.serializeAttachment({ id, name: d.name, session, allowed: [], protocol: url.searchParams.get('v') ?? '' } satisfies Host)
+      server.serializeAttachment({
+        id,
+        name: d.name,
+        session,
+        allowed: [],
+        protocol: url.searchParams.get('v') ?? ''
+      } satisfies Host)
       await this.publish()
       return new Response(null, { status: 101, webSocket: client })
     }
     if (url.pathname === '/api/devices') {
-      const hosts = (await this.members()).filter(x => x.role === 'desktop').map(x => {
-        const h: Host | undefined = this.socket('host:' + x.id)?.deserializeAttachment()
-        return { ...x, online: !!h, allowed: h?.allowed.includes(id) ?? false }
-      })
+      const hosts = (await this.members())
+        .filter((x) => x.role === 'desktop')
+        .map((x) => {
+          const h: Host | undefined = this.socket('host:' + x.id)?.deserializeAttachment()
+          return { ...x, online: !!h, allowed: h?.allowed.includes(id) ?? false }
+        })
       return json({ device: safe(d), hosts })
     }
     if (!url.pathname.startsWith('/i/')) return deny()
@@ -198,7 +232,11 @@ export class Instance extends DurableObject<Env> {
     if (!info || ws.readyState !== WebSocket.OPEN) return
     if (typeof message !== 'string' || message.length > 65536) return
     let msg
-    try { msg = JSON.parse(message) } catch { return }
+    try {
+      msg = JSON.parse(message)
+    } catch {
+      return
+    }
     if (!msg) return
     const signal = msg.t === 'signal' && readSignal(msg.signal)
     if (info.viewer) {
@@ -246,7 +284,9 @@ export class Instance extends DurableObject<Env> {
     }
   }
 
-  webSocketError(ws: WebSocket) { return this.webSocketClose(ws) }
+  webSocketError(ws: WebSocket) {
+    return this.webSocketClose(ws)
+  }
 }
 
 function cookie(value: string) {
@@ -264,13 +304,13 @@ async function administer(env: Env, data: Record<string, unknown>) {
   if (!details) return deny(404)
   const group = network(env, networkId)
   if (action === 'details') return json({ ...details, devices: await group.members() })
-  if (action === 'rename' && name) return await store.rename(networkId, name) ? noContent() : deny(404)
+  if (action === 'rename' && name) return (await store.rename(networkId, name)) ? noContent() : deny(404)
   if (action === 'issue' && name) {
     const key = await store.issue(networkId, name)
     return key ? json({ key }) : deny(404)
   }
   if (action === 'revokeKey' && isId(keyId)) {
-    return await store.revokeKey(networkId, keyId) ? noContent() : deny(404)
+    return (await store.revokeKey(networkId, keyId)) ? noContent() : deny(404)
   }
   if (action === 'revokeDevice' && isId(deviceId)) {
     await group.revoke(deviceId)
@@ -308,12 +348,16 @@ async function route(req: Request, env: Env): Promise<Response> {
   const browser = req.headers.get('origin') === url.origin
   const post = req.method === 'POST'
   if (post && path !== '/api/leave') {
-    if (!req.headers.get('content-type')?.startsWith('application/json') ||
-        (!browser && path !== '/api/start')) return deny(403)
+    if (!req.headers.get('content-type')?.startsWith('application/json') || (!browser && path !== '/api/start'))
+      return deny(403)
     const raw = await req.text()
     if (raw.length > 4096) return deny(413)
     let data
-    try { data = JSON.parse(raw) } catch { return deny(400) }
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      return deny(400)
+    }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return deny(400)
     if (path === '/api/admin') return administer(env, data)
     const name = cleanName(data.name)
@@ -321,8 +365,12 @@ async function route(req: Request, env: Env): Promise<Response> {
       if (!name || typeof data?.hash !== 'string' || !HASH.test(data.hash)) return deny(400)
       const id = random()
       const code = secret().slice(0, 8).toUpperCase()
-      await device(env, id).begin({ device: { id, name, role: 'desktop', hash: data.hash },
-        code: await digest(code), expires: Date.now() + TTL, attempts: 0 })
+      await device(env, id).begin({
+        device: { id, name, role: 'desktop', hash: data.hash },
+        code: await digest(code),
+        expires: Date.now() + TTL,
+        attempts: 0
+      })
       return json({ id, code })
     }
     if (path !== '/api/activate' && path !== '/api/join') return deny(404)
@@ -330,40 +378,49 @@ async function route(req: Request, env: Env): Promise<Response> {
     const networkId = await registry(env).resolve(await digest(data.token))
     if (!networkId) return deny()
     if (path === '/api/activate' && isId(data.id) && typeof data.code === 'string') {
-      return await device(env, data.id).activate(await digest(data.code.trim().toUpperCase()), networkId) ? noContent() : deny()
+      return (await device(env, data.id).activate(await digest(data.code.trim().toUpperCase()), networkId))
+        ? noContent()
+        : deny()
     }
     if (path === '/api/join' && name) {
       const id = random()
       const credential = secret()
       const d: Device = { id, name, role: 'viewer', hash: await digest(credential) }
-      if (!await device(env, id).registerViewer(d, networkId)) return deny()
+      if (!(await device(env, id).registerViewer(d, networkId))) return deny()
       return new Response(null, { status: 204, headers: { 'Set-Cookie': cookie(id + '.' + credential) } })
     }
     return deny(400)
   }
   if (path === '/api/leave' ? !post : req.method !== 'GET') return deny(405)
   const auth = req.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{32})\.([a-f0-9]{64})$/)
-  const viewer = req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-vide_client_v3=([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/)
+  const viewer = req.headers
+    .get('cookie')
+    ?.match(/(?:^|;\s*)__Host-vide_client_v3=([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/)
   if (!auth && (post || app?.[2] === 'ws') && !browser) return deny(403)
   const credentials = auth ?? viewer
-  const locked = () => app && !app[2] ? Response.redirect(url.origin + '/', 302) : deny()
+  const locked = () => (app && !app[2] ? Response.redirect(url.origin + '/', 302) : deny())
   if (!credentials) return locked()
   const [, id, key] = credentials
   const hash = await digest(key)
   const owner = device(env, id)
-  const group = auth && (path === '/api/status' || path === '/api/leave')
-    ? await owner.resolveEnrollment(hash, post) : await owner.location()
+  const group =
+    auth && (path === '/api/status' || path === '/api/leave')
+      ? await owner.resolveEnrollment(hash, post)
+      : await owner.location()
   if (group === null) return deny()
-  if (!group) return auth && post ? noContent() : auth && path === '/api/status' ? new Response(null, { status: 202 }) : locked()
+  if (!group)
+    return auth && post ? noContent() : auth && path === '/api/status' ? new Response(null, { status: 202 }) : locked()
   if (!app && !['/host', '/api/leave', '/api/status', '/api/devices'].includes(path)) return deny(404)
   const headers = new Headers({ 'x-vide-device': id, 'x-vide-hash': hash })
   if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') headers.set('upgrade', 'websocket')
   const response = await network(env, group).fetch(new Request(url, { headers }))
-  if (path === '/api/leave' && viewer && !auth) return new Response(null, { status: 204, headers: { 'Set-Cookie': cookie('') } })
+  if (path === '/api/leave' && viewer && !auth)
+    return new Response(null, { status: 204, headers: { 'Set-Cookie': cookie('') } })
   if (app && !app[2]) {
     if (response.status !== 204) return locked()
-    const protocol = await env.ASSETS.fetch(new URL('/app/protocol.txt', url)).then(r => r.text())
-    if (protocol.trim() !== response.headers.get('x-vide-protocol')) return new Response('Update Vide and the relay to matching versions.', { status: 409 })
+    const protocol = await env.ASSETS.fetch(new URL('/app/protocol.txt', url)).then((r) => r.text())
+    if (protocol.trim() !== response.headers.get('x-vide-protocol'))
+      return new Response('Update Vide and the relay to matching versions.', { status: 409 })
     return env.ASSETS.fetch(new URL('/app/index.html', url))
   }
   return response

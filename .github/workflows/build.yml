@@ -27,6 +27,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: git config --global user.name ci && git config --global user.email ci@example.com
       - run: npm ci
+      - run: npm run format:check
       - run: npm run build:litemux
       - run: npm run test:litemux
       - run: npm run typecheck

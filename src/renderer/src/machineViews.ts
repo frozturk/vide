@@ -26,12 +26,21 @@ export function reportView(): void {
   if (!agent) return
   attached.add(id)
   createTerminal(id, agent.kindId)
-  void window.vide.terminalAttach({ id })
+  void window.vide
+    .terminalAttach({ id })
     .then((result) => {
-      if (!result) { attached.delete(id); actions.dropAgent(id); return }
+      if (!result) {
+        attached.delete(id)
+        actions.dropAgent(id)
+        return
+      }
       if (result.resumeFailed) actions.showInterrupted(id)
-      else if (viewed === id) { refit(id); activateVisual(id) }
-    }).catch(() => {
+      else if (viewed === id) {
+        refit(id)
+        activateVisual(id)
+      }
+    })
+    .catch(() => {
       attached.delete(id)
       if (viewed === id) feedData(id, '\r\nCould not attach to this machine. Reopen the session to retry.\r\n')
     })
@@ -43,7 +52,10 @@ export function installMachines(refreshChatPending: () => Promise<void>): void {
   const update = (machines: Machine[]) => {
     const s = useStore.getState()
     const machine = machines.find((item) => item.id === current)
-    if (!remote) { useStore.setState({ machines }); return }
+    if (!remote) {
+      useStore.setState({ machines })
+      return
+    }
     const online = machine?.status === 'online'
     if (!online) attached.clear()
     const statuses = { ...s.statuses }
@@ -63,8 +75,13 @@ export function installMachines(refreshChatPending: () => Promise<void>): void {
     }
   }
   let received = false
-  api.onList((items) => { received = true; update(items) })
-  void api.list().then((items) => { if (!received) update(items) })
+  api.onList((items) => {
+    received = true
+    update(items)
+  })
+  void api.list().then((items) => {
+    if (!received) update(items)
+  })
   api.onSelect((target) => {
     const active = target.machine === current
     // The local view remains underneath a remote one. Release its focused

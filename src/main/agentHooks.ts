@@ -27,7 +27,11 @@ const CLAUDE_EVENTS: HookEvent[] = [
   { event: 'SessionStart', value: 'idle' },
   ...COMMON_EVENTS,
   { event: 'StopFailure', value: 'idle' },
-  { event: 'Notification', matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input', value: 'waiting' }
+  {
+    event: 'Notification',
+    matcher: 'permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input',
+    value: 'waiting'
+  }
 ]
 
 export function stateAfterInput(raw: string | undefined, data: string, kindId?: string): string | null {
@@ -56,7 +60,11 @@ type Hook = { type: 'command'; command: string; args?: string[]; commandWindows?
 
 function commandHook(bin: string, args: string[], agent: Agent): Hook {
   if (agent === 'claude') return { type: 'command', command: bin, args }
-  return { type: 'command', command: `${shellQuote(bin)} ${args.join(' ')}`, commandWindows: `& '${bin.replace(/'/g, "''")}' ${args.join(' ')}` }
+  return {
+    type: 'command',
+    command: `${shellQuote(bin)} ${args.join(' ')}`,
+    commandWindows: `& '${bin.replace(/'/g, "''")}' ${args.join(' ')}`
+  }
 }
 
 export function hookEntry(bin: string, value: HookValue, agent: Agent): Hook {
@@ -66,7 +74,12 @@ export function hookEntry(bin: string, value: HookValue, agent: Agent): Hook {
 export type Reply = { text: string; at: number }
 
 export function replyText(message: string): string | null {
-  const text = message.replace(/```[\s\S]*?```/g, ' ').replace(/^\s*(#+|>|[-*] )\s*/gm, '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim()
+  const text = message
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^\s*(#+|>|[-*] )\s*/gm, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
   return text ? text.slice(0, 280) : null
 }
 
@@ -74,15 +87,25 @@ type HookGroup = { matcher?: string; hooks?: { command?: string; args?: string[]
 type HookConfig = { hooks?: Record<string, HookGroup[]> } & Record<string, unknown>
 
 function isVideGroup(group: HookGroup): boolean {
-  return Boolean(group.hooks?.some((h) => {
-    if (/litemux(\.exe)?'? hook \w+$/.test(h.command ?? '')) return true
-    if (/litemux(\.exe)?$/.test(h.command ?? '') && h.args?.[0] === 'hook') return true
-    const encoded = h.command?.match(/^powershell\.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$/)?.[1]
-    return encoded ? Buffer.from(encoded, 'base64').toString('utf16le').startsWith('# vide-agent-hook\n') : false
-  }))
+  return Boolean(
+    group.hooks?.some((h) => {
+      if (/litemux(\.exe)?'? hook \w+$/.test(h.command ?? '')) return true
+      if (/litemux(\.exe)?$/.test(h.command ?? '') && h.args?.[0] === 'hook') return true
+      const encoded = h.command?.match(
+        /^powershell\.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$/
+      )?.[1]
+      return encoded ? Buffer.from(encoded, 'base64').toString('utf16le').startsWith('# vide-agent-hook\n') : false
+    })
+  )
 }
 
-export function mergeHooks(config: HookConfig, events: HookEvent[], bin: string, agent: Agent, sessionBin?: string): HookConfig {
+export function mergeHooks(
+  config: HookConfig,
+  events: HookEvent[],
+  bin: string,
+  agent: Agent,
+  sessionBin?: string
+): HookConfig {
   const hooks: Record<string, HookGroup[]> = {}
   for (const [event, groups] of Object.entries(config.hooks ?? {})) {
     const kept = (Array.isArray(groups) ? groups : []).filter((g) => !isVideGroup(g))

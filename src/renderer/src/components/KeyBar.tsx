@@ -2,7 +2,14 @@ import { useRef } from 'react'
 import { useStore } from '../store'
 import { terminals } from '../terminals'
 
-type Key = { label: React.ReactNode; aria: string; send?: string | ((appCursor: boolean) => string); repeat?: boolean; action?: 'ctrl' | 'paste'; wide?: boolean }
+type Key = {
+  label: React.ReactNode
+  aria: string
+  send?: string | ((appCursor: boolean) => string)
+  repeat?: boolean
+  action?: 'ctrl' | 'paste'
+  wide?: boolean
+}
 
 const arrow = (dir: string) => (appCursor: boolean) => `\x1b${appCursor ? 'O' : '['}${dir}`
 
@@ -21,7 +28,19 @@ const KEYS: Key[] = [
   { label: 'ctrl', aria: 'Control modifier', action: 'ctrl' },
   { label: '^C', aria: 'Interrupt', send: '\x03' },
   {
-    label: <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="3.5" y="3" width="9" height="11" rx="1.5" /><path d="M6 3V2h4v1" /></svg>,
+    label: (
+      <svg
+        className="h-4 w-4"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      >
+        <rect x="3.5" y="3" width="9" height="11" rx="1.5" />
+        <path d="M6 3V2h4v1" />
+      </svg>
+    ),
     aria: 'Paste',
     action: 'paste'
   }
@@ -92,7 +111,9 @@ export function KeyBar(): React.JSX.Element | null {
               onPointerCancel={stop}
               onContextMenu={(e) => e.preventDefault()}
               className={`flex h-8 shrink-0 select-none items-center justify-center rounded-full font-mono text-[12px] tracking-tight transition-[transform,background-color,color] duration-100 active:scale-90 ${key.wide ? 'min-w-12 px-3.5' : 'min-w-9 px-3'} ${
-                armed ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-400 ring-1 ring-inset ring-white/[0.06] active:bg-white/[0.12] active:text-zinc-100'
+                armed
+                  ? 'bg-white text-black'
+                  : 'bg-white/[0.06] text-zinc-400 ring-1 ring-inset ring-white/[0.06] active:bg-white/[0.12] active:text-zinc-100'
               }`}
             >
               {key.label}

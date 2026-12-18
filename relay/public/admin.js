@@ -1,4 +1,4 @@
-const el = id => document.getElementById(id)
+const el = (id) => document.getElementById(id)
 let locked = false
 let networkId = ''
 let idle
@@ -29,12 +29,19 @@ function resetTimer() {
 async function request(action, data = {}) {
   if (locked) throw new Error('Dashboard locked.')
   const response = await fetch('/api/admin', {
-    method: 'POST', redirect: 'manual', cache: 'no-store', credentials: 'same-origin',
+    method: 'POST',
+    redirect: 'manual',
+    cache: 'no-store',
+    credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action, networkId, ...data })
   })
-  if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403 ||
-      response.headers.get('content-type')?.startsWith('text/html')) {
+  if (
+    response.type === 'opaqueredirect' ||
+    response.status === 401 ||
+    response.status === 403 ||
+    response.headers.get('content-type')?.startsWith('text/html')
+  ) {
     lock()
     throw new Error('Cloudflare Access needs to verify your sign-in again.')
   }
@@ -50,12 +57,15 @@ async function run(task) {
   busy = true
   resetTimer()
   el('error').hidden = true
-  try { await task() }
-  catch (error) {
+  try {
+    await task()
+  } catch (error) {
     el('error').textContent = error.message
     el('error').hidden = false
     el('error').scrollIntoView({ block: 'nearest' })
-  } finally { busy = false }
+  } finally {
+    busy = false
+  }
 }
 function node(tag, text, cls = '') {
   const item = document.createElement(tag)
@@ -64,7 +74,7 @@ function node(tag, text, cls = '') {
   return item
 }
 function render(id, items, empty, renderItem) {
-  const rows = items.map(item => {
+  const rows = items.map((item) => {
     const li = node('li', '')
     renderItem(li, item)
     return li
@@ -89,12 +99,13 @@ async function detail(id = networkId) {
   el('name').textContent = data.name
   render('keys', data.keys, 'No active keys', (li, item) => {
     const button = node('button', 'Revoke', 'link danger')
-    button.onclick = () => run(async () => {
-      if (!confirm('Stop new enrollments with “' + item.name + '”?')) return
-      await request('revokeKey', { keyId: item.id })
-      hideKey()
-      await detail()
-    })
+    button.onclick = () =>
+      run(async () => {
+        if (!confirm('Stop new enrollments with “' + item.name + '”?')) return
+        await request('revokeKey', { keyId: item.id })
+        hideKey()
+        await detail()
+      })
     const label = node('span', item.name)
     label.append(node('small', 'Key ID · ' + item.id.slice(-8)))
     li.append(label, button)
@@ -103,18 +114,19 @@ async function detail(id = networkId) {
     const label = node('span', item.name)
     label.append(node('small', (item.role === 'viewer' ? 'Viewer' : 'Desktop') + ' · ' + item.id))
     const button = node('button', 'Remove', 'link danger')
-    button.onclick = () => run(async () => {
-      if (!confirm('Disconnect “' + item.name + '” and remove it from this network?')) return
-      await request('revokeDevice', { deviceId: item.id })
-      await detail()
-    })
+    button.onclick = () =>
+      run(async () => {
+        if (!confirm('Disconnect “' + item.name + '” and remove it from this network?')) return
+        await request('revokeDevice', { deviceId: item.id })
+        await detail()
+      })
     li.append(label, button)
   })
   show('detail')
 }
 function onSubmit(id, task) {
   const form = el(id)
-  form.onsubmit = event => {
+  form.onsubmit = (event) => {
     event.preventDefault()
     const input = form.querySelector('input')
     const value = input.value.trim()
@@ -123,8 +135,8 @@ function onSubmit(id, task) {
     void run(() => task(value))
   }
 }
-onSubmit('create', async name => detail((await request('create', { name })).id))
-onSubmit('issue', async name => {
+onSubmit('create', async (name) => detail((await request('create', { name })).id))
+onSubmit('issue', async (name) => {
   if (!el('reveal').hidden && !confirm('Have you saved the previous key? It will be hidden.')) return
   const { key } = await request('issue', { name })
   hideKey()
@@ -133,30 +145,40 @@ onSubmit('issue', async name => {
   el('reveal').scrollIntoView({ block: 'nearest' })
   await detail()
 })
-el('rename').onclick = () => run(async () => {
-  const name = prompt('Network name', el('name').textContent)?.trim()
-  if (!name) return
-  await request('rename', { name })
-  await detail()
-})
-el('delete').onclick = () => run(async () => {
-  const name = el('name').textContent
-  const answer = prompt('All keys and devices will be revoked immediately. Type “' + name + '” to delete this network.')
-  if (answer === null) return
-  if (answer !== name) throw new Error('Network name did not match. Nothing was deleted.')
-  await request('delete', { confirm: answer })
-  await overview()
-})
+el('rename').onclick = () =>
+  run(async () => {
+    const name = prompt('Network name', el('name').textContent)?.trim()
+    if (!name) return
+    await request('rename', { name })
+    await detail()
+  })
+el('delete').onclick = () =>
+  run(async () => {
+    const name = el('name').textContent
+    const answer = prompt(
+      'All keys and devices will be revoked immediately. Type “' + name + '” to delete this network.'
+    )
+    if (answer === null) return
+    if (answer !== name) throw new Error('Network name did not match. Nothing was deleted.')
+    await request('delete', { confirm: answer })
+    await overview()
+  })
 el('back').onclick = () => run(overview)
 el('refresh').onclick = () => run(() => detail())
-el('copy').onclick = () => run(async () => {
-  await navigator.clipboard.writeText(el('value').textContent)
-  el('copy').textContent = 'Copied'
-})
+el('copy').onclick = () =>
+  run(async () => {
+    await navigator.clipboard.writeText(el('value').textContent)
+    el('copy').textContent = 'Copied'
+  })
 el('dismiss').onclick = hideKey
 el('lock').onclick = lock
 el('resume').onclick = () => location.reload()
 window.addEventListener('pagehide', lock)
 void run(async () => {
-  try { await overview() } catch (error) { lock(); throw error }
+  try {
+    await overview()
+  } catch (error) {
+    lock()
+    throw error
+  }
 })

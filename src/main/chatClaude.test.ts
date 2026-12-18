@@ -31,27 +31,44 @@ function record(type: string, content: unknown, props?: object): string {
 }
 
 it('reads only visible messages, commands and text results for this workspace and session', async () => {
-  writeFileSync(transcript, [
-    record('user', 'Check the build'),
-    record('assistant', [{ type: 'thinking', thinking: 'hidden' }, { type: 'text', text: 'Checking' },
-      { type: 'tool_use', name: 'Bash', input: { command: 'npm test', other: 'hidden' } }]),
-    record('user', [{ type: 'tool_result', is_error: true, content: [
-      { type: 'image', data: 'hidden' }, { type: 'text', text: 'Missing dependency' }
-    ] }]),
-    record('assistant', [{ type: 'tool_use', name: 'Edit', input: { file_path: 'file.ts', new_string: 'hidden' } }]),
-    record('user', [{ type: 'tool_result', content: 'updated' }]),
-    record('user', 'hidden', { cwd: dir }),
-    record('assistant', 'hidden', { sessionId: randomUUID() }),
-    record('assistant', 'hidden', { isSidechain: true }),
-    record('user', 'hidden', { isMeta: true }),
-    record('system', 'hidden'),
-    record('assistant', 'Ready'),
-    '{"type":"unfinished'
-  ].join(''))
+  writeFileSync(
+    transcript,
+    [
+      record('user', 'Check the build'),
+      record('assistant', [
+        { type: 'thinking', thinking: 'hidden' },
+        { type: 'text', text: 'Checking' },
+        { type: 'tool_use', name: 'Bash', input: { command: 'npm test', other: 'hidden' } }
+      ]),
+      record('user', [
+        {
+          type: 'tool_result',
+          is_error: true,
+          content: [
+            { type: 'image', data: 'hidden' },
+            { type: 'text', text: 'Missing dependency' }
+          ]
+        }
+      ]),
+      record('assistant', [{ type: 'tool_use', name: 'Edit', input: { file_path: 'file.ts', new_string: 'hidden' } }]),
+      record('user', [{ type: 'tool_result', content: 'updated' }]),
+      record('user', 'hidden', { cwd: dir }),
+      record('assistant', 'hidden', { sessionId: randomUUID() }),
+      record('assistant', 'hidden', { isSidechain: true }),
+      record('user', 'hidden', { isMeta: true }),
+      record('system', 'hidden'),
+      record('assistant', 'Ready'),
+      '{"type":"unfinished'
+    ].join('')
+  )
   expect((await readClaudeHistory(cwd, id, undefined, signal, transcript)).events).toEqual([
-    { kind: 'user', text: 'Check the build' }, { kind: 'assistant', text: 'Checking' },
-    { kind: 'tool', text: 'Bash · npm test' }, { kind: 'result', text: 'Error: Missing dependency' },
-    { kind: 'tool', text: 'Edit · file.ts' }, { kind: 'result', text: 'updated' }, { kind: 'assistant', text: 'Ready' }
+    { kind: 'user', text: 'Check the build' },
+    { kind: 'assistant', text: 'Checking' },
+    { kind: 'tool', text: 'Bash · npm test' },
+    { kind: 'result', text: 'Error: Missing dependency' },
+    { kind: 'tool', text: 'Edit · file.ts' },
+    { kind: 'result', text: 'updated' },
+    { kind: 'assistant', text: 'Ready' }
   ])
 })
 

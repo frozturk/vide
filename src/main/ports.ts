@@ -74,8 +74,17 @@ export async function listLocalServers(): Promise<LocalServer[]> {
     run('ps', ['-o', 'pid=,etime=,args=', '-p', pids]).then((out) => parseProcesses(out, Date.now()))
   ])
   return servers
-    .map((s) => ({ ...s, cwd: cwds.get(s.pid) ?? null, args: processes.get(s.pid)?.args ?? s.command, startedAt: processes.get(s.pid)?.startedAt ?? null }))
-    .sort((a, b) => Number(b.command === 'node') - Number(a.command === 'node') || Math.min(...a.ports.map((p) => p.port)) - Math.min(...b.ports.map((p) => p.port)))
+    .map((s) => ({
+      ...s,
+      cwd: cwds.get(s.pid) ?? null,
+      args: processes.get(s.pid)?.args ?? s.command,
+      startedAt: processes.get(s.pid)?.startedAt ?? null
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.command === 'node') - Number(a.command === 'node') ||
+        Math.min(...a.ports.map((p) => p.port)) - Math.min(...b.ports.map((p) => p.port))
+    )
 }
 
 export function killLocalServer(pid: number, force: boolean): void {

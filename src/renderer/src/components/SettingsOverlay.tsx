@@ -57,7 +57,9 @@ function SettingsInner(): React.JSX.Element {
         style={{ marginTop: 'var(--toolbar-h)' }}
       >
         <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
-          <span className="truncate text-base font-semibold text-zinc-100">Settings{remoteName && ' · ' + remoteName}</span>
+          <span className="truncate text-base font-semibold text-zinc-100">
+            Settings{remoteName && ' · ' + remoteName}
+          </span>
           <button
             onClick={close}
             className="rounded-lg px-2 py-1 text-sm text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-300"
@@ -86,12 +88,20 @@ function SettingsInner(): React.JSX.Element {
 
           {runtime.canManageDevices && <RemoteAccess />}
 
-          <AgentProviders kinds={draft.agentKinds} change={kinds => setField('agentKinds', kinds)} />
+          <AgentProviders kinds={draft.agentKinds} change={(kinds) => setField('agentKinds', kinds)} />
         </div>
 
         <div className="flex items-center justify-between border-t border-zinc-800 px-6 py-4">
           <span className="text-xs text-zinc-600">
-            {failure ? <span role="alert" className="text-red-400">{failure}</span> : saved ? <span className="text-emerald-400">Saved!</span> : 'Changes apply to new agents'}
+            {failure ? (
+              <span role="alert" className="text-red-400">
+                {failure}
+              </span>
+            ) : saved ? (
+              <span className="text-emerald-400">Saved!</span>
+            ) : (
+              'Changes apply to new agents'
+            )}
           </span>
           <div className="flex gap-2">
             <button
@@ -116,7 +126,7 @@ function SettingsInner(): React.JSX.Element {
 
 function AgentProviders({ kinds, change }: { kinds: AgentKind[]; change(kinds: AgentKind[]): void }) {
   function updateKind(index: number, patch: Partial<AgentKind>) {
-    change(kinds.map((kind, i) => i === index ? { ...kind, ...patch } : kind))
+    change(kinds.map((kind, i) => (i === index ? { ...kind, ...patch } : kind)))
   }
 
   function addKind() {
@@ -207,83 +217,192 @@ function RemoteAccess(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let cancelled = false
-    const load = () => window.vide.webInfo().then(next => { if (!cancelled) setInfo(next) }).catch(() => {})
+    const load = () =>
+      window.vide
+        .webInfo()
+        .then((next) => {
+          if (!cancelled) setInfo(next)
+        })
+        .catch(() => {})
     void load()
     const timer = setInterval(load, 1500)
-    return () => { cancelled = true; clearInterval(timer) }
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
   }, [])
 
   async function run(task: () => Promise<WebInfo>) {
     setBusy(true)
     setError('')
-    try { setInfo(await task()) }
-    catch (e) { setError(e instanceof Error ? e.message.replace(/^.*Error: /, '') : 'Could not reach the relay.') }
-    finally { setBusy(false) }
+    try {
+      setInfo(await task())
+    } catch (e) {
+      setError(e instanceof Error ? e.message.replace(/^.*Error: /, '') : 'Could not reach the relay.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const pending = info.state === 'pending'
   const online = info.state === 'online'
   const action = 'rounded-lg bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-40'
-  return <section className="mb-6">
-    <h3 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">Remote access</h3>
-    <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
-      {info.state === 'loading' ? <p className="text-sm">Loading…</p> : !info.id ? <>
-        <p className="mb-3 text-xs leading-relaxed text-zinc-400">Enter your Vide relay URL. Finish enrollment in your default browser. Access starts off for every device.</p>
-        <div className="flex items-center gap-2">
-          <input type="url" aria-label="Relay URL" className={inputCls} placeholder="https://vide.example.com" value={url}
-            onChange={(e) => setUrl(e.target.value)} />
-          <button className={action} disabled={busy || !url.trim()} onClick={() => void run(() => window.vide.webEnroll(url.trim()))}>Enroll</button>
-        </div>
-      </> : pending ? <>
-        <p className="text-sm text-zinc-300">Enter this code on {info.base} within five minutes.</p>
-        <div className="my-3 select-all font-mono text-2xl tracking-widest">{info.code}</div>
-        <div className="flex items-center justify-between text-xs">
-          <button className="text-sky-400" onClick={() => void window.vide.openExternal(info.base + '/activate#' + info.id)}>Reopen browser</button>
-          <button disabled={busy} onClick={() => void run(() => window.vide.webLeave())}>Cancel enrollment</button>
-        </div>
-      </> : <>
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="truncate">{info.base}</span>
-          <span className={online ? 'text-emerald-400' : 'text-amber-400'}>{online ? 'Connected' : info.state === 'revoked' ? 'Revoked' : info.error ? 'Unavailable' : 'Connecting…'}</span>
-        </div>
-        <p className="mt-1 text-xs text-zinc-500">This computer · <code className="select-all">{info.id}</code></p>
-        {info.state !== 'revoked' && <>
-          <h4 className="mt-4 border-t border-zinc-800 pt-3 text-sm font-medium">Devices allowed to control this computer</h4>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-400">Allow a device to start pairing. Compare codes on both devices before granting shell and chat access. Access is one-way.</p>
-          {online && machines.length < 2 && <p className="mt-3 text-xs text-zinc-500">Open the relay URL on your phone or enroll another desktop to see it here.</p>}
-          {machines.filter((m) => m.id !== 'local').map(m => <div key={m.id}><label className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg bg-zinc-900 px-3 py-2">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{m.name} <span className="text-xs text-zinc-500">{m.role === 'viewer' ? 'Viewer' : m.status === 'offline' && !Object.keys(m.links ?? {}).length ? 'Offline' : 'Desktop'}</span></span>
-              <code className="block truncate text-xs text-zinc-500">{m.id}</code>
-            </span>
-            <span className="text-xs text-zinc-400">{m.allowed ? 'Allowed' : 'Allow'}</span>
-            <input type="checkbox" checked={!!m.allowed} aria-label={'Allow access from ' + m.name}
-              onChange={(e) => {
-                setError('')
-                void window.machines?.allow(m.id, e.target.checked).catch(() => setError('Could not save access. Try again.'))
-              }} />
-          </label>
-          {Object.entries(m.links ?? {}).map(([route, link]) => <PairDevice key={route} link={link}
-            confirm={() => void window.machines?.pair(route, 'confirm', link.code)}
-            reject={() => void window.machines?.pair(route, 'reject')}
-            retry={() => void window.machines?.pair(route, 'retry')} />)}
-          </div>)}
-        </>}
-        <div className="mt-4 flex justify-end text-xs">
-          <button className="text-red-400" disabled={busy} onClick={() => {
-            if (confirm('Disconnect this computer and remove its enrollment?')) void run(() => window.vide.webLeave())
-          }}>Disconnect</button>
-        </div>
-      </>}
-      {(error || info.error) && <p role="alert" className="mt-2 text-xs text-red-400">{error || info.error}</p>}
-    </div>
-  </section>
+  return (
+    <section className="mb-6">
+      <h3 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">Remote access</h3>
+      <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
+        {info.state === 'loading' ? (
+          <p className="text-sm">Loading…</p>
+        ) : !info.id ? (
+          <>
+            <p className="mb-3 text-xs leading-relaxed text-zinc-400">
+              Enter your Vide relay URL. Finish enrollment in your default browser. Access starts off for every device.
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                aria-label="Relay URL"
+                className={inputCls}
+                placeholder="https://vide.example.com"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              <button
+                className={action}
+                disabled={busy || !url.trim()}
+                onClick={() => void run(() => window.vide.webEnroll(url.trim()))}
+              >
+                Enroll
+              </button>
+            </div>
+          </>
+        ) : pending ? (
+          <>
+            <p className="text-sm text-zinc-300">Enter this code on {info.base} within five minutes.</p>
+            <div className="my-3 select-all font-mono text-2xl tracking-widest">{info.code}</div>
+            <div className="flex items-center justify-between text-xs">
+              <button
+                className="text-sky-400"
+                onClick={() => void window.vide.openExternal(info.base + '/activate#' + info.id)}
+              >
+                Reopen browser
+              </button>
+              <button disabled={busy} onClick={() => void run(() => window.vide.webLeave())}>
+                Cancel enrollment
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="truncate">{info.base}</span>
+              <span className={online ? 'text-emerald-400' : 'text-amber-400'}>
+                {online
+                  ? 'Connected'
+                  : info.state === 'revoked'
+                    ? 'Revoked'
+                    : info.error
+                      ? 'Unavailable'
+                      : 'Connecting…'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              This computer · <code className="select-all">{info.id}</code>
+            </p>
+            {info.state !== 'revoked' && (
+              <>
+                <h4 className="mt-4 border-t border-zinc-800 pt-3 text-sm font-medium">
+                  Devices allowed to control this computer
+                </h4>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  Allow a device to start pairing. Compare codes on both devices before granting shell and chat access.
+                  Access is one-way.
+                </p>
+                {online && machines.length < 2 && (
+                  <p className="mt-3 text-xs text-zinc-500">
+                    Open the relay URL on your phone or enroll another desktop to see it here.
+                  </p>
+                )}
+                {machines
+                  .filter((m) => m.id !== 'local')
+                  .map((m) => (
+                    <div key={m.id}>
+                      <label className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg bg-zinc-900 px-3 py-2">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm">
+                            {m.name}{' '}
+                            <span className="text-xs text-zinc-500">
+                              {m.role === 'viewer'
+                                ? 'Viewer'
+                                : m.status === 'offline' && !Object.keys(m.links ?? {}).length
+                                  ? 'Offline'
+                                  : 'Desktop'}
+                            </span>
+                          </span>
+                          <code className="block truncate text-xs text-zinc-500">{m.id}</code>
+                        </span>
+                        <span className="text-xs text-zinc-400">{m.allowed ? 'Allowed' : 'Allow'}</span>
+                        <input
+                          type="checkbox"
+                          checked={!!m.allowed}
+                          aria-label={'Allow access from ' + m.name}
+                          onChange={(e) => {
+                            setError('')
+                            void window.machines
+                              ?.allow(m.id, e.target.checked)
+                              .catch(() => setError('Could not save access. Try again.'))
+                          }}
+                        />
+                      </label>
+                      {Object.entries(m.links ?? {}).map(([route, link]) => (
+                        <PairDevice
+                          key={route}
+                          link={link}
+                          confirm={() => void window.machines?.pair(route, 'confirm', link.code)}
+                          reject={() => void window.machines?.pair(route, 'reject')}
+                          retry={() => void window.machines?.pair(route, 'retry')}
+                        />
+                      ))}
+                    </div>
+                  ))}
+              </>
+            )}
+            <div className="mt-4 flex justify-end text-xs">
+              <button
+                className="text-red-400"
+                disabled={busy}
+                onClick={() => {
+                  if (confirm('Disconnect this computer and remove its enrollment?'))
+                    void run(() => window.vide.webLeave())
+                }}
+              >
+                Disconnect
+              </button>
+            </div>
+          </>
+        )}
+        {(error || info.error) && (
+          <p role="alert" className="mt-2 text-xs text-red-400">
+            {error || info.error}
+          </p>
+        )}
+      </div>
+    </section>
+  )
 }
 
 const inputCls =
   'w-full rounded-lg border border-zinc-700 bg-zinc-800/50 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none focus:ring-1 focus:ring-zinc-600'
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }): React.JSX.Element {
+function Field({
+  label,
+  hint,
+  children
+}: {
+  label: string
+  hint?: string
+  children: React.ReactNode
+}): React.JSX.Element {
   return (
     <label className="block">
       <div className="mb-1 text-xs font-medium text-zinc-400">{label}</div>

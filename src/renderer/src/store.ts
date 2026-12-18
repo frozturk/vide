@@ -87,7 +87,10 @@ export const useStore = create<VideStore>(() => ({
   titles: {},
   panel: 'closed',
   panelPinned: localStorage.getItem('panelPinned') === '1',
-  panelWidth: Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, Number(localStorage.getItem('panelWidth')) || PANEL_WIDTH)),
+  panelWidth: Math.min(
+    PANEL_MAX_WIDTH,
+    Math.max(PANEL_MIN_WIDTH, Number(localStorage.getItem('panelWidth')) || PANEL_WIDTH)
+  ),
   overlay: 'none',
   dialog: null,
   recentDirs: [],
@@ -115,8 +118,10 @@ compactQuery.addEventListener('change', (e) => useStore.setState({ compact: e.ma
 
 export function selectedWorkerTab(s: VideStore) {
   if (s.selectedId) return undefined
-  return s.workerTabs.find((w) => w.workspaceId === s.selectedWorkspaceId && w.agentId === s.selectedWorkerId)
-    ?? s.workerTabs.find((w) => w.workspaceId === s.selectedWorkspaceId)
+  return (
+    s.workerTabs.find((w) => w.workspaceId === s.selectedWorkspaceId && w.agentId === s.selectedWorkerId) ??
+    s.workerTabs.find((w) => w.workspaceId === s.selectedWorkspaceId)
+  )
 }
 
 export function selectedAgent(s: VideStore): Agent | null {
@@ -129,7 +134,7 @@ export function selectedWorkspace(s: VideStore): Workspace | null {
 
 export function selectedProject(s: VideStore): Project | null {
   const workspace = selectedWorkspace(s)
-  return workspace ? s.projects.find((p) => p.id === workspace.projectId) ?? null : null
+  return workspace ? (s.projects.find((p) => p.id === workspace.projectId) ?? null) : null
 }
 
 export function kindOf(s: VideStore, agent: Agent) {

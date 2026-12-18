@@ -14,7 +14,12 @@ let state: PersistedState
 let workers: Workers
 const changed = vi.fn()
 const run = vi.fn<(turn: ChatTurn) => Promise<void>>()
-const create = () => new ChatService(join(dir, 'history'), join(dir, 'scratch'), workers, changed, { name: 'Test', run, models: async () => [] })
+const create = () =>
+  new ChatService(join(dir, 'history'), join(dir, 'scratch'), workers, changed, {
+    name: 'Test',
+    run,
+    models: async () => []
+  })
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'vide-chat-'))
@@ -23,7 +28,14 @@ beforeEach(() => {
   state = {
     version: 2,
     projects: ['one', 'two'].map((id) => ({ id, name: id, rootPath: join(dir, id), createdAt: 0, lastOpenedAt: 0 })),
-    workspaces: ['one', 'two'].map((id) => ({ id, name: 'Main', path: join(dir, id), kind: 'main', projectId: id, createdAt: 0 })),
+    workspaces: ['one', 'two'].map((id) => ({
+      id,
+      name: 'Main',
+      path: join(dir, id),
+      kind: 'main',
+      projectId: id,
+      createdAt: 0
+    })),
     agents: ['one', 'two'].map((id) => ({ id, kindId: 'codex', workspaceId: id, cwd: join(dir, id) }))
   }
   workers = {
@@ -32,7 +44,7 @@ beforeEach(() => {
     terminal: vi.fn(async () => ({ lines: ['test output'], clipped: false })),
     state: async () => state,
     saveReferences: vi.fn((workspace, references) => {
-      state.workspaces = state.workspaces.map((w) => w === workspace ? { ...w, references } : w)
+      state.workspaces = state.workspaces.map((w) => (w === workspace ? { ...w, references } : w))
     }),
     kinds: () => [{ id: 'codex', name: 'Codex', color: '', command: 'codex --no-daemon {prompt}' }],
     describe: () => ({ state: 'idle' }),
@@ -61,7 +73,9 @@ it('lazily starts independent chats, merges streamed text and restores the corre
   service = create()
   await service.send('one', 'follow-up')
   expect(run.mock.calls.map(([t]) => [t.cwd, t.threadId])).toEqual([
-    [join(dir, 'scratch'), undefined], [join(dir, 'one'), undefined], [join(dir, 'one'), 'thread-' + join(dir, 'one')]
+    [join(dir, 'scratch'), undefined],
+    [join(dir, 'one'), undefined],
+    [join(dir, 'one'), 'thread-' + join(dir, 'one')]
   ])
   expect((await service.get('all')).messages.map((m) => m.text)).toEqual(['global', 'Hi!'])
   expect((await service.get('one')).messages.map((m) => m.text)).toEqual(['project', 'Hi!', 'follow-up', 'Hi!'])
@@ -201,13 +215,15 @@ it('waits for the whole group, ignores stale replies and summarizes once without
   for (const id of ['one', 'two']) {
     await call('vide_send', { agentId: id, prompt: 'Check the build' })
   }
-  const inventory = await call('vide_list', {}) as { workspaces: { agents: { reply?: string; runStatus?: string }[] }[] }
+  const inventory = (await call('vide_list', {})) as {
+    workspaces: { agents: { reply?: string; runStatus?: string }[] }[]
+  }
   expect(inventory.workspaces[0].agents[0].reply).toBeUndefined()
   expect(inventory.workspaces[0].agents[0].runStatus).toBe('starting')
   service.stop('all')
   await service.tick()
   expect((await service.get('all')).jobs.map((j) => j.status)).toEqual(['starting', 'starting'])
-  workers.describe = (a) => a.id === 'one' ? { state: 'waiting' } : { state: 'idle', reply: 'built', replyAt: 9 }
+  workers.describe = (a) => (a.id === 'one' ? { state: 'waiting' } : { state: 'idle', reply: 'built', replyAt: 9 })
   await service.tick()
   expect(run).toHaveBeenCalledTimes(1)
   expect((await service.get('all')).jobs.map((j) => j.status)).toEqual(['waiting', 'finished'])
@@ -270,8 +286,12 @@ it('routes worker questions separately from the coordinator and restores a nativ
 })
 
 it('validates attachments and keeps only file names in the local transcript', async () => {
-  await expect(service.send('all', 'file', {}, [{ type: 'image', data: 'file:///test', name: 'bad' }])).rejects.toThrow('attachment')
-  await expect(service.send('all', 'file', {}, [{ type: 'text', data: 'a'.repeat(65000), name: 'large' }])).rejects.toThrow()
+  await expect(service.send('all', 'file', {}, [{ type: 'image', data: 'file:///test', name: 'bad' }])).rejects.toThrow(
+    'attachment'
+  )
+  await expect(
+    service.send('all', 'file', {}, [{ type: 'text', data: 'a'.repeat(65000), name: 'large' }])
+  ).rejects.toThrow()
   const file = { type: 'text' as const, data: 'contents', name: 'test.txt' }
   await service.send('all', 'explain', { model: 'example-model', effort: 'low' }, [file])
   expect(run.mock.calls[0][0].attachments).toEqual([file])
@@ -293,7 +313,10 @@ it('does not relaunch interrupted chat workers and exposes progress to All proje
   const global = pendingTurn()
   await service.send('all', 'progress')
   const other = await global
-  const result = await other.call('vide_list', {}) as { localDayStart: number; workspaces: { agents: { external: boolean; replyAt: number; reply: string }[] }[] }
+  const result = (await other.call('vide_list', {})) as {
+    localDayStart: number
+    workspaces: { agents: { external: boolean; replyAt: number; reply: string }[] }[]
+  }
   const external = result.workspaces[0].agents.find((a) => a.external)!
   expect(external).toMatchObject({ runStatus: 'busy', replyTruncated: true })
   expect(external.reply).toHaveLength(280)
@@ -313,7 +336,12 @@ it('does not relaunch interrupted chat workers and exposes progress to All proje
 
 it('delivers follow-ups in order, preserves settings and never persists queued file bodies', async () => {
   let finish!: () => void
-  run.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  run.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
   await service.send('one', 'start')
   const file = { type: 'text' as const, data: 'file body', name: 'file.txt' }
   await service.send('one', 'second', { model: 'next' }, [file], 'queue')
@@ -356,7 +384,12 @@ it('continues the same Codex thread on a worker card and back in the terminal', 
   expect(workers.transfer).not.toHaveBeenCalled()
   await service.switchMode('one', 'one', 'chat')
   const snap = await service.get('one')
-  expect(snap.jobs[0]).toMatchObject({ native: true, resumable: true, task: 'previous task', reply: 'previous response' })
+  expect(snap.jobs[0]).toMatchObject({
+    native: true,
+    resumable: true,
+    task: 'previous task',
+    reply: 'previous response'
+  })
   expect(snap.jobs[0]).not.toHaveProperty('threadId')
   const started = pendingTurn()
   await service.workerSend('one', 'one', 'continue')
@@ -380,10 +413,15 @@ it('cross-checks scoped workspaces, labels tentative matches and includes local 
   const turn = await started
   expect(turn.instructions).toContain('always cross-check vide_list')
   const query = () => turn.call('vide_list', { references: [ref] }) as Promise<{ workspaces: unknown[] }>
-  expect((await query()).workspaces).toMatchObject([{
-    workspaceLink: '#workspace/one', diffLink: '#diff/one', references: [],
-    matches: [{ id: 'APP-3', match: 'possible' }], agents: [{ link: '#agent/one' }]
-  }])
+  expect((await query()).workspaces).toMatchObject([
+    {
+      workspaceLink: '#workspace/one',
+      diffLink: '#diff/one',
+      references: [],
+      matches: [{ id: 'APP-3', match: 'possible' }],
+      agents: [{ link: '#agent/one' }]
+    }
+  ])
   expect(state.workspaces[0].references).toBeUndefined()
   state.workspaces[0].references = [ref]
   expect((await query()).workspaces).toMatchObject([{ references: [ref], matches: [{ match: 'linked' }] }])
@@ -395,7 +433,13 @@ it('links and unlinks scoped references directly and records the stored details'
   await service.send('one', 'Link the PR')
   const turn = await started
   const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
-  const pr = { provider: 'github', id: 'a/b#4', type: 'pr', title: 'Fix sidebar', url: 'https://example.test/a/b/pull/4' }
+  const pr = {
+    provider: 'github',
+    id: 'a/b#4',
+    type: 'pr',
+    title: 'Fix sidebar',
+    url: 'https://example.test/a/b/pull/4'
+  }
   state.workspaces[0].references = [issue]
   const args = { action: 'link', workspaceId: 'one', references: [pr, pr, issue] }
   await expect(turn.call('vide_link', { ...args, workspaceId: 'two' })).rejects.toThrow('unavailable')
@@ -409,7 +453,8 @@ it('links and unlinks scoped references directly and records the stored details'
   expect(link?.detail).not.toContain(issue.url)
   expect(await turn.call('vide_link', args)).toMatchObject({ changed: false })
   expect(await turn.call('vide_list', { references: [pr] })).toMatchObject({
-    projects: [{ repository: null }], workspaces: [{ git: null, references: [issue, pr], matches: [{ match: 'linked' }] }]
+    projects: [{ repository: null }],
+    workspaces: [{ git: null, references: [issue, pr], matches: [{ match: 'linked' }] }]
   })
   await turn.call('vide_link', { ...args, action: 'unlink', references: [{ ...pr, title: 'Different title' }] })
   const snapshot = await service.get('one')
@@ -421,37 +466,45 @@ it('links and unlinks scoped references directly and records the stored details'
   service.stop('one')
 })
 
-it.runIf(process.platform !== 'win32')('keeps script approvals and logs in the requesting chat until a successful retry', async () => {
-  const started = pendingTurn()
-  await service.send('one', 'Start a task', { native: false })
-  const { call } = await started
-  mkdirSync(join(dir, '.vide'))
-  writeFileSync(join(dir, '.vide/config.json'), JSON.stringify({ scripts: {
-    setup: 'if [ ! -e ready ]; then touch ready; echo private-output; exit 1; fi'
-  } }))
-  vi.mocked(workers.start).mockImplementationOnce(async (_req, _prompt, _owner, chat) => {
-    const run = await prepareScript('setup', dir, 'fix', '/bin/sh', 'desktop', chat)
-    await run(dir)
-    return { workspace: state.workspaces[0], agent: state.agents[0] }
-  })
-  const task = call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix it' })
-  await vi.waitFor(() => expect(service.pending().one).toBe(1))
-  const approval = (await service.get('one')).approvals[0]
-  expect(approval.script).toBe('approve')
-  await expect(service.decide('one', approval.id, true)).rejects.toThrow('Invalid response')
-  await service.decide('one', approval.id, 'run')
-  await vi.waitFor(() => expect(service.pending().one).toBe(1))
-  const retry = (await service.get('one')).approvals[0]
-  expect(retry.text).toContain('private-output')
-  expect((await service.get('one')).jobs).toHaveLength(0)
-  expect((await service.get('all')).approvals).toHaveLength(0)
-  await service.decide('one', retry.id, 'retry')
-  expect(JSON.stringify(await task)).not.toContain('private-output')
-  const result = await service.get('one')
-  expect(result.jobs).toHaveLength(1)
-  expect(JSON.stringify(result.messages)).not.toContain('private-output')
-  service.stop('one')
-})
+it.runIf(process.platform !== 'win32')(
+  'keeps script approvals and logs in the requesting chat until a successful retry',
+  async () => {
+    const started = pendingTurn()
+    await service.send('one', 'Start a task', { native: false })
+    const { call } = await started
+    mkdirSync(join(dir, '.vide'))
+    writeFileSync(
+      join(dir, '.vide/config.json'),
+      JSON.stringify({
+        scripts: {
+          setup: 'if [ ! -e ready ]; then touch ready; echo private-output; exit 1; fi'
+        }
+      })
+    )
+    vi.mocked(workers.start).mockImplementationOnce(async (_req, _prompt, _owner, chat) => {
+      const run = await prepareScript('setup', dir, 'fix', '/bin/sh', 'desktop', chat)
+      await run(dir)
+      return { workspace: state.workspaces[0], agent: state.agents[0] }
+    })
+    const task = call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix it' })
+    await vi.waitFor(() => expect(service.pending().one).toBe(1))
+    const approval = (await service.get('one')).approvals[0]
+    expect(approval.script).toBe('approve')
+    await expect(service.decide('one', approval.id, true)).rejects.toThrow('Invalid response')
+    await service.decide('one', approval.id, 'run')
+    await vi.waitFor(() => expect(service.pending().one).toBe(1))
+    const retry = (await service.get('one')).approvals[0]
+    expect(retry.text).toContain('private-output')
+    expect((await service.get('one')).jobs).toHaveLength(0)
+    expect((await service.get('all')).approvals).toHaveLength(0)
+    await service.decide('one', retry.id, 'retry')
+    expect(JSON.stringify(await task)).not.toContain('private-output')
+    const result = await service.get('one')
+    expect(result.jobs).toHaveLength(1)
+    expect(JSON.stringify(result.messages)).not.toContain('private-output')
+    service.stop('one')
+  }
+)
 
 it('shows task references and duplicate links before creating the workspace', async () => {
   const started = pendingTurn()
@@ -464,7 +517,12 @@ it('shows task references and duplicate links before creating the workspace', as
   await call('vide_start', req)
   const warning = (await service.get('one')).messages.find((m) => m.text.includes('Already linked to Main'))
   expect(warning?.detail).toContain(ref.url)
-  expect(workers.start).toHaveBeenCalledWith(expect.objectContaining({ references: [ref] }), req.prompt + '\n\n' + ref.url, undefined, expect.objectContaining({ ask: expect.any(Function) }))
+  expect(workers.start).toHaveBeenCalledWith(
+    expect.objectContaining({ references: [ref] }),
+    req.prompt + '\n\n' + ref.url,
+    undefined,
+    expect.objectContaining({ ask: expect.any(Function) })
+  )
   service.stop('one')
 })
 
@@ -491,7 +549,7 @@ it('pages scoped terminal output from one snapshot and rejects stale or cross-ag
   vi.mocked(workers.terminal).mockResolvedValueOnce({ lines: ['first', 'second', 'last'], clipped: true })
   const read = (agentId: string, before?: string, limit = 2) => turn.call('vide_terminal', { agentId, limit, before })
   await expect(read('one', undefined, 241)).rejects.toThrow('limit')
-  const page = await read('one') as { nextBefore: string }
+  const page = (await read('one')) as { nextBefore: string }
   expect(page).toMatchObject({ text: 'second\nlast', clipped: true })
   expect(page.nextBefore).toBeTruthy()
   await expect(read('two', page.nextBefore)).rejects.toThrow('expired')
@@ -515,26 +573,45 @@ it('only reads agents in scope and binds Codex pagination to the recorded thread
   expect(workers.terminal).not.toHaveBeenCalled()
   const events = ['request', 'output', 'answer'].map((text) => ({ kind: 'assistant', text }))
   vi.mocked(workers.history).mockResolvedValueOnce({ events: [...events], cursor: 'provider-cursor' })
-  const page = await call('vide_read', { agentId: 'one', threadId: 'untrusted', limit: 2 }) as { nextBefore: string }
+  const page = (await call('vide_read', { agentId: 'one', threadId: 'untrusted', limit: 2 })) as { nextBefore: string }
   expect(page).toMatchObject({ events: events.slice(-2) })
   expect(workers.history).toHaveBeenCalledWith(state.agents[0], 'terminal-thread', undefined, expect.any(AbortSignal))
   expect(JSON.stringify(page)).not.toContain('provider-cursor')
-  const older = await call('vide_read', { agentId: 'one', before: page.nextBefore }) as { nextBefore: string }
+  const older = (await call('vide_read', { agentId: 'one', before: page.nextBefore })) as { nextBefore: string }
   expect(older).toMatchObject({ events: [events[0]] })
   vi.mocked(workers.readTarget).mockReturnValueOnce({ native: false, threadId: 'new-thread' })
   await expect(call('vide_read', { agentId: 'one', before: older.nextBefore })).rejects.toThrow('expired')
   await call('vide_read', { agentId: 'one', before: older.nextBefore })
-  expect(workers.history).toHaveBeenLastCalledWith(state.agents[0], 'terminal-thread', 'provider-cursor', expect.any(AbortSignal))
+  expect(workers.history).toHaveBeenLastCalledWith(
+    state.agents[0],
+    'terminal-thread',
+    'provider-cursor',
+    expect.any(AbortSignal)
+  )
   expect(workers.history).toHaveBeenCalledTimes(2)
 })
 
 it('restores saved worker cards and launch preferences and reads managed history across scopes', async () => {
   mkdirSync(join(dir, 'history'))
   const job = {
-    agentId: 'managed', workspaceId: 'one', name: 'Main', kindId: 'codex', native: true,
-    status: 'finished', threadId: 'managed-thread', task: 'fix branch', reply: 'done'
+    agentId: 'managed',
+    workspaceId: 'one',
+    name: 'Main',
+    kindId: 'codex',
+    native: true,
+    status: 'finished',
+    threadId: 'managed-thread',
+    task: 'fix branch',
+    reply: 'done'
   }
-  writeFileSync(join(dir, 'history/one.json'), JSON.stringify({ settings: { native: true, model: 'saved' }, messages: [{ role: 'user', text: 'old request' }], jobs: [job] }))
+  writeFileSync(
+    join(dir, 'history/one.json'),
+    JSON.stringify({
+      settings: { native: true, model: 'saved' },
+      messages: [{ role: 'user', text: 'old request' }],
+      jobs: [job]
+    })
+  )
   const snapshot = await service.get('one')
   expect(snapshot.messages[0].text).toBe('old request')
   expect(snapshot.jobs[0].task).toBe(job.task)
@@ -549,11 +626,21 @@ it('restores saved worker cards and launch preferences and reads managed history
     expect(turn.threadId).toBeUndefined()
     turn.started('coordinator-' + scope)
     await expect(turn.call('vide_terminal', { agentId: job.agentId })).rejects.toThrow('no terminal')
-    const first = await turn.call('vide_read', { agentId: job.agentId }) as { events: { text: string }[]; nextBefore: string }
+    const first = (await turn.call('vide_read', { agentId: job.agentId })) as {
+      events: { text: string }[]
+      nextBefore: string
+    }
     expect(first.events[0].text).toHaveLength(24000)
-    const second = await turn.call('vide_read', { agentId: job.agentId, before: first.nextBefore }) as { events: { text: string }[] }
+    const second = (await turn.call('vide_read', { agentId: job.agentId, before: first.nextBefore })) as {
+      events: { text: string }[]
+    }
     expect(second.events[0].text + first.events[0].text).toBe(long)
-    expect(workers.history).toHaveBeenLastCalledWith(expect.objectContaining({ id: job.agentId, cwd: state.workspaces[0].path }), job.threadId, undefined, expect.any(AbortSignal))
+    expect(workers.history).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: job.agentId, cwd: state.workspaces[0].path }),
+      job.threadId,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(JSON.stringify(await service.get(scope))).not.toContain('a'.repeat(50))
     service.stop(scope)
   }
@@ -580,7 +667,10 @@ it('routes Claude history to its bound session and supports terminal output when
   await expect(call('vide_terminal', { agentId: 'one' })).resolves.toMatchObject({ text: 'test output' })
   const events = [{ kind: 'assistant', text: 'Please choose a branch' }]
   vi.mocked(workers.history).mockResolvedValueOnce({ events: [...events] })
-  await expect(call('vide_read', { agentId: 'one', path: 'ignored' })).resolves.toMatchObject({ source: 'claude', events })
+  await expect(call('vide_read', { agentId: 'one', path: 'ignored' })).resolves.toMatchObject({
+    source: 'claude',
+    events
+  })
   expect(workers.history).toHaveBeenCalledWith(state.agents[0], 'terminal-thread', undefined, expect.any(AbortSignal))
   expect(workers.send).not.toHaveBeenCalled()
 })
@@ -593,13 +683,16 @@ it('opens a scoped worker tab with paged history and closes it on terminal hando
   await service.switchMode('one', 'one', 'chat')
   expect((await service.get('one')).messages.at(-1)).toMatchObject({ workerEvent: 'switched', agentId: 'one' })
   const tabs = service.workerTabs()
-  expect(tabs).toEqual([expect.objectContaining({ scope: 'one', agentId: 'one', workspaceId: 'one', title: 'inspect plan', status: 'idle' })])
+  expect(tabs).toEqual([
+    expect.objectContaining({ scope: 'one', agentId: 'one', workspaceId: 'one', title: 'inspect plan', status: 'idle' })
+  ])
   expect(tabs[0]).not.toHaveProperty('threadId')
   expect(changed.mock.calls.at(-1)?.[0].workers).toEqual(tabs)
   await expect(service.workerHistory('two', 'one')).rejects.toThrow()
   await expect(service.workerHistory('all', 'one')).rejects.toThrow()
   expect(workers.history).not.toHaveBeenCalled()
-  vi.mocked(workers.history).mockResolvedValueOnce({ events: [{ kind: 'assistant', text: 'ready' }], cursor: 'private' })
+  vi.mocked(workers.history)
+    .mockResolvedValueOnce({ events: [{ kind: 'assistant', text: 'ready' }], cursor: 'private' })
     .mockResolvedValueOnce({ events: [{ kind: 'command', text: 'npm test' }] })
   const page = await service.workerHistory('one', 'one')
   expect(page.events[0].text).toBe('ready')

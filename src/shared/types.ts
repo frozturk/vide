@@ -155,9 +155,7 @@ export interface DiffFile {
 }
 
 export type DiffResult =
-  | { kind: 'no-repo' }
-  | { kind: 'error'; message: string }
-  | { kind: 'ok'; files: DiffFile[]; truncated: number }
+  { kind: 'no-repo' } | { kind: 'error'; message: string } | { kind: 'ok'; files: DiffFile[]; truncated: number }
 
 export interface GitCommit {
   sha: string
@@ -183,8 +181,18 @@ export interface BrowserTab {
   error: string | null
   viewport: { width: number; height: number } | null
 }
-export interface BrowserSnapshot { tabs: BrowserTab[]; active: Record<string, string> }
-export interface BrowserLayout { workspaceId: string | null; visible: boolean; x: number; y: number; width: number; height: number }
+export interface BrowserSnapshot {
+  tabs: BrowserTab[]
+  active: Record<string, string>
+}
+export interface BrowserLayout {
+  workspaceId: string | null
+  visible: boolean
+  x: number
+  y: number
+  width: number
+  height: number
+}
 
 export interface TerminalSnapshot {
   lines: string[]
@@ -202,7 +210,13 @@ export interface VideApi {
   chatWorkers(): Promise<import('./chat').WorkerTab[]>
   chatWorkerHistory(scope: string, agentId: string, before?: string): Promise<import('./chat').WorkerPage>
   chatGet(scope: string): Promise<import('./chat').ChatSnapshot>
-  chatSend(scope: string, text: string, settings?: import('./chat').ChatSettings, attachments?: import('./chat').Attachment[], mode?: 'queue' | 'steer'): Promise<void>
+  chatSend(
+    scope: string,
+    text: string,
+    settings?: import('./chat').ChatSettings,
+    attachments?: import('./chat').Attachment[],
+    mode?: 'queue' | 'steer'
+  ): Promise<void>
   chatQueue(scope: string, id: string, action: 'remove' | 'steer' | 'send'): Promise<void>
   chatStop(scope: string, agentId?: string): Promise<void>
   chatSwitch(scope: string, agentId: string, destination: 'chat' | 'terminal'): Promise<string>
@@ -218,7 +232,9 @@ export interface VideApi {
   browserCommand(workspaceId: string, tabId: string, action: string, value?: string): Promise<unknown>
   browserLayout(layout: BrowserLayout): Promise<void>
   onBrowserState(cb: (state: BrowserSnapshot) => void): () => void
-  onBrowserShortcut(cb: (chord: import('./chords').ChordId | import('./browser-shortcuts').BrowserShortcut) => void): () => void
+  onBrowserShortcut(
+    cb: (chord: import('./chords').ChordId | import('./browser-shortcuts').BrowserShortcut) => void
+  ): () => void
 
   configGet(): Promise<Config>
   configReload(): Promise<Config>

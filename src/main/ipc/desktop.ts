@@ -22,7 +22,9 @@ export function desktopHandlers(win: BrowserWindow) {
       const next = reloadConfig()
       return configFor(next, clientId)
     },
-    'config:open': async () => { await shell.openPath(configPath()) },
+    'config:open': async () => {
+      await shell.openPath(configPath())
+    },
     'ports:list': () => listLocalServers(),
     'ports:kill': (p) => killLocalServer(p.pid, p.force),
     'open:ide': (p) => openInIde(p.path),

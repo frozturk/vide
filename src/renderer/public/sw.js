@@ -15,23 +15,35 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   const { scope, alert } = event.data?.json() || {}
-  const body = alert === 'input' ? 'A task needs your input.' : alert === 'finished' ? 'A worker run ended.' : 'A task needs review.'
-  event.waitUntil(self.registration.showNotification('Vide Chat', {
-    body, data: { scope }, icon: 'icon-192.png', tag: 'vide-' + scope + '-' + alert
-  }))
+  const body =
+    alert === 'input'
+      ? 'A task needs your input.'
+      : alert === 'finished'
+        ? 'A worker run ended.'
+        : 'A task needs review.'
+  event.waitUntil(
+    self.registration.showNotification('Vide Chat', {
+      body,
+      data: { scope },
+      icon: 'icon-192.png',
+      tag: 'vide-' + scope + '-' + alert
+    })
+  )
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const scope = event.notification.data?.scope
   if (typeof scope !== 'string' || !/^[\w-]+$/.test(scope)) return
-  event.waitUntil((async () => {
-    const base = self.registration.scope
-    const windows = await self.clients.matchAll({ type: 'window' })
-    const existing = windows.find((client) => client.url.startsWith(base))
-    if (existing) {
-      existing.postMessage({ type: 'open-chat', scope })
-      await existing.focus()
-    } else await self.clients.openWindow(base + '#chat=' + scope)
-  })())
+  event.waitUntil(
+    (async () => {
+      const base = self.registration.scope
+      const windows = await self.clients.matchAll({ type: 'window' })
+      const existing = windows.find((client) => client.url.startsWith(base))
+      if (existing) {
+        existing.postMessage({ type: 'open-chat', scope })
+        await existing.focus()
+      } else await self.clients.openWindow(base + '#chat=' + scope)
+    })()
+  )
 })

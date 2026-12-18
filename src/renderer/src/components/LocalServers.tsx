@@ -39,11 +39,16 @@ export function LocalServers(): React.JSX.Element {
 
   useEffect(() => {
     useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, servers: open } }))
-    return () => { useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, servers: false } })) }
+    return () => {
+      useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, servers: false } }))
+    }
   }, [open])
 
   const refresh = (): void => {
-    window.vide.localServers().then(setServers).catch(() => {})
+    window.vide
+      .localServers()
+      .then(setServers)
+      .catch(() => {})
   }
 
   useEffect(() => {
@@ -77,7 +82,13 @@ export function LocalServers(): React.JSX.Element {
         }`}
         title="Running localhost servers"
       >
-        <svg className={compact ? 'h-4 w-4' : 'h-3.5 w-3.5'} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+        <svg
+          className={compact ? 'h-4 w-4' : 'h-3.5 w-3.5'}
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+        >
           <rect x="2" y="2.5" width="12" height="4.5" rx="1" />
           <rect x="2" y="9" width="12" height="4.5" rx="1" />
           <circle cx="4.75" cy="4.75" r="0.6" fill="currentColor" />
@@ -88,7 +99,11 @@ export function LocalServers(): React.JSX.Element {
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
           <div
-            className={compact ? 'sheet fixed inset-x-2 z-40 max-h-[70vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 py-1 shadow-2xl' : 'absolute right-0 top-full z-40 mt-1 max-h-[70vh] w-[420px] overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-lg'}
+            className={
+              compact
+                ? 'sheet fixed inset-x-2 z-40 max-h-[70vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 py-1 shadow-2xl'
+                : 'absolute right-0 top-full z-40 mt-1 max-h-[70vh] w-[420px] overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-lg'
+            }
             style={compact ? { top: 'calc(var(--toolbar-h) + 6px)' } : undefined}
           >
             <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-zinc-500">Localhost</div>
@@ -104,9 +119,13 @@ export function LocalServers(): React.JSX.Element {
                         onClick={() => {
                           const workspaceId = useStore.getState().selectedWorkspaceId
                           if (!workspaceId) return
-                          void window.vide.browserOpen(workspaceId, `http://localhost:${port}`).then(() => {
-                            useStore.setState({ browserOpen: true }); setOpen(false)
-                          }).catch((err) => setError(String(err.message ?? err)))
+                          void window.vide
+                            .browserOpen(workspaceId, `http://localhost:${port}`)
+                            .then(() => {
+                              useStore.setState({ browserOpen: true })
+                              setOpen(false)
+                            })
+                            .catch((err) => setError(String(err.message ?? err)))
                         }}
                         className="rounded bg-emerald-950/50 px-1.5 py-0.5 text-[11px] leading-none text-emerald-400 transition hover:bg-emerald-900/60"
                         title={`Open http://localhost:${port}`}
@@ -114,10 +133,15 @@ export function LocalServers(): React.JSX.Element {
                         :{port}
                       </button>
                     ))}
-                    <span className="text-xs font-medium text-zinc-200" title={s.args}>{s.command}</span>
+                    <span className="text-xs font-medium text-zinc-200" title={s.args}>
+                      {s.command}
+                    </span>
                     <span className="text-[11px] text-zinc-500">pid {s.pid}</span>
                     {s.startedAt && (
-                      <span className="text-[11px] text-zinc-500" title={`Started ${new Date(s.startedAt).toLocaleString()}`}>
+                      <span
+                        className="text-[11px] text-zinc-500"
+                        title={`Started ${new Date(s.startedAt).toLocaleString()}`}
+                      >
                         · up {duration(Date.now() - s.startedAt)}
                       </span>
                     )}

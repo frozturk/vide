@@ -27,8 +27,12 @@ export class Direct {
   signal(signal: Signal) {
     if (!this.closed && !this.blocked) this.options.command({ t: 'signal', signal })
   }
-  write(body: Body) { this.pairing?.send(body) }
-  confirm(code: string) { this.pairing?.confirm(code) }
+  write(body: Body) {
+    this.pairing?.send(body)
+  }
+  confirm(code: string) {
+    this.pairing?.confirm(code)
+  }
   retry() {
     if (this.closed || this.blocked) return
     this.retries = 0
@@ -64,8 +68,10 @@ export class Direct {
     if (this.closed || this.blocked) return
     const { command, signal, state } = this.options
     switch (event.t) {
-      case 'signal': return signal(event.signal)
-      case 'data': return this.pairing?.receive(event.body)
+      case 'signal':
+        return signal(event.signal)
+      case 'data':
+        return this.pairing?.receive(event.body)
       case 'failed':
         this.reset({ status: 'failed' })
         // Only the offerer schedules retries. Leave restrictive networks at
@@ -74,18 +80,21 @@ export class Direct {
           this.timer = setTimeout(() => this.restart(), 2000 * 2 ** this.retries++)
         }
         return
-      case 'reset': return this.reset({ status: 'connecting' })
-      case 'recovering': return state({ status: 'reconnecting' })
-      case 'recovered': return state(this.state)
+      case 'reset':
+        return this.reset({ status: 'connecting' })
+      case 'recovering':
+        return state({ status: 'reconnecting' })
+      case 'recovered':
+        return state(this.state)
       case 'open':
         if (this.pairing) return this.reject()
         this.timer = setTimeout(() => this.reject(), 15000)
         this.pairing = new Pairing({
           ...this.options,
           authenticated: () => command({ t: 'authenticated', token: event.token }),
-          send: body => command({ t: 'send', token: event.token, body }),
-          fail: reason => this.reject(reason),
-          state: next => {
+          send: (body) => command({ t: 'send', token: event.token, body }),
+          fail: (reason) => this.reject(reason),
+          state: (next) => {
             this.state = next
             clearTimeout(this.timer)
             if (next.status === 'direct') this.retries = 0

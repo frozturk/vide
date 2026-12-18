@@ -12,7 +12,9 @@ it('reads plain text from the current screen and scrollback without moving the v
     expect(term.buffer.active.viewportY).toBe(position)
     await new Promise<void>((done) => term.write('\x1b[?1049h\x1b[Halt', done))
     expect(terminalSnapshot(term.buffer.active).lines).toEqual(['alt'])
-  } finally { term.dispose() }
+  } finally {
+    term.dispose()
+  }
 })
 
 it('bounds large terminal snapshots and preserves the latest lines', () => {

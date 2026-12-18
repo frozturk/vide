@@ -20,7 +20,10 @@ download failed during installation, retry with `node node_modules/electron/inst
 | `npm run build:litemux` | Build both native binaries without starting Vide |
 | `npm run test:litemux` | Run the litemux Rust tests |
 | `npm run typecheck` | Check the main process and renderer |
+| `npm run format` | Format TypeScript, JavaScript and CSS across the app, scripts and Worker |
+| `npm run format:check` | Check formatting with the same Prettier rules as CI |
 | `npm test` | Run the Vitest suite |
+| `npm run test:rtc` | Build Vide and exercise desktop and browser WebRTC connections |
 | `npm run build` then `npm start` | Preview the compiled app |
 | `npm run package` | Package for the current platform in `dist/` |
 

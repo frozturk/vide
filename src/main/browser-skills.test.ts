@@ -20,12 +20,16 @@ it('installs a standalone CLI for every agent skill location and updates managed
     const skill = join(dir, root, 'skills/vide-browser')
     expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain('name: vide-browser')
     const cli = join(skill, 'scripts/browser.mjs')
-    expect(execFileSync(process.execPath, [cli, 'instructions'], { cwd: dir, encoding: 'utf8' })).toContain('connectOverCDP')
+    expect(execFileSync(process.execPath, [cli, 'instructions'], { cwd: dir, encoding: 'utf8' })).toContain(
+      'connectOverCDP'
+    )
     writeFileSync(cli, 'old version')
   }
   installBrowserSkills(resolve('.'), dir)
   installBrowserSkills(resolve('.'), dir)
-  expect(readFileSync(join(dir, '.agents/skills/vide-browser/scripts/browser.mjs'), 'utf8')).toBe(readFileSync('scripts/browser.mjs', 'utf8'))
+  expect(readFileSync(join(dir, '.agents/skills/vide-browser/scripts/browser.mjs'), 'utf8')).toBe(
+    readFileSync('scripts/browser.mjs', 'utf8')
+  )
 })
 
 it('preserves user-owned skill directories and linked skills', () => {

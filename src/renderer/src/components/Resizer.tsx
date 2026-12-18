@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export function useHSplit(
-  key: string,
-  def: number,
-  min: number,
-  max: number
-): [number, (v: number) => void] {
+export function useHSplit(key: string, def: number, min: number, max: number): [number, (v: number) => void] {
   const clamp = (v: number): number => Math.min(max, Math.max(min, v))
   const [frac, setFracState] = useState(() => {
     const v = parseFloat(localStorage.getItem(key) ?? '')

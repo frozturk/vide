@@ -9,7 +9,10 @@ export interface AccessConfig {
 let team: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined
 
 export async function requireAdmin(req: Request, env: AccessConfig): Promise<Response | null> {
-  const domain = env.ACCESS_TEAM_DOMAIN?.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
+  const domain = env.ACCESS_TEAM_DOMAIN?.trim()
+    .toLowerCase()
+    .replace(/^https:\/\//, '')
+    .replace(/\/$/, '')
   const audience = env.ACCESS_AUD?.trim()
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$/.test(domain) || !audience) {
     return new Response('Configure Cloudflare Access with ACCESS_TEAM_DOMAIN and ACCESS_AUD.', { status: 503 })
@@ -25,13 +28,21 @@ export async function requireAdmin(req: Request, env: AccessConfig): Promise<Res
   }
   try {
     const { payload } = await jwtVerify(assertion, team.keys, {
-      algorithms: ['RS256'], issuer, audience,
+      algorithms: ['RS256'],
+      issuer,
+      audience,
       requiredClaims: ['exp', 'sub', 'email', 'type']
     })
     // The Access application's Allow policy chooses the administrators.
     // Only signed user identities for this application can administer Vide.
-    if (payload.type !== 'app' || typeof payload.email !== 'string' || !payload.email.trim() ||
-        typeof payload.sub !== 'string' || !payload.sub.trim()) return denied()
+    if (
+      payload.type !== 'app' ||
+      typeof payload.email !== 'string' ||
+      !payload.email.trim() ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub.trim()
+    )
+      return denied()
     return null
   } catch {
     return denied()

@@ -1,5 +1,15 @@
 import type { Handlers } from '../../shared/channels'
-import { checkoutBranch, getDiff, gitLog, gitSummary, listBranches, listWorktreeBranches, repoRoot, statusHash, worktreeStatus } from '../git'
+import {
+  checkoutBranch,
+  getDiff,
+  gitLog,
+  gitSummary,
+  listBranches,
+  listWorktreeBranches,
+  repoRoot,
+  statusHash,
+  worktreeStatus
+} from '../git'
 import { loadState } from '../state'
 
 export function gitHandlers() {
@@ -15,6 +25,6 @@ export function gitHandlers() {
     'git:branches': (p) => listBranches(p.cwd),
     'git:worktreeBranches': (p) => listWorktreeBranches(p.cwd),
     'git:checkout': (p) => checkoutBranch(p.cwd, p.branch),
-    'git:worktreeStatus': p => worktreeStatus(p.path, p.baseSha)
+    'git:worktreeStatus': (p) => worktreeStatus(p.path, p.baseSha)
   } satisfies Partial<Handlers>
 }

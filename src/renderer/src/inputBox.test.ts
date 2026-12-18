@@ -9,7 +9,9 @@ describe('claude input box detection', () => {
   })
 
   it('accepts task text in the top rule and multi-line drafts', () => {
-    expect(inputBoxRows(['output', `──── Fix login ${'─'.repeat(20)}`, '❯ first line', '  second line', rule, ''])).toEqual([1, 4])
+    expect(
+      inputBoxRows(['output', `──── Fix login ${'─'.repeat(20)}`, '❯ first line', '  second line', rule, ''])
+    ).toEqual([1, 4])
   })
 
   it('ignores screens without the prompt box', () => {

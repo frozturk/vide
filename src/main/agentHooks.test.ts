@@ -5,7 +5,10 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { CODEX_EVENTS, hookEntry, mergeHooks, parseState, replyText, stateAfterInput } from './agentHooks'
 
-const events = [{ event: 'Stop', value: 'idle' as const }, { event: 'Notification', matcher: 'permission_prompt', value: 'waiting' as const }]
+const events = [
+  { event: 'Stop', value: 'idle' as const },
+  { event: 'Notification', matcher: 'permission_prompt', value: 'waiting' as const }
+]
 
 describe('agent hooks', () => {
   it('replaces the old Codex idle hook without resetting a turn during compaction', () => {
@@ -51,11 +54,17 @@ describe('agent hooks', () => {
     expect(twice.hooks!.Stop).toHaveLength(1)
     expect(JSON.stringify(twice)).not.toContain('/old/litemux')
     expect(mergeHooks(twice, events, '/new/litemux', 'codex')).toEqual(twice)
-    expect(mergeHooks(mergeHooks({}, events, '/old/litemux', 'claude'), events, '/new/litemux', 'claude').hooks!.Stop).toHaveLength(1)
+    expect(
+      mergeHooks(mergeHooks({}, events, '/old/litemux', 'claude'), events, '/new/litemux', 'claude').hooks!.Stop
+    ).toHaveLength(1)
   })
 
   it('runs litemux without a shell for Claude and through PowerShell on Windows for Codex', () => {
-    expect(hookEntry('C:\\Program Files\\Vide\\litemux.exe', 'tool', 'claude')).toEqual({ type: 'command', command: 'C:\\Program Files\\Vide\\litemux.exe', args: ['hook', 'tool'] })
+    expect(hookEntry('C:\\Program Files\\Vide\\litemux.exe', 'tool', 'claude')).toEqual({
+      type: 'command',
+      command: 'C:\\Program Files\\Vide\\litemux.exe',
+      args: ['hook', 'tool']
+    })
     expect(hookEntry("/Apps/Fr's Vide/litemux", 'reply', 'codex')).toEqual({
       type: 'command',
       command: "'/Apps/Fr'\\''s Vide/litemux' hook reply",
@@ -73,7 +82,9 @@ describe('agent hooks', () => {
   })
 
   it('flattens the last reply into one line of plain text', () => {
-    expect(replyText('## Summary\n\n- Fixed **login** in `auth_flow.ts`\n```ts\ncode()\n```\nDone.')).toBe('Summary Fixed login in auth_flow.ts Done.')
+    expect(replyText('## Summary\n\n- Fixed **login** in `auth_flow.ts`\n```ts\ncode()\n```\nDone.')).toBe(
+      'Summary Fixed login in auth_flow.ts Done.'
+    )
     expect(replyText('  ')).toBeNull()
   })
 

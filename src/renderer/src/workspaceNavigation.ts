@@ -13,11 +13,16 @@ export function workerStatus(worker: WorkerTab): AgentStatus {
   return worker.status === 'failed' ? 'exited' : 'idle'
 }
 
-export function workspaceNavigation(projects: Project[], workspaces: Workspace[], agents: Agent[], workers: WorkerTab[] = []): Workspace[] {
+export function workspaceNavigation(
+  projects: Project[],
+  workspaces: Workspace[],
+  agents: Agent[],
+  workers: WorkerTab[] = []
+): Workspace[] {
   const activeWorkspaceIds = new Set([...agents, ...workers].map((agent) => agent.workspaceId))
-  return projects.flatMap((project) => workspaces.filter((workspace) =>
-    workspace.projectId === project.id && activeWorkspaceIds.has(workspace.id)
-  ))
+  return projects.flatMap((project) =>
+    workspaces.filter((workspace) => workspace.projectId === project.id && activeWorkspaceIds.has(workspace.id))
+  )
 }
 
 export function workspaceTerminals(agents: Agent[], workspaceId: string | null): Agent[] {

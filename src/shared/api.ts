@@ -13,7 +13,8 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     chatWorkers: () => invoke('chat:workers'),
     chatWorkerHistory: (scope, agentId, before) => invoke('chat:workerHistory', { scope, agentId, before }),
     chatGet: (scope) => invoke('chat:get', { scope }),
-    chatSend: (scope, text, settings, attachments, mode) => invoke('chat:send', { scope, text, settings, attachments, mode }),
+    chatSend: (scope, text, settings, attachments, mode) =>
+      invoke('chat:send', { scope, text, settings, attachments, mode }),
     chatQueue: (scope, id, action) => invoke('chat:queue', { scope, id, action }),
     chatStop: (scope, agentId) => invoke('chat:stop', { scope, agentId }),
     chatSwitch: (scope, agentId, destination) => invoke('chat:switch', { scope, agentId, destination }),
@@ -25,7 +26,8 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     browserOpen: (workspaceId, url) => invoke('browser:open', { workspaceId, url }),
     browserSelect: (workspaceId, tabId) => invoke('browser:select', { workspaceId, tabId }),
     browserClose: (workspaceId, tabId) => invoke('browser:close', { workspaceId, tabId }),
-    browserCommand: (workspaceId, tabId, action, value) => invoke('browser:command', { workspaceId, tabId, action, value }),
+    browserCommand: (workspaceId, tabId, action, value) =>
+      invoke('browser:command', { workspaceId, tabId, action, value }),
     browserLayout: (layout) => invoke('browser:layout', layout),
     onBrowserState: (cb) => on('browser:state', cb),
     onBrowserShortcut: (cb) => on('browser:shortcut', cb),

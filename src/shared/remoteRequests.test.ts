@@ -15,8 +15,14 @@ it('cancels outstanding calls and ignores late replies after reconnection', asyn
 
 it('rejects both failed writes and remote errors', async () => {
   const calls = new RemoteRequests()
-  await expect(calls.invoke('read', null, () => { throw new Error('closed') })).rejects.toThrow('closed')
-  await expect(calls.invoke('read', null, msg => {
-    calls.receive({ t: 'result', id: msg.id, ok: false, error: 'failed' })
-  })).rejects.toThrow('failed')
+  await expect(
+    calls.invoke('read', null, () => {
+      throw new Error('closed')
+    })
+  ).rejects.toThrow('closed')
+  await expect(
+    calls.invoke('read', null, (msg) => {
+      calls.receive({ t: 'result', id: msg.id, ok: false, error: 'failed' })
+    })
+  ).rejects.toThrow('failed')
 })

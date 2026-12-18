@@ -7,7 +7,9 @@ import { configPath, reloadConfig } from './config'
 const mock = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => mock.userData } }))
 
-beforeEach(() => { mock.userData = mkdtempSync(join(tmpdir(), 'vide-config-')) })
+beforeEach(() => {
+  mock.userData = mkdtempSync(join(tmpdir(), 'vide-config-'))
+})
 afterEach(() => rmSync(mock.userData, { recursive: true, force: true }))
 
 it('loads only known preferences without editing the saved file', () => {

@@ -3,7 +3,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { checkoutStatus, createWorktree, getDiff, gitSummary, listBranches, listWorktreeBranches, originRepository, orphanWorktrees, removeWorktree, worktreeStatus } from './git'
+import {
+  checkoutStatus,
+  createWorktree,
+  getDiff,
+  gitSummary,
+  listBranches,
+  listWorktreeBranches,
+  originRepository,
+  orphanWorktrees,
+  removeWorktree,
+  worktreeStatus
+} from './git'
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' })
@@ -29,7 +40,9 @@ describe('workspace worktrees', () => {
       expect(existsSync(join(path, '.env'))).toBe(false)
       expect(existsSync(join(path, 'app', '.env.local'))).toBe(false)
       expect(readFileSync(join(root, '.env'), 'utf8')).toBe('ignored')
-    } finally { rmSync(root, { recursive: true, force: true }) }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('only shares repository identity for supported origin URLs', async () => {
@@ -37,7 +50,11 @@ describe('workspace worktrees', () => {
     try {
       git(root, 'init')
       expect(await originRepository(root)).toBeNull()
-      for (const remote of ['git@host.test:org/repo.git', 'https://user:example@host.test/org/repo.git?x=private', 'ssh://git@host.test/org/repo']) {
+      for (const remote of [
+        'git@host.test:org/repo.git',
+        'https://user:example@host.test/org/repo.git?x=private',
+        'ssh://git@host.test/org/repo'
+      ]) {
         git(root, 'config', 'remote.origin.url', remote)
         expect(await originRepository(root)).toBe('host.test/org/repo')
       }
@@ -55,7 +72,13 @@ describe('workspace worktrees', () => {
       git(root, 'init', '-b', 'main')
       git(root, 'config', 'user.email', 'vide@example.test')
       git(root, 'config', 'user.name', 'Vide Test')
-      expect(await checkoutStatus(root)).toMatchObject({ branch: 'main', head: null, dirty: false, ahead: null, behind: null })
+      expect(await checkoutStatus(root)).toMatchObject({
+        branch: 'main',
+        head: null,
+        dirty: false,
+        ahead: null,
+        behind: null
+      })
       git(root, 'commit', '--allow-empty', '-m', 'base')
       git(root, 'branch', 'base')
       git(root, 'branch', '--set-upstream-to=base')
@@ -69,8 +92,15 @@ describe('workspace worktrees', () => {
       writeFileSync(join(root, 'new'), 'changed')
       writeFileSync(join(root, 'other'), 'untracked')
       expect(await checkoutStatus(root)).toMatchObject({
-        branch: 'main', upstream: 'base', head: expect.stringMatching(/^[a-f0-9]+$/), ahead: 1, behind: 1,
-        dirty: true, modified: 1, staged: 1, untracked: 1
+        branch: 'main',
+        upstream: 'base',
+        head: expect.stringMatching(/^[a-f0-9]+$/),
+        ahead: 1,
+        behind: 1,
+        dirty: true,
+        modified: 1,
+        staged: 1,
+        untracked: 1
       })
       git(root, 'checkout', '--detach')
       expect(await checkoutStatus(root)).toMatchObject({ branch: null, upstream: null, ahead: null, behind: null })
@@ -101,10 +131,15 @@ describe('workspace worktrees', () => {
       git(root, 'init', '-b', 'main')
       git(root, 'config', 'user.email', 'vide@example.test')
       git(root, 'config', 'user.name', 'Vide Test')
-      for (const [branch, date] of [['main', '2024-01-01'], ['z-recent', '2024-03-01'], ['a-older', '2024-02-01']]) {
+      for (const [branch, date] of [
+        ['main', '2024-01-01'],
+        ['z-recent', '2024-03-01'],
+        ['a-older', '2024-02-01']
+      ]) {
         if (branch !== 'main') git(root, 'checkout', '-b', branch, 'main')
         execFileSync('git', ['commit', '--allow-empty', '-m', branch], {
-          cwd: root, stdio: 'ignore',
+          cwd: root,
+          stdio: 'ignore',
           env: { ...process.env, GIT_AUTHOR_DATE: `${date}T12:00:00Z`, GIT_COMMITTER_DATE: `${date}T12:00:00Z` }
         })
       }
@@ -116,19 +151,27 @@ describe('workspace worktrees', () => {
       git(root, 'branch', 'origin/recent', 'main')
       const branches = await listWorktreeBranches(root)
       expect(branches.map((branch) => branch.ref)).toEqual([
-        'refs/heads/z-recent', 'refs/remotes/origin/recent', 'refs/heads/a-older',
-        'refs/heads/main', 'refs/heads/origin/recent', 'refs/remotes/origin/main'
+        'refs/heads/z-recent',
+        'refs/remotes/origin/recent',
+        'refs/heads/a-older',
+        'refs/heads/main',
+        'refs/heads/origin/recent',
+        'refs/remotes/origin/main'
       ])
       expect(branches.find((branch) => branch.ref === 'refs/remotes/origin/recent')?.name).toBe('origin/recent')
       const remote = await createWorktree(root, 'workspace', 'from-origin', 'refs/remotes/origin/recent')
       const local = await createWorktree(root, 'workspace', 'from-local', 'refs/heads/origin/recent')
-      expect(remote.baseSha).toBe(execFileSync('git', ['rev-parse', 'z-recent'], { cwd: root, encoding: 'utf8' }).trim())
+      expect(remote.baseSha).toBe(
+        execFileSync('git', ['rev-parse', 'z-recent'], { cwd: root, encoding: 'utf8' }).trim()
+      )
       expect(local.baseSha).toBe(execFileSync('git', ['rev-parse', 'main'], { cwd: root, encoding: 'utf8' }).trim())
       expect(remote.baseSha).not.toBe(local.baseSha)
       expect(await worktreeStatus(remote.path, remote.baseSha)).toEqual({ dirty: false, hasOwnCommits: false })
       const beforeBranches = await listBranches(root)
       const before = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8' })
-      await expect(createWorktree(root, 'workspace', 'missing-base', 'deleted-branch')).rejects.toThrow('Base branch no longer exists: deleted-branch')
+      await expect(createWorktree(root, 'workspace', 'missing-base', 'deleted-branch')).rejects.toThrow(
+        'Base branch no longer exists: deleted-branch'
+      )
       expect(execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8' })).toBe(before)
       expect(await listBranches(root)).toEqual(beforeBranches)
     } finally {
@@ -161,10 +204,14 @@ describe('workspace worktrees', () => {
 
     const removed = await removeWorktree({ path: first.path, branch: first.branch, force: false, deleteBranch: false })
     expect(removed.branchKept).toBe(true)
-    expect(() => execFileSync('git', ['show-ref', '--verify', `refs/heads/${first.branch}`], { cwd: root, stdio: 'ignore' })).not.toThrow()
+    expect(() =>
+      execFileSync('git', ['show-ref', '--verify', `refs/heads/${first.branch}`], { cwd: root, stdio: 'ignore' })
+    ).not.toThrow()
 
     await removeWorktree({ path: second.path, branch: second.branch, force: false, deleteBranch: true })
-    expect(() => execFileSync('git', ['show-ref', '--verify', `refs/heads/${second.branch}`], { cwd: root, stdio: 'ignore' })).toThrow()
+    expect(() =>
+      execFileSync('git', ['show-ref', '--verify', `refs/heads/${second.branch}`], { cwd: root, stdio: 'ignore' })
+    ).toThrow()
   })
   it('lists unmanaged vide worktrees even after their branch is renamed', async () => {
     const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'vide-orphan-test-')))
@@ -206,5 +253,7 @@ it('reviews only the worker changes when the selected base differs from Main', a
     git(wt.path, 'commit', '-m', 'worker')
     const diff = await getDiff(wt.path, undefined, false, true, wt.baseSha)
     expect(diff).toMatchObject({ kind: 'ok', files: [{ path: 'worker.txt' }] })
-  } finally { rmSync(root, { recursive: true, force: true }) }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -15,7 +15,8 @@ beforeEach(() => {
 afterEach(() => rmSync(mock.dir, { recursive: true, force: true }))
 
 it.each(['{', '{}', '{"version":2,"projects":[],"workspaces":[],"agents":[{"id":"a"}]}'])(
-  'refuses to load or replace invalid state %s', async raw => {
+  'refuses to load or replace invalid state %s',
+  async (raw) => {
     writeFileSync(file(), raw)
     const { loadState, updateTitles } = await import('./state')
     expect(loadState).toThrow('Invalid')
@@ -32,14 +33,22 @@ it('merges titles into current state and rejects stale links and dangling agents
   const workspace = { id: 'w', projectId: 'p', path: mock.dir, kind: 'main' as const, name: 'Main', createdAt: 0 }
   const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
   const agent = { id: 'a', workspaceId: 'w', kindId: 'codex', cwd: mock.dir }
-  updateState(s => ({ ...s, projects: [project], workspaces: [workspace], agents: [agent] }))
+  updateState((s) => ({ ...s, projects: [project], workspaces: [workspace], agents: [agent] }))
   const other = { ...agent, id: 'b' }
-  updateState(s => ({ ...s, agents: [...s.agents, other] }))
+  updateState((s) => ({ ...s, agents: [...s.agents, other] }))
   saveWorkspaceReferences(workspace, [issue])
-  updateTitles(new Map([['a', 'Building'], ['removed', 'old']]))
+  updateTitles(
+    new Map([
+      ['a', 'Building'],
+      ['removed', 'old']
+    ])
+  )
   expect(() => saveWorkspaceReferences(workspace, [])).toThrow('Workspace changed')
-  expect(() => updateState(s => ({ ...s, workspaces: [] }))).toThrow('Inconsistent')
-  expect(loadState()).toMatchObject({ agents: [{ ...agent, title: 'Building' }, other], workspaces: [{ references: [issue] }] })
+  expect(() => updateState((s) => ({ ...s, workspaces: [] }))).toThrow('Inconsistent')
+  expect(loadState()).toMatchObject({
+    agents: [{ ...agent, title: 'Building' }, other],
+    workspaces: [{ references: [issue] }]
+  })
   vi.resetModules()
   const restarted = await import('./state')
   expect(restarted.loadState()).toEqual(loadState())

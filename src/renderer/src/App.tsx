@@ -32,12 +32,32 @@ export default function App(): React.JSX.Element {
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-950 text-zinc-200">
       {chat ? <ChatBar scope={chat} /> : <TopBar />}
-      <div hidden={!!chat} style={{ position: 'absolute', inset: compact ? `var(--toolbar-h) 0 ${dock ? 'var(--dock-h)' : '0px'} 0` : `var(--toolbar-h) 0 0 ${pinned ? RAIL_WIDTH + panelWidth : RAIL_WIDTH}px`, transition: 'left 150ms' }}>
+      <div
+        hidden={!!chat}
+        style={{
+          position: 'absolute',
+          inset: compact
+            ? `var(--toolbar-h) 0 ${dock ? 'var(--dock-h)' : '0px'} 0`
+            : `var(--toolbar-h) 0 0 ${pinned ? RAIL_WIDTH + panelWidth : RAIL_WIDTH}px`,
+          transition: 'left 150ms'
+        }}
+      >
         <TerminalPane />
       </div>
-      {chat && <div className="absolute inset-x-0" style={{ top: 'var(--toolbar-h)', bottom: 'var(--kb-h)', left: compact ? 0 : RAIL_WIDTH + (pinned ? panelWidth : 0) }}>
-        <Chat key={chat} scope={chat}>{mobileWelcome && <EmptyState />}</Chat>
-      </div>}
+      {chat && (
+        <div
+          className="absolute inset-x-0"
+          style={{
+            top: 'var(--toolbar-h)',
+            bottom: 'var(--kb-h)',
+            left: compact ? 0 : RAIL_WIDTH + (pinned ? panelWidth : 0)
+          }}
+        >
+          <Chat key={chat} scope={chat}>
+            {mobileWelcome && <EmptyState />}
+          </Chat>
+        </div>
+      )}
       {!chat && dock && (
         <div className="dock fixed inset-x-0 z-30 bg-gradient-to-t from-zinc-950 from-60% to-transparent">
           <Composer key={dock} agentId={dock} />
@@ -45,14 +65,21 @@ export default function App(): React.JSX.Element {
         </div>
       )}
       {reconnecting && (
-        <div className="fixed left-1/2 z-[70] flex -translate-x-1/2 items-center gap-2 rounded-full border border-zinc-700/80 bg-zinc-900/95 px-3.5 py-1.5 text-xs text-zinc-300 shadow-xl backdrop-blur" style={{ top: 'calc(var(--toolbar-h) + 10px)', animation: 'pill-in 220ms var(--ease-out)' }}>
+        <div
+          className="fixed left-1/2 z-[70] flex -translate-x-1/2 items-center gap-2 rounded-full border border-zinc-700/80 bg-zinc-900/95 px-3.5 py-1.5 text-xs text-zinc-300 shadow-xl backdrop-blur"
+          style={{ top: 'calc(var(--toolbar-h) + 10px)', animation: 'pill-in 220ms var(--ease-out)' }}
+        >
           <Spinner size={11} />
           Reconnecting…
         </div>
       )}
       <BrowserPane />
       <AgentStrip />
-      {diffOpen && <Suspense fallback={null}><DiffOverlay /></Suspense>}
+      {diffOpen && (
+        <Suspense fallback={null}>
+          <DiffOverlay />
+        </Suspense>
+      )}
       <SpawnDialog />
       <CloseDialog />
       <ScriptDialog />

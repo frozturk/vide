@@ -13,16 +13,26 @@ vi.mock('electron', async () => {
     url = ''
     title = ''
     navigationHistory = { canGoBack: () => this.check(false), canGoForward: () => this.check(false) }
-    isDestroyed(): boolean { return this.destroyed }
+    isDestroyed(): boolean {
+      return this.destroyed
+    }
     check<T>(value: T): T {
       if (this.destroyed) throw new TypeError('Object has been destroyed')
       return value
     }
-    isLoading(): boolean { return this.check(false) }
-    getURL(): string { return this.check(this.url) }
-    getTitle(): string { return this.check(this.title) }
+    isLoading(): boolean {
+      return this.check(false)
+    }
+    getURL(): string {
+      return this.check(this.url)
+    }
+    getTitle(): string {
+      return this.check(this.title)
+    }
     setWindowOpenHandler = vi.fn()
-    loadURL = vi.fn(async (url: string) => { this.url = this.check(url) })
+    loadURL = vi.fn(async (url: string) => {
+      this.url = this.check(url)
+    })
     reload = vi.fn(() => this.check(undefined))
     executeJavaScript = vi.fn(async () => this.check('page result'))
     close = vi.fn(() => {
@@ -33,8 +43,13 @@ vi.mock('electron', async () => {
   class View {
     contents = new Contents()
     options: unknown
-    constructor(options: unknown) { this.options = options; mocks.views.push(this) }
-    get webContents(): Contents { return this.contents.check(this.contents) }
+    constructor(options: unknown) {
+      this.options = options
+      mocks.views.push(this)
+    }
+    get webContents(): Contents {
+      return this.contents.check(this.contents)
+    }
     setBounds = vi.fn(() => this.contents.check(undefined))
     setVisible = vi.fn(() => this.contents.check(undefined))
   }
@@ -49,18 +64,40 @@ vi.mock('electron', async () => {
         for (const host of mocks.hosts) host.children.delete(view)
         this.children.add(view)
       }),
-      removeChildView: vi.fn((view: View) => { view.contents.check(undefined); this.children.delete(view) })
+      removeChildView: vi.fn((view: View) => {
+        view.contents.check(undefined)
+        this.children.delete(view)
+      })
     }
-    constructor() { mocks.hosts.push(this) }
-    get webContents(): Contents { if (this.destroyed) throw new TypeError('Object has been destroyed'); return this.contents }
-    isDestroyed(): boolean { return this.destroyed }
-    destroy(): void { this.destroyed = true }
+    constructor() {
+      mocks.hosts.push(this)
+    }
+    get webContents(): Contents {
+      if (this.destroyed) throw new TypeError('Object has been destroyed')
+      return this.contents
+    }
+    isDestroyed(): boolean {
+      return this.destroyed
+    }
+    destroy(): void {
+      this.destroyed = true
+    }
   }
   return {
     app: { getPath: () => '/tmp/vide-browser-test' },
     BaseWindow: Host,
     WebContentsView: View,
-    session: { fromPartition: (partition: string) => ({ partition, setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), getUserAgent: () => '', setUserAgent: vi.fn(), registerPreloadScript: vi.fn(), webRequest: { onBeforeSendHeaders: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() } }) }
+    session: {
+      fromPartition: (partition: string) => ({
+        partition,
+        setPermissionRequestHandler: vi.fn(),
+        setPermissionCheckHandler: vi.fn(),
+        getUserAgent: () => '',
+        setUserAgent: vi.fn(),
+        registerPreloadScript: vi.fn(),
+        webRequest: { onBeforeSendHeaders: vi.fn(), onCompleted: vi.fn(), onErrorOccurred: vi.fn() }
+      })
+    }
   }
 })
 
@@ -75,14 +112,23 @@ beforeEach(() => {
   const renderer = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() })
   win = {
     isDestroyed: () => destroyed,
-    destroy: () => { destroyed = true },
-    get webContents() { if (destroyed) throw new TypeError('Object has been destroyed'); return renderer },
+    destroy: () => {
+      destroyed = true
+    },
+    get webContents() {
+      if (destroyed) throw new TypeError('Object has been destroyed')
+      return renderer
+    },
     getContentSize: () => [1400, 900],
     contentView: { addChildView: vi.fn(), removeChildView: vi.fn((view) => view.contents.check(undefined)) }
   }
   browser = new BrowserManager(win as BrowserWindow)
 })
-afterEach(() => { mocks.failAttach = false; browser.stop(); vi.useRealTimers() })
+afterEach(() => {
+  mocks.failAttach = false
+  browser.stop()
+  vi.useRealTimers()
+})
 
 describe('browser recovery', () => {
   it('opens and lists tabs while another native view is destroyed before its event runs', async () => {
@@ -91,10 +137,12 @@ describe('browser recovery', () => {
     dead.destroyed = true
     // Electron may invalidate the native wrapper before notifying listeners.
     const next = await browser.open('workspace', 'https://example.org')
-    expect(browser.snapshot().tabs).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: first.id, loading: false, canGoBack: false }),
-      expect.objectContaining({ id: next.id })
-    ]))
+    expect(browser.snapshot().tabs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, loading: false, canGoBack: false }),
+        expect.objectContaining({ id: next.id })
+      ])
+    )
     dead.emit('destroyed')
     expect(browser.snapshot().tabs.map((tab) => tab.id)).toEqual([next.id])
   })
@@ -149,7 +197,10 @@ describe('browser recovery', () => {
     const tab = await browser.open('workspace')
     mocks.failAttach = true
     await expect(browser.open('workspace')).rejects.toThrow('Object has been destroyed')
-    expect(browser.snapshot()).toMatchObject({ tabs: [expect.objectContaining({ id: tab.id })], active: { workspace: tab.id } })
+    expect(browser.snapshot()).toMatchObject({
+      tabs: [expect.objectContaining({ id: tab.id })],
+      active: { workspace: tab.id }
+    })
     expect(mocks.views[1].contents.close).toHaveBeenCalledOnce()
     mocks.failAttach = false
     await expect(browser.open('workspace')).resolves.toHaveProperty('id')
@@ -179,18 +230,25 @@ describe('agent steps', () => {
     const node = { nodeId: '1', backendDOMNodeId: 7, role: { value: 'button' }, name: { value: 'Save' } }
     let attached = false
     const send = vi.fn(async (method: string, _params?: any) => {
-      if (method === 'Accessibility.getFullAXTree' || method === 'Accessibility.getPartialAXTree') return { nodes: [node] }
+      if (method === 'Accessibility.getFullAXTree' || method === 'Accessibility.getPartialAXTree')
+        return { nodes: [node] }
       if (method === 'DOM.getBoxModel') return { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } }
       if (method === 'Runtime.evaluate') return { result: {} }
       return {}
     })
-    const client = wc.debugger = Object.assign(new EventEmitter(), {
+    const client = (wc.debugger = Object.assign(new EventEmitter(), {
       isAttached: () => attached,
-      attach: vi.fn(() => { attached = true }),
-      detach: vi.fn(() => { attached = false; wc.debugger.emit('detach') }),
+      attach: vi.fn(() => {
+        attached = true
+      }),
+      detach: vi.fn(() => {
+        attached = false
+        wc.debugger.emit('detach')
+      }),
       sendCommand: send
-    })
-    const command = (action: string, value?: string) => browser.command('workspace', id, action, value) as Promise<string>
+    }))
+    const command = (action: string, value?: string) =>
+      browser.command('workspace', id, action, value) as Promise<string>
     const first = await command('snapshot')
     const ref = first.match(/\[(@\w+)\]/)![1]
     return { id, wc, client, send, command, node, ref }
@@ -204,8 +262,12 @@ describe('agent steps', () => {
     expect(methods.filter((m) => m === 'Target.setAutoAttach')).toHaveLength(1)
     expect(methods.filter((m) => m === 'Accessibility.getFullAXTree')).toHaveLength(2)
     expect(methods.filter((m) => m.startsWith('Input.'))).toEqual([
-      'Input.dispatchMouseEvent', 'Input.dispatchMouseEvent', 'Input.dispatchMouseEvent',
-      'Input.insertText', 'Input.dispatchKeyEvent', 'Input.dispatchKeyEvent'
+      'Input.dispatchMouseEvent',
+      'Input.dispatchMouseEvent',
+      'Input.dispatchMouseEvent',
+      'Input.insertText',
+      'Input.dispatchKeyEvent',
+      'Input.dispatchKeyEvent'
     ])
     await vi.advanceTimersByTimeAsync(30_001)
     expect(client.detach).toHaveBeenCalledOnce()
@@ -230,13 +292,20 @@ describe('agent steps', () => {
     await expect(command('run', 'type hello\nclick @s0e9')).rejects.toThrow('Stale')
     await expect(command('run', 'type hello\nrun press Enter')).rejects.toThrow('Unsupported')
     node.role.value = 'link'
-    await expect(command('run', `type hello\nclick ${ref}\npress Enter`)).rejects.toThrow('Step 2 (click) failed after 1 completed')
-    expect(send.mock.calls.filter(([m]) => m.startsWith('Input.'))).toEqual([['Input.insertText', { text: 'hello' }, undefined]])
+    await expect(command('run', `type hello\nclick ${ref}\npress Enter`)).rejects.toThrow(
+      'Step 2 (click) failed after 1 completed'
+    )
+    expect(send.mock.calls.filter(([m]) => m.startsWith('Input.'))).toEqual([
+      ['Input.insertText', { text: 'hello' }, undefined]
+    ])
   })
 
   it('does not interleave automation or continue typing across navigation', async () => {
     const { command, wc, id, ref, send } = await fixture()
-    wc.executeJavaScript.mockImplementationOnce(async () => { wc.emit('did-navigate'); return true })
+    wc.executeJavaScript.mockImplementationOnce(async () => {
+      wc.emit('did-navigate')
+      return true
+    })
     const running = command('run', 'wait Ready\ntype hello')
     expect(() => browser.acquireDebugger('workspace', id)).toThrow('in progress')
     await expect(command('snapshot')).rejects.toThrow('in progress')

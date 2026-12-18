@@ -37,7 +37,8 @@ export class BrowserDebugger implements Cdp {
     clearTimeout(this.timer)
     if (this.attached) return
     const client = this.wc.debugger
-    if (client.isAttached()) throw new Error('Tab already has a debugger attached; close DevTools or disconnect the other client')
+    if (client.isAttached())
+      throw new Error('Tab already has a debugger attached; close DevTools or disconnect the other client')
     client.attach('1.3')
     this.attached = true
     client.on('message', this.message)

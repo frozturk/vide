@@ -11,7 +11,14 @@ import { acceptsPrompt } from './chatTools'
 import { broadcast, DESKTOP, post } from './clients'
 import { getConfig } from './config'
 import { defaultShell } from './platform'
-import { describeWorker, sendWorkerMessage, resumeCodexPty, takeIdleCodex, terminalReadTarget, readClaudeTerminal } from './pty'
+import {
+  describeWorker,
+  sendWorkerMessage,
+  resumeCodexPty,
+  takeIdleCodex,
+  terminalReadTarget,
+  readClaudeTerminal
+} from './pty'
 import { isDevelopmentRuntime } from './runtime'
 import { loadState, updateState, saveWorkspaceReferences } from './state'
 import { withWorkspace } from './services/workspaceAccess'
@@ -58,53 +65,66 @@ export function chat(): ChatService {
       },
       kinds: () => getConfig().agentKinds,
       readTarget: terminalReadTarget,
-      history: (agent, id, cursor, signal) => agent.kindId === 'claude'
-        ? readClaudeTerminal(agent, id, cursor, signal)
-        : readCodexHistory(agent.cwd, id, cursor, signal),
+      history: (agent, id, cursor, signal) =>
+        agent.kindId === 'claude'
+          ? readClaudeTerminal(agent, id, cursor, signal)
+          : readCodexHistory(agent.cwd, id, cursor, signal),
       terminal: readTerminal,
       describe: describeWorker,
       send: sendWorkerMessage,
-      transfer: (agent, scope, threadId) => withWorkspace(agent.cwd, async () => {
-        const cfg = getConfig()
-        if (!cfg.agentKinds.some((k) => k.id === 'codex' && acceptsPrompt(k))) throw new Error('Switching requires the built-in Codex command')
-        let result
-        if (threadId) {
-          await readConversation(agent.cwd, threadId)
-          await resumeCodexPty(agent, threadId, cfg.shell || defaultShell())
-          result = { threadId }
-        } else result = await takeIdleCodex(agent, readConversation)
-        updateState(state => {
-          const workspace = state.workspaces.find(w => w.id === agent.workspaceId)
-          if (!workspace) throw new Error('Workspace no longer available')
-          const agents = state.agents.filter(a => a.id !== agent.id)
-          if (threadId) agents.push({ ...agent, workspaceId: workspace.id, createdAt: agent.createdAt ?? Date.now() })
-          const workspaces = threadId ? state.workspaces : state.workspaces.map(w =>
-            w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w)
-          return { ...state, agents, workspaces }
-        })
-        broadcast('state:changed', null)
-        return result
-      }),
+      transfer: (agent, scope, threadId) =>
+        withWorkspace(agent.cwd, async () => {
+          const cfg = getConfig()
+          if (!cfg.agentKinds.some((k) => k.id === 'codex' && acceptsPrompt(k)))
+            throw new Error('Switching requires the built-in Codex command')
+          let result
+          if (threadId) {
+            await readConversation(agent.cwd, threadId)
+            await resumeCodexPty(agent, threadId, cfg.shell || defaultShell())
+            result = { threadId }
+          } else result = await takeIdleCodex(agent, readConversation)
+          updateState((state) => {
+            const workspace = state.workspaces.find((w) => w.id === agent.workspaceId)
+            if (!workspace) throw new Error('Workspace no longer available')
+            const agents = state.agents.filter((a) => a.id !== agent.id)
+            if (threadId) agents.push({ ...agent, workspaceId: workspace.id, createdAt: agent.createdAt ?? Date.now() })
+            const workspaces = threadId
+              ? state.workspaces
+              : state.workspaces.map((w) => (w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w))
+            return { ...state, agents, workspaces }
+          })
+          broadcast('state:changed', null)
+          return result
+        }),
       start: async (req, prompt, owner, scriptChat) => {
         const result = await createWorkspace(req, DESKTOP, prompt, owner, scriptChat)
         broadcast('state:changed', null)
         return result
       }
     },
-    (event) => { broadcast('chat:changed', event); notifyChat(event) },
+    (event) => {
+      broadcast('chat:changed', event)
+      notifyChat(event)
+    },
     codexProvider
   )
   return service
 }
 
 let chatTimer: NodeJS.Timeout | undefined
-export function workspaceBusy(id: string) { return service?.busy(id) ?? false }
-export function stopProject(scope: string) { service?.stop(scope) }
+export function workspaceBusy(id: string) {
+  return service?.busy(id) ?? false
+}
+export function stopProject(scope: string) {
+  service?.stop(scope)
+}
 
 export function startChats(): void {
   const instance = chat()
   void instance.restore().catch(console.error)
-  chatTimer = setInterval(() => { void instance.tick().catch(console.error) }, 2000)
+  chatTimer = setInterval(() => {
+    void instance.tick().catch(console.error)
+  }, 2000)
 }
 
 export function stopChats(): void {

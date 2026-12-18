@@ -5,14 +5,22 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enrollDesktop, leaveRelay, relayOrigin, restoreEnrollment, stopRelay, webInfo } from './enrollment'
 
 const fixture = vi.hoisted(() => ({
-  dir: '', open: vi.fn(), connect: vi.fn(), available: true, plaintext: ''
+  dir: '',
+  open: vi.fn(),
+  connect: vi.fn(),
+  available: true,
+  plaintext: ''
 }))
 vi.mock('electron', () => ({
-  app: { getPath: () => fixture.dir }, shell: { openExternal: fixture.open },
+  app: { getPath: () => fixture.dir },
+  shell: { openExternal: fixture.open },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => fixture.available,
     getSelectedStorageBackend: () => 'gnome_libsecret',
-    encryptStringAsync: async (value: string) => { fixture.plaintext = value; return Buffer.from('encrypted') },
+    encryptStringAsync: async (value: string) => {
+      fixture.plaintext = value
+      return Buffer.from('encrypted')
+    },
     decryptStringAsync: async () => ({ result: fixture.plaintext })
   }
 }))
@@ -23,7 +31,10 @@ beforeEach(() => {
   fixture.available = true
   fixture.dir = mkdtempSync(join(tmpdir(), 'vide-test-'))
   vi.clearAllMocks()
-  fixture.connect.mockImplementation((_, cb) => { cb('online'); return vi.fn() })
+  fixture.connect.mockImplementation((_, cb) => {
+    cb('online')
+    return vi.fn()
+  })
 })
 afterEach(() => {
   stopRelay()
@@ -45,8 +56,9 @@ it('never falls back to plaintext when the OS store is unavailable', async () =>
 })
 
 it('uses a browser code, persists only encrypted identity and restores without group credentials', async () => {
-  const mock = vi.fn(async (url: string, _init: RequestInit) => url.endsWith('/start')
-    ? Response.json({ id, code: 'AABBCCDD' }) : new Response(null, { status: 204 }))
+  const mock = vi.fn(async (url: string, _init: RequestInit) =>
+    url.endsWith('/start') ? Response.json({ id, code: 'AABBCCDD' }) : new Response(null, { status: 204 })
+  )
   vi.stubGlobal('fetch', mock)
   await enrollDesktop(base)
   await vi.waitFor(() => expect(webInfo().state).toBe('online'))

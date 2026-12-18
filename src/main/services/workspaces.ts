@@ -1,10 +1,24 @@
 import { randomUUID } from 'crypto'
 import { basename } from 'path'
 import type { Workers } from '../chatTools'
-import type { VideApi, Workspace, WorkspaceAdoptRequest, WorkspaceCreateRequest, WorkspaceDeleteRequest } from '../../shared/types'
+import type {
+  VideApi,
+  Workspace,
+  WorkspaceAdoptRequest,
+  WorkspaceCreateRequest,
+  WorkspaceDeleteRequest
+} from '../../shared/types'
 import { removeBrowserWorkspace } from '../browser'
 import { getConfig } from '../config'
-import { createWorktree, hasLocalFiles, orphanWorktrees, projectRootOf, removeWorktree, repoRoot, worktreeStatus } from '../git'
+import {
+  createWorktree,
+  hasLocalFiles,
+  orphanWorktrees,
+  projectRootOf,
+  removeWorktree,
+  repoRoot,
+  worktreeStatus
+} from '../git'
 import { confirmDiscard, prepareScript, type ScriptChat } from '../lifecycle'
 import { defaultShell } from '../platform'
 import { killPty } from '../pty'
@@ -17,14 +31,14 @@ type Busy = (id: string) => boolean
 const shell = () => getConfig().shell || defaultShell()
 
 function projectFor(id: string) {
-  const project = loadState().projects.find(p => p.id === id)
+  const project = loadState().projects.find((p) => p.id === id)
   if (!project) throw new Error('Project not found')
   return project
 }
 
 function register(workspace: Workspace) {
   projectFor(workspace.projectId)
-  updateState(s => ({ ...s, workspaces: [...s.workspaces, workspace] }))
+  updateState((s) => ({ ...s, workspaces: [...s.workspaces, workspace] }))
 }
 
 async function launch(workspace: Workspace, kind: string, client: string, prompt?: string) {
@@ -36,58 +50,96 @@ async function launch(workspace: Workspace, kind: string, client: string, prompt
 }
 
 export function createWorkspace(req: WorkspaceCreateRequest, client: string): ReturnType<VideApi['workspaceCreate']>
-export function createWorkspace(req: WorkspaceCreateRequest, client: string, prompt: string, owner?: string, chat?: ScriptChat): ReturnType<Workers['start']>
-export async function createWorkspace(req: WorkspaceCreateRequest, client: string, prompt?: string, owner?: string, chat?: ScriptChat): ReturnType<Workers['start']> {
+export function createWorkspace(
+  req: WorkspaceCreateRequest,
+  client: string,
+  prompt: string,
+  owner?: string,
+  chat?: ScriptChat
+): ReturnType<Workers['start']>
+export async function createWorkspace(
+  req: WorkspaceCreateRequest,
+  client: string,
+  prompt?: string,
+  owner?: string,
+  chat?: ScriptChat
+): ReturnType<Workers['start']> {
   return duringCreation(req.projectId, () => prepareWorkspace(req, client, prompt, owner, chat))
 }
 
-async function prepareWorkspace(req: WorkspaceCreateRequest, client: string, prompt?: string, owner?: string, chat?: ScriptChat) {
+async function prepareWorkspace(
+  req: WorkspaceCreateRequest,
+  client: string,
+  prompt?: string,
+  owner?: string,
+  chat?: ScriptChat
+) {
   const references = parseReferences(req.references)
   const project = projectFor(req.projectId)
-  if (!await repoRoot(project.rootPath)) throw new Error('Worktrees require a Git repository')
+  if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
   const setup = await prepareScript('setup', project.rootPath, req.name, shell(), client, chat)
   const wt = await createWorktree(project.rootPath, 'workspace', req.name, req.baseBranch)
   return withWorkspace(wt.path, async () => {
     const workspace: Workspace = {
-      id: randomUUID(), projectId: project.id, kind: 'worktree', ...wt, createdAt: Date.now(),
-      ...(owner ? { chatOwner: owner } : {}), ...(references.length ? { references } : {})
+      id: randomUUID(),
+      projectId: project.id,
+      kind: 'worktree',
+      ...wt,
+      createdAt: Date.now(),
+      ...(owner ? { chatOwner: owner } : {}),
+      ...(references.length ? { references } : {})
     }
     let setupError: string | undefined
-    try { await setup(wt.path) } catch (error) {
+    try {
+      await setup(wt.path)
+    } catch (error) {
       setupError = error instanceof Error ? error.message : 'Setup stopped. Workspace kept.'
     }
     register(workspace)
-    if (setupError || chat?.signal.aborted) return { workspace, launchError: setupError || 'Setup cancelled. Workspace kept.' }
-    if (owner) return { workspace, agent: { id: randomUUID(), workspaceId: workspace.id, cwd: wt.path, kindId: req.kindId } }
+    if (setupError || chat?.signal.aborted)
+      return { workspace, launchError: setupError || 'Setup cancelled. Workspace kept.' }
+    if (owner)
+      return { workspace, agent: { id: randomUUID(), workspaceId: workspace.id, cwd: wt.path, kindId: req.kindId } }
     return launch(workspace, req.kindId, client, prompt)
   })
 }
 
 function active(workspace: Workspace) {
-  return workspace.kind === 'main' || !!workspace.chatOwner || loadState().agents.some(a => a.workspaceId === workspace.id)
+  return (
+    workspace.kind === 'main' || !!workspace.chatOwner || loadState().agents.some((a) => a.workspaceId === workspace.id)
+  )
 }
 
 export async function listOrphans(cwd: string) {
-  const paths = loadState().workspaces.filter(active).map(w => w.path)
-  return (await orphanWorktrees(cwd, paths)).filter(w => !inUse(w.path))
+  const paths = loadState()
+    .workspaces.filter(active)
+    .map((w) => w.path)
+  return (await orphanWorktrees(cwd, paths)).filter((w) => !inUse(w.path))
 }
 
 // The dialog is a snapshot. Check Git and the current owners again after
 // every approval, while holding the same reservation used by adoption.
 async function checkOrphan(cwd: string, path: string) {
-  const candidate = (await orphanWorktrees(cwd, [])).find(w => samePath(w.path, path))
-  const existing = loadState().workspaces.find(w => samePath(w.path, path))
-  if (!candidate || (existing && active(existing))) throw new Error('Worktree is already managed or is not a Vide worktree')
+  const candidate = (await orphanWorktrees(cwd, [])).find((w) => samePath(w.path, path))
+  const existing = loadState().workspaces.find((w) => samePath(w.path, path))
+  if (!candidate || (existing && active(existing)))
+    throw new Error('Worktree is already managed or is not a Vide worktree')
   return { candidate, existing }
 }
 
 export function adoptWorkspace(req: WorkspaceAdoptRequest, client: string) {
   return withWorkspace(req.path, async () => {
     const project = projectFor(req.projectId)
-    if (!await repoRoot(project.rootPath)) throw new Error('Worktrees require a Git repository')
+    if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
     const { candidate, existing } = await checkOrphan(project.rootPath, req.path)
-    const workspace: Workspace = existing ?? { ...candidate, id: randomUUID(), projectId: project.id,
-      name: basename(candidate.path), kind: 'worktree', createdAt: Date.now() }
+    const workspace: Workspace = existing ?? {
+      ...candidate,
+      id: randomUUID(),
+      projectId: project.id,
+      name: basename(candidate.path),
+      kind: 'worktree',
+      createdAt: Date.now()
+    }
     if (!existing) register(workspace)
     return launch(workspace, req.kindId, client)
   })
@@ -101,8 +153,11 @@ async function teardown(path: string, client: string) {
 }
 
 function forget(workspace: Workspace) {
-  updateState(s => ({ ...s, workspaces: s.workspaces.filter(w => w.id !== workspace.id),
-    agents: s.agents.filter(a => a.workspaceId !== workspace.id) }))
+  updateState((s) => ({
+    ...s,
+    workspaces: s.workspaces.filter((w) => w.id !== workspace.id),
+    agents: s.agents.filter((a) => a.workspaceId !== workspace.id)
+  }))
   removeBrowserWorkspace(workspace.id)
 }
 
@@ -133,7 +188,7 @@ export function deleteOrphan(path: string, client: string, busy: Busy) {
 }
 
 export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: string, busy: Busy) {
-  const workspace = loadState().workspaces.find(w => w.id === req.workspaceId)
+  const workspace = loadState().workspaces.find((w) => w.id === req.workspaceId)
   if (!workspace) throw new Error('Workspace not found')
   if (workspace.kind === 'main') throw new Error('The Main workspace cannot be deleted')
   return withWorkspace(workspace.path, async () => {
@@ -141,14 +196,20 @@ export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: strin
       const info = await worktreeStatus(workspace.path, workspace.baseSha)
       if (!loadState().workspaces.includes(workspace)) throw new Error('Workspace changed during teardown')
       if (busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
-      if ((info.dirty || info.hasOwnCommits) && !req.force) throw new Error('Workspace has changes or commits. Review before deleting.')
+      if ((info.dirty || info.hasOwnCommits) && !req.force)
+        throw new Error('Workspace has changes or commits. Review before deleting.')
       return info
     }
     await check()
     await teardown(workspace.path, client)
     const after = await check()
-    for (const agent of loadState().agents.filter(a => a.workspaceId === workspace.id)) await killPty(agent)
-    const result = await removeWorktree({ path: workspace.path, branch: workspace.branch, force: after.dirty, deleteBranch: req.deleteBranch })
+    for (const agent of loadState().agents.filter((a) => a.workspaceId === workspace.id)) await killPty(agent)
+    const result = await removeWorktree({
+      path: workspace.path,
+      branch: workspace.branch,
+      force: after.dirty,
+      deleteBranch: req.deleteBranch
+    })
     forget(workspace)
     return result
   })

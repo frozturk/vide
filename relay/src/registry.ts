@@ -4,7 +4,7 @@ export const random = () => crypto.randomUUID().replaceAll('-', '')
 export const secret = () => random() + random()
 export async function digest(value: string) {
   const data = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return Array.from(new Uint8Array(data), b => b.toString(16).padStart(2, '0')).join('')
+  return Array.from(new Uint8Array(data), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 type Network = { id: string; name: string }
@@ -29,8 +29,10 @@ export class Registry extends DurableObject<unknown> {
   }
 
   resolve(hash: string) {
-    return this.sql.exec<{ network_id: string }>('SELECT network_id FROM enrollment_keys WHERE hash = ?', hash)
-      .toArray()[0]?.network_id ?? null
+    return (
+      this.sql.exec<{ network_id: string }>('SELECT network_id FROM enrollment_keys WHERE hash = ?', hash).toArray()[0]
+        ?.network_id ?? null
+    )
   }
 
   list() {
@@ -40,7 +42,9 @@ export class Registry extends DurableObject<unknown> {
   details(id: string) {
     const row = this.sql.exec<Network>('SELECT * FROM networks WHERE id = ?', id).toArray()[0]
     if (!row) return null
-    const keys = this.sql.exec<Key>('SELECT id, name FROM enrollment_keys WHERE network_id = ? ORDER BY rowid', id).toArray()
+    const keys = this.sql
+      .exec<Key>('SELECT id, name FROM enrollment_keys WHERE network_id = ? ORDER BY rowid', id)
+      .toArray()
     return { name: row.name, keys }
   }
 
@@ -57,8 +61,13 @@ export class Registry extends DurableObject<unknown> {
   async issue(id: string, name: string) {
     const value = secret()
     const hash = await digest(value)
-    const result = this.sql.exec('INSERT INTO enrollment_keys SELECT ?, id, ?, ? FROM networks WHERE id = ?',
-      random(), name, hash, id)
+    const result = this.sql.exec(
+      'INSERT INTO enrollment_keys SELECT ?, id, ?, ? FROM networks WHERE id = ?',
+      random(),
+      name,
+      hash,
+      id
+    )
     return result.rowsWritten ? value : null
   }
 

@@ -1,7 +1,15 @@
 import { expect, it } from 'vitest'
 import { matchAppBrowserShortcut, matchAppChord, shortcutKey, shortcutLabel, type KeyInput } from './platform-shortcuts'
 
-const key = (k: string, code: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, code, meta: false, ctrl: false, shift: false, alt: false, ...mods })
+const key = (k: string, code: string, mods: Partial<KeyInput> = {}): KeyInput => ({
+  key: k,
+  code,
+  meta: false,
+  ctrl: false,
+  shift: false,
+  alt: false,
+  ...mods
+})
 
 it('keeps Windows terminal control keys available and uses Ctrl+Shift for app actions', () => {
   expect(shortcutKey(key('c', 'KeyC', { ctrl: true }), false)).toBeNull()

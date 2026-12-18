@@ -1,52 +1,92 @@
 import { runtime } from './runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Project, Workspace } from '../../shared/types'
-import { applyAgentState, confirmDeleteWorkspace, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace, syncState } from './actions'
+import {
+  applyAgentState,
+  confirmDeleteWorkspace,
+  createWorkspace,
+  dropAgent,
+  requestClose,
+  restoreAgent,
+  selectSibling,
+  selectWorkspace,
+  syncState
+} from './actions'
 import { dispatch } from './shortcuts'
 import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
 import { sidebarWorkspaces } from '../../shared/sidebar'
 import { overview } from '../../shared/machines'
-import { navigableMachines, terminalNavigation, workspaceNavigation, workerStatus, workspaceStatus, workspaceTerminals } from './workspaceNavigation'
+import {
+  navigableMachines,
+  terminalNavigation,
+  workspaceNavigation,
+  workerStatus,
+  workspaceStatus,
+  workspaceTerminals
+} from './workspaceNavigation'
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null })
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: () => {} }) })
 })
 vi.mock('./terminals', () => ({
-  activateVisual: vi.fn(), clearTerminalSearch: vi.fn(), createTerminal: vi.fn(),
-  disposeTerminal: vi.fn(), focusTerminal: vi.fn(), refit: vi.fn(), terminals: new Map()
+  activateVisual: vi.fn(),
+  clearTerminalSearch: vi.fn(),
+  createTerminal: vi.fn(),
+  disposeTerminal: vi.fn(),
+  focusTerminal: vi.fn(),
+  refit: vi.fn(),
+  terminals: new Map()
 }))
 
 const project = (id: string): Project => ({ id, name: id, rootPath: `/${id}`, createdAt: 0, lastOpenedAt: 0 })
 const workspace = (id: string, projectId: string): Workspace => ({
-  id, projectId, name: id, kind: 'worktree', path: `/${projectId}/${id}`, createdAt: 0
+  id,
+  projectId,
+  name: id,
+  kind: 'worktree',
+  path: `/${projectId}/${id}`,
+  createdAt: 0
 })
 const agent = (id: string, workspaceId: string): Agent => ({
-  id, workspaceId, kindId: 'shell', title: id, sessionName: id,
-  cwd: '/a', projectRoot: '/a', createdAt: 0
+  id,
+  workspaceId,
+  kindId: 'shell',
+  title: id,
+  sessionName: id,
+  cwd: '/a',
+  projectRoot: '/a',
+  createdAt: 0
 })
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useStore.setState({
-    ...useStore.getInitialState(),
-    projects: [project('a'), project('b')],
-    workspaces: [workspace('a-main', 'a'), workspace('b-main', 'b')],
-    agents: [agent('a-terminal', 'a-main'), agent('b-terminal', 'b-main')],
-    selectedWorkspaceId: 'a-main', selectedId: 'a-terminal'
-  }, true)
+  useStore.setState(
+    {
+      ...useStore.getInitialState(),
+      projects: [project('a'), project('b')],
+      workspaces: [workspace('a-main', 'a'), workspace('b-main', 'b')],
+      agents: [agent('a-terminal', 'a-main'), agent('b-terminal', 'b-main')],
+      selectedWorkspaceId: 'a-main',
+      selectedId: 'a-terminal'
+    },
+    true
+  )
 })
 
 it('only lists computers this device can open, regardless of reverse access', () => {
   const local = { id: 'local', name: 'This computer', status: 'online' as const }
   const remote = { id: 'studio', name: 'Studio', status: 'online' as const, role: 'desktop' as const, allowed: false }
-  expect(navigableMachines([
-    local, remote,
-    { id: 'locked', name: 'Locked', status: 'locked', allowed: true },
-    { id: 'offline', name: 'Offline', status: 'offline', allowed: true },
-    { id: 'phone', name: 'Phone', status: 'online', role: 'viewer' }
-  ])).toEqual([local, remote])
+  expect(
+    navigableMachines([
+      local,
+      remote,
+      { id: 'locked', name: 'Locked', status: 'locked', allowed: true },
+      { id: 'offline', name: 'Offline', status: 'offline', allowed: true },
+      { id: 'phone', name: 'Phone', status: 'online', role: 'viewer' }
+    ])
+  ).toEqual([local, remote])
   expect(navigableMachines([local, { ...remote, status: 'locked' }])).toEqual([local])
 })
 
@@ -62,7 +102,10 @@ it('lists remote sessions without attaching terminals or changing the selected w
     expect(useStore.getState().selectedId).toBe('a-terminal')
     expect(terminalAttach).not.toHaveBeenCalled()
     expect(createTerminal).not.toHaveBeenCalled()
-  } finally { runtime.remoteDesktop = remote; vi.stubGlobal('window', previous) }
+  } finally {
+    runtime.remoteDesktop = remote
+    vi.stubGlobal('window', previous)
+  }
 })
 
 it.each(['click', 'keyboard'] as const)('clears only the opened terminal on workspace selection via %s', (via) => {
@@ -98,7 +141,8 @@ describe('workspace keyboard navigation', () => {
     const projects = ['inactive', 'terminal', 'browser', 'chat'].map(project)
     const workspaces: Workspace[] = [
       ...projects.map((p): Workspace => ({ ...workspace(p.id, p.id), kind: 'main' })),
-      workspace('running', 'terminal'), workspace('idle', 'terminal'),
+      workspace('running', 'terminal'),
+      workspace('idle', 'terminal'),
       { ...workspace('worker', 'chat'), chatOwner: 'all' }
     ]
     const agents = [agent('live', 'running'), agent('orphan', 'removed')]
@@ -119,11 +163,21 @@ describe('workspace keyboard navigation', () => {
   it('orders the left bar by workspace, with each workspace matching its terminal tabs and Cmd+S', () => {
     useStore.setState({
       workspaces: [workspace('a-main', 'a'), workspace('b-main', 'b'), workspace('a-new', 'a')],
-      agents: [agent('b-terminal', 'b-main'), agent('new-terminal', 'a-new'), agent('a-second', 'a-main'), agent('a-first', 'a-main')]
+      agents: [
+        agent('b-terminal', 'b-main'),
+        agent('new-terminal', 'a-new'),
+        agent('a-second', 'a-main'),
+        agent('a-first', 'a-main')
+      ]
     })
     const s = useStore.getState()
     const navigation = workspaceNavigation(s.projects, s.workspaces, s.agents)
-    expect(terminalNavigation(navigation, s.agents).map((a) => a.id)).toEqual(['a-second', 'a-first', 'new-terminal', 'b-terminal'])
+    expect(terminalNavigation(navigation, s.agents).map((a) => a.id)).toEqual([
+      'a-second',
+      'a-first',
+      'new-terminal',
+      'b-terminal'
+    ])
     expect(workspaceTerminals(s.agents, 'a-main').map((a) => a.id)).toEqual(['a-second', 'a-first'])
     selectWorkspace('a-main', 'click')
     expect(useStore.getState().selectedId).toBe('a-second')
@@ -154,9 +208,14 @@ describe('workspace keyboard navigation', () => {
   })
 
   it('visits a newly created workspace beside its project in both directions', async () => {
-    vi.stubGlobal('window', { vide: { workspaceCreate: vi.fn().mockResolvedValue({
-      workspace: workspace('a-new', 'a'), agent: agent('new-terminal', 'a-new')
-    }) } })
+    vi.stubGlobal('window', {
+      vide: {
+        workspaceCreate: vi.fn().mockResolvedValue({
+          workspace: workspace('a-new', 'a'),
+          agent: agent('new-terminal', 'a-new')
+        })
+      }
+    })
     await createWorkspace('a', 'a-new', 'shell')
     selectWorkspace('a-main', 'click')
     dispatch('next')
@@ -169,9 +228,14 @@ describe('workspace keyboard navigation', () => {
   })
 
   it('keeps a workspace saved but hides it when its terminal fails to launch', async () => {
-    vi.stubGlobal('window', { vide: { workspaceCreate: vi.fn().mockResolvedValue({
-      workspace: workspace('a-empty', 'a'), launchError: 'Launch failed'
-    }) } })
+    vi.stubGlobal('window', {
+      vide: {
+        workspaceCreate: vi.fn().mockResolvedValue({
+          workspace: workspace('a-empty', 'a'),
+          launchError: 'Launch failed'
+        })
+      }
+    })
     await createWorkspace('a', 'a-empty', 'shell')
     expect(useStore.getState().workspaces.some((w) => w.id === 'a-empty')).toBe(true)
     selectWorkspace('a-main', 'click')
@@ -184,7 +248,12 @@ describe('workspace keyboard navigation', () => {
   it('uses the sidebar order for numbered jumps and excludes empty workspaces and projects', () => {
     useStore.setState({
       projects: [project('hidden'), project('a'), project('b')],
-      workspaces: [workspace('hidden-main', 'hidden'), workspace('a-main', 'a'), workspace('b-main', 'b'), workspace('a-new', 'a')]
+      workspaces: [
+        workspace('hidden-main', 'hidden'),
+        workspace('a-main', 'a'),
+        workspace('b-main', 'b'),
+        workspace('a-new', 'a')
+      ]
     })
     const s = useStore.getState()
     expect(workspaceNavigation(s.projects, s.workspaces, s.agents).map((w) => w.id)).toEqual(['a-main', 'b-main'])
@@ -197,7 +266,11 @@ describe('workspace keyboard navigation', () => {
 
   it('keeps an idle Main in the sidebar but hides idle worktrees', () => {
     const projects = [project('c')]
-    const workspaces = [{ ...workspace('c-main', 'c'), kind: 'main' as const }, workspace('c-busy', 'c'), workspace('c-idle', 'c')]
+    const workspaces = [
+      { ...workspace('c-main', 'c'), kind: 'main' as const },
+      workspace('c-busy', 'c'),
+      workspace('c-idle', 'c')
+    ]
     const agents = [agent('busy-terminal', 'c-busy')]
     expect(sidebarWorkspaces(projects, workspaces, agents).map((w) => w.id)).toEqual(['c-main', 'c-busy'])
   })
@@ -248,7 +321,14 @@ describe('workspace status', () => {
 
 it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent of terminal focus', () => {
   const w = { ...workspace('plan', 'a'), chatOwner: 'all' }
-  const worker = { scope: 'all', agentId: 'worker', workspaceId: w.id, title: 'Plan', kindId: 'codex', status: 'waiting' as const }
+  const worker = {
+    scope: 'all',
+    agentId: 'worker',
+    workspaceId: w.id,
+    title: 'Plan',
+    kindId: 'codex',
+    status: 'waiting' as const
+  }
   useStore.setState({ workspaces: [...useStore.getState().workspaces, w], workerTabs: [worker] })
   dispatch('jump-2')
   expect(useStore.getState()).toMatchObject({ selectedWorkspaceId: 'plan', selectedId: null, chatScope: null })
@@ -265,34 +345,54 @@ it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent 
 it('preserves a newer selection and dialog while a workspace deletion is pending', async () => {
   const previous = window
   let finish!: () => void
-  const deletion = new Promise<void>(resolve => { finish = resolve })
+  const deletion = new Promise<void>((resolve) => {
+    finish = resolve
+  })
   const newer = workspace('new', 'b')
-  const persisted = { projects: [project('b')], workspaces: [newer, workspace('b-main', 'b')], agents: [agent('b-terminal', 'b-main')] }
+  const persisted = {
+    projects: [project('b')],
+    workspaces: [newer, workspace('b-main', 'b')],
+    agents: [agent('b-terminal', 'b-main')]
+  }
   vi.stubGlobal('window', { vide: { workspaceDelete: () => deletion, stateLoad: async () => persisted } })
   try {
-    useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: 'a-main', dirty: false, hasOwnCommits: false },
-      replies: { 'a-terminal': { text: 'done', at: 1 } } })
+    useStore.setState({
+      dialog: { kind: 'delete-workspace', workspaceId: 'a-main', dirty: false, hasOwnCommits: false },
+      replies: { 'a-terminal': { text: 'done', at: 1 } }
+    })
     const pending = confirmDeleteWorkspace(false, false)
     useStore.setState({ dialog: { kind: 'spawn' }, selectedWorkspaceId: 'b-main', selectedId: 'b-terminal' })
     finish()
     await pending
-    expect(useStore.getState()).toMatchObject({ ...persisted, selectedWorkspaceId: 'b-main', selectedId: 'b-terminal', dialog: { kind: 'spawn' } })
+    expect(useStore.getState()).toMatchObject({
+      ...persisted,
+      selectedWorkspaceId: 'b-main',
+      selectedId: 'b-terminal',
+      dialog: { kind: 'spawn' }
+    })
     expect(useStore.getState().replies).toEqual({})
-  } finally { vi.stubGlobal('window', previous) }
+  } finally {
+    vi.stubGlobal('window', previous)
+  }
 })
 
 it('re-reads a stale inventory when a local terminal opens while loading', async () => {
   const previous = window
   const { agents, workspaces, projects } = useStore.getState()
   const added = agent('new', 'b-main')
-  const stateLoad = vi.fn().mockImplementationOnce(async () => {
-    useStore.setState({ agents: [...agents, added] })
-    return { agents, workspaces, projects }
-  }).mockResolvedValue({ agents: [...agents, added], workspaces, projects })
+  const stateLoad = vi
+    .fn()
+    .mockImplementationOnce(async () => {
+      useStore.setState({ agents: [...agents, added] })
+      return { agents, workspaces, projects }
+    })
+    .mockResolvedValue({ agents: [...agents, added], workspaces, projects })
   vi.stubGlobal('window', { vide: { stateLoad } })
   try {
     await syncState()
     expect(stateLoad).toHaveBeenCalledTimes(2)
     expect(useStore.getState().agents).toContain(added)
-  } finally { vi.stubGlobal('window', previous) }
+  } finally {
+    vi.stubGlobal('window', previous)
+  }
 })

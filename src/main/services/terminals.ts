@@ -10,9 +10,14 @@ import { loadState, updateState } from '../state'
 import { withWorkspace } from './workspaceAccess'
 
 // Callers reserve this checkout for the duration of launch and registration.
-export async function launchTerminal(workspace: Workspace, kindId: string, clientId: string, prompt?: string): Promise<Agent> {
+export async function launchTerminal(
+  workspace: Workspace,
+  kindId: string,
+  clientId: string,
+  prompt?: string
+): Promise<Agent> {
   const cfg = getConfig()
-  const kind = cfg.agentKinds.find(k => k.id === kindId)
+  const kind = cfg.agentKinds.find((k) => k.id === kindId)
   if (!kind) throw new Error('Unknown agent kind: ' + kindId)
   if (prompt && !acceptsPrompt(kind)) throw new Error('Unsupported worker command')
   const cwd = workspace.path
@@ -26,7 +31,7 @@ export async function launchTerminal(workspace: Workspace, kindId: string, clien
   const createdAt = Date.now()
   const saved = { id, cwd, kindId, createdAt, workspaceId: workspace.id }
   try {
-    updateState(state => ({ ...state, agents: [...state.agents, saved] }))
+    updateState((state) => ({ ...state, agents: [...state.agents, saved] }))
   } catch (error) {
     await killPty(saved)
     throw error
@@ -35,44 +40,51 @@ export async function launchTerminal(workspace: Workspace, kindId: string, clien
 }
 
 export function spawnTerminal(req: SpawnRequest, clientId: string) {
-  const workspace = loadState().workspaces.find(w => w.id === req.workspaceId)
+  const workspace = loadState().workspaces.find((w) => w.id === req.workspaceId)
   if (!workspace) throw new Error('Workspace not found')
   return withWorkspace(workspace.path, () => launchTerminal(workspace, req.kindId, clientId))
 }
 
 function forgetAgent(id: string) {
-  updateState(state => state.agents.some(a => a.id === id)
-    ? { ...state, agents: state.agents.filter(a => a.id !== id) } : state)
+  updateState((state) =>
+    state.agents.some((a) => a.id === id) ? { ...state, agents: state.agents.filter((a) => a.id !== id) } : state
+  )
 }
 
 export async function closeTerminal(id: string) {
-  const saved = loadState().agents.find(a => a.id === id)
+  const saved = loadState().agents.find((a) => a.id === id)
   if (!saved) return
   await killPty(saved)
   forgetAgent(id)
 }
 
 export async function attachTerminal(req: AttachRequest, clientId: string): Promise<Agent | null> {
-  const saved = loadState().agents.find(a => a.id === req.id)
+  const saved = loadState().agents.find((a) => a.id === req.id)
   if (!saved) return null
   const { id, kindId, cwd } = saved
-  const kind = getConfig().agentKinds.find(k => k.id === kindId)
+  const kind = getConfig().agentKinds.find((k) => k.id === kindId)
   if (!kind) throw new Error('Unknown agent kind: ' + kindId)
   const title = sessionName(id, kindId, cwd)
   // Probe Git before subscribing to exits. A resume can exit immediately.
   const projectRoot = await projectRootOf(cwd)
-  if (!loadState().agents.some(a => a.id === id)) return null
-  const attached = await attachPty(clientId, id, kindId, cwd).catch(error => {
+  if (!loadState().agents.some((a) => a.id === id)) return null
+  const attached = await attachPty(clientId, id, kindId, cwd).catch((error) => {
     if (!canResume(id, kind)) throw error
     console.error('[vide/resume] Could not attach', title, error)
     return false
   })
-  if (!loadState().agents.some(a => a.id === id)) return null
+  if (!loadState().agents.some((a) => a.id === id)) return null
   if (!attached && !canResume(id, kind)) {
     forgetAgent(id)
     broadcast('state:changed', null, clientId)
     return null
   }
-  return { ...saved, resumeFailed: !attached, title,
-    sessionName: title, projectRoot, createdAt: saved.createdAt ?? Date.now() }
+  return {
+    ...saved,
+    resumeFailed: !attached,
+    title,
+    sessionName: title,
+    projectRoot,
+    createdAt: saved.createdAt ?? Date.now()
+  }
 }

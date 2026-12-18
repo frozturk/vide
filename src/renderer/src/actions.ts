@@ -2,7 +2,16 @@ import { runtime } from './runtime'
 import type { Agent, AgentStatus, SessionAgent, SpawnRequest } from '../../shared/types'
 import { useStore } from './store'
 import { switchQueue, terminalNavigation, workspaceNavigation, workspaceTerminals } from './workspaceNavigation'
-import { activateVisual, clearTerminalSearch, createTerminal, disposeTerminal, feedData, focusTerminal, refit, terminals } from './terminals'
+import {
+  activateVisual,
+  clearTerminalSearch,
+  createTerminal,
+  disposeTerminal,
+  feedData,
+  focusTerminal,
+  refit,
+  terminals
+} from './terminals'
 
 let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null
@@ -56,7 +65,15 @@ export function panelKeyboardRelease(): void {
 
 export function openChat(scope = 'all'): void {
   clearTimers()
-  useStore.setState({ lastChat: scope, chatScope: scope, drawerOpen: false, panel: 'closed', searchOpen: false, overlay: 'none', ctrlArmed: false })
+  useStore.setState({
+    lastChat: scope,
+    chatScope: scope,
+    drawerOpen: false,
+    panel: 'closed',
+    searchOpen: false,
+    overlay: 'none',
+    ctrlArmed: false
+  })
 }
 
 export function closeChat(): void {
@@ -72,7 +89,13 @@ export function selectAgent(id: string, via: 'keyboard' | 'click'): void {
   if (!agent) return
   const unread = { ...s.unread }
   delete unread[id]
-  useStore.setState({ chatScope: null, selectedId: id, selectedWorkspaceId: agent.workspaceId, unread, drawerOpen: false })
+  useStore.setState({
+    chatScope: null,
+    selectedId: id,
+    selectedWorkspaceId: agent.workspaceId,
+    unread,
+    drawerOpen: false
+  })
   if (via === 'keyboard') panelKeyboardShow()
   activateVisual(id)
 }
@@ -81,8 +104,15 @@ export function selectWorker(agentId: string): void {
   const s = useStore.getState()
   const worker = s.workerTabs.find((w) => w.agentId === agentId)
   if (!worker || !s.workspaces.some((w) => w.id === worker.workspaceId)) return
-  useStore.setState({ chatScope: null, selectedWorkspaceId: worker.workspaceId, selectedWorkerId: agentId,
-    selectedId: null, drawerOpen: false, searchOpen: false, ctrlArmed: false })
+  useStore.setState({
+    chatScope: null,
+    selectedWorkspaceId: worker.workspaceId,
+    selectedWorkerId: agentId,
+    selectedId: null,
+    drawerOpen: false,
+    searchOpen: false,
+    ctrlArmed: false
+  })
 }
 
 export function selectWorkspace(id: string, via: 'keyboard' | 'click'): void {
@@ -90,8 +120,15 @@ export function selectWorkspace(id: string, via: 'keyboard' | 'click'): void {
   if (!s.workspaces.some((w) => w.id === id)) return
   const agents = workspaceTerminals(s.agents, id)
   const worker = s.workerTabs.find((w) => w.workspaceId === id && w.agentId === s.selectedWorkerId)
-  const selected = agents.find((a) => a.id === s.selectedId) ?? (worker && s.selectedId === null ? null : agents[0]) ?? null
-  useStore.setState({ chatScope: null, selectedWorkspaceId: id, selectedWorkerId: worker?.agentId ?? null, selectedId: selected?.id ?? null, drawerOpen: false })
+  const selected =
+    agents.find((a) => a.id === s.selectedId) ?? (worker && s.selectedId === null ? null : agents[0]) ?? null
+  useStore.setState({
+    chatScope: null,
+    selectedWorkspaceId: id,
+    selectedWorkerId: worker?.agentId ?? null,
+    selectedId: selected?.id ?? null,
+    drawerOpen: false
+  })
   if (via === 'keyboard') panelKeyboardShow()
   if (selected) activateVisual(selected.id)
 }
@@ -101,15 +138,21 @@ export function selectSibling(delta: 1 | -1): void {
   const workspaces = workspaceNavigation(s.projects, s.workspaces, s.agents, s.workerTabs)
   if (workspaces.length === 0) return
   const current = workspaces.findIndex((w) => w.id === s.selectedWorkspaceId)
-  const index = current === -1 ? (delta === 1 ? 0 : workspaces.length - 1)
-    : (current + delta + workspaces.length) % workspaces.length
+  const index =
+    current === -1
+      ? delta === 1
+        ? 0
+        : workspaces.length - 1
+      : (current + delta + workspaces.length) % workspaces.length
   selectWorkspace(workspaces[index].id, 'keyboard')
 }
 
 export function selectTerminalSibling(delta: 1 | -1): void {
   const s = useStore.getState()
-  const tabs = [...s.workerTabs.filter((w) => w.workspaceId === s.selectedWorkspaceId).map((w) => w.agentId),
-    ...workspaceTerminals(s.agents, s.selectedWorkspaceId).map((a) => a.id)]
+  const tabs = [
+    ...s.workerTabs.filter((w) => w.workspaceId === s.selectedWorkspaceId).map((w) => w.agentId),
+    ...workspaceTerminals(s.agents, s.selectedWorkspaceId).map((a) => a.id)
+  ]
   if (tabs.length < 2) return
   const idx = Math.max(0, tabs.indexOf(s.selectedId ?? s.selectedWorkerId ?? ''))
   const next = tabs[(idx + delta + tabs.length) % tabs.length]
@@ -130,7 +173,8 @@ export function applyAgentState(agentId: string, state: AgentStatus, activity: s
   const s = useStore.getState()
   const prev = s.statuses[agentId] ?? 'idle'
   if (prev === 'exited' || (prev === state && s.activities[agentId] === activity)) return
-  const finished = prev === 'busy' && state === 'idle' && (!!s.chatScope || agentId !== s.selectedId) && !s.suppressUnread
+  const finished =
+    prev === 'busy' && state === 'idle' && (!!s.chatScope || agentId !== s.selectedId) && !s.suppressUnread
   const bumped = prev !== state && agentId !== s.selectedId
   useStore.setState({
     statuses: { ...s.statuses, [agentId]: state },
@@ -187,7 +231,11 @@ export async function spawnAgent(req: SpawnRequest): Promise<void> {
   addAgent(agent)
   const s = useStore.getState()
   const workspace = s.workspaces.find((w) => w.id === req.workspaceId)
-  recordRecentDir(workspace?.kind === 'worktree' ? s.projects.find((p) => p.id === workspace.projectId)?.rootPath ?? agent.cwd : agent.cwd)
+  recordRecentDir(
+    workspace?.kind === 'worktree'
+      ? (s.projects.find((p) => p.id === workspace.projectId)?.rootPath ?? agent.cwd)
+      : agent.cwd
+  )
 }
 
 function recordRecentDir(cwd: string): void {
@@ -206,7 +254,10 @@ export async function spawnInDir(cwd: string, kindId?: string): Promise<void> {
   const added = await window.vide.projectAdd({ path: cwd })
   const state = useStore.getState()
   if (!state.projects.some((p) => p.id === added.project.id)) {
-    useStore.setState({ projects: [...state.projects, added.project], workspaces: [...state.workspaces, added.workspace] })
+    useStore.setState({
+      projects: [...state.projects, added.project],
+      workspaces: [...state.workspaces, added.workspace]
+    })
   }
   await spawnAgent({ kindId: id, workspaceId: added.workspace.id })
 }
@@ -223,8 +274,17 @@ export async function restoreAgent(saved: SessionAgent, select = true): Promise<
     const workspace = s.workspaces.find((w) => w.id === saved.workspaceId)
     if (!workspace) return
     const project = s.projects.find((p) => p.id === workspace.projectId)
-    addAgent({ ...saved, workspaceId: workspace.id, sessionName: '', title: saved.title || saved.kindId,
-      projectRoot: project?.rootPath ?? saved.cwd, createdAt: saved.createdAt ?? 0 }, false)
+    addAgent(
+      {
+        ...saved,
+        workspaceId: workspace.id,
+        sessionName: '',
+        title: saved.title || saved.kindId,
+        projectRoot: project?.rootPath ?? saved.cwd,
+        createdAt: saved.createdAt ?? 0
+      },
+      false
+    )
     return
   }
   const agent = await window.vide.terminalAttach({ id: saved.id })
@@ -253,7 +313,8 @@ export function dropAgent(agentId: string): void {
   delete statuses[agentId]
   delete unread[agentId]
   delete titles[agentId]
-  const nextSelected = s.selectedId === agentId ? (agents.find((a) => a.workspaceId === agent.workspaceId) ?? null) : null
+  const nextSelected =
+    s.selectedId === agentId ? (agents.find((a) => a.workspaceId === agent.workspaceId) ?? null) : null
   useStore.setState({
     agents,
     statuses,
@@ -269,44 +330,51 @@ export function dropAgent(agentId: string): void {
 let syncing: Promise<void> = Promise.resolve()
 
 export function syncState(): Promise<void> {
-  syncing = syncing.then(async () => {
-    // A local operation can finish while a remote snapshot is in flight.
-    // Retry the read before applying it if the local inventory changed.
-    let before = useStore.getState()
-    let persisted = await window.vide.stateLoad()
-    while (before.agents !== useStore.getState().agents || before.workspaces !== useStore.getState().workspaces ||
-      before.projects !== useStore.getState().projects) {
-      before = useStore.getState()
-      persisted = await window.vide.stateLoad()
-    }
-    const ids = new Set(persisted.agents.map((a) => a.id))
-    for (const agent of useStore.getState().agents) if (!ids.has(agent.id)) dropAgent(agent.id)
-    useStore.setState({ projects: persisted.projects, workspaces: persisted.workspaces })
-    const have = new Set(useStore.getState().agents.map((a) => a.id))
-    for (const saved of persisted.agents) {
-      if (have.has(saved.id)) continue
-      await restoreAgent(saved, false).catch((err) => console.error('agent sync failed', saved, err))
-    }
-    const s = useStore.getState()
-    if (s.chatScope && s.chatScope !== 'all' && !s.projects.some((p) => p.id === s.chatScope)) openChat()
-    if (s.selectedWorkspaceId && !s.workspaces.some((w) => w.id === s.selectedWorkspaceId)) {
-      const previous = before.workspaces.find(w => w.id === s.selectedWorkspaceId)
-      const next = s.workspaces.find(w => w.projectId === previous?.projectId) ?? s.workspaces[0]
-      if (next) selectWorkspace(next.id, 'click')
-      else useStore.setState({ selectedWorkspaceId: null, selectedId: null })
-    }
-  }).catch((err) => console.error('state sync failed', err))
+  syncing = syncing
+    .then(async () => {
+      // A local operation can finish while a remote snapshot is in flight.
+      // Retry the read before applying it if the local inventory changed.
+      let before = useStore.getState()
+      let persisted = await window.vide.stateLoad()
+      while (
+        before.agents !== useStore.getState().agents ||
+        before.workspaces !== useStore.getState().workspaces ||
+        before.projects !== useStore.getState().projects
+      ) {
+        before = useStore.getState()
+        persisted = await window.vide.stateLoad()
+      }
+      const ids = new Set(persisted.agents.map((a) => a.id))
+      for (const agent of useStore.getState().agents) if (!ids.has(agent.id)) dropAgent(agent.id)
+      useStore.setState({ projects: persisted.projects, workspaces: persisted.workspaces })
+      const have = new Set(useStore.getState().agents.map((a) => a.id))
+      for (const saved of persisted.agents) {
+        if (have.has(saved.id)) continue
+        await restoreAgent(saved, false).catch((err) => console.error('agent sync failed', saved, err))
+      }
+      const s = useStore.getState()
+      if (s.chatScope && s.chatScope !== 'all' && !s.projects.some((p) => p.id === s.chatScope)) openChat()
+      if (s.selectedWorkspaceId && !s.workspaces.some((w) => w.id === s.selectedWorkspaceId)) {
+        const previous = before.workspaces.find((w) => w.id === s.selectedWorkspaceId)
+        const next = s.workspaces.find((w) => w.projectId === previous?.projectId) ?? s.workspaces[0]
+        if (next) selectWorkspace(next.id, 'click')
+        else useStore.setState({ selectedWorkspaceId: null, selectedId: null })
+      }
+    })
+    .catch((err) => console.error('state sync failed', err))
   return syncing
 }
 
 export async function reattachAll(): Promise<void> {
-  await Promise.all(useStore.getState().agents.map(async (agent) => {
-    terminals.get(agent.id)?.term.reset()
-    const attached = await window.vide.terminalAttach({ id: agent.id }).catch(() => null)
-    if (attached?.resumeFailed) showInterrupted(agent.id)
-    else if (attached) refit(agent.id)
-    else dropAgent(agent.id)
-  }))
+  await Promise.all(
+    useStore.getState().agents.map(async (agent) => {
+      terminals.get(agent.id)?.term.reset()
+      const attached = await window.vide.terminalAttach({ id: agent.id }).catch(() => null)
+      if (attached?.resumeFailed) showInterrupted(agent.id)
+      else if (attached) refit(agent.id)
+      else dropAgent(agent.id)
+    })
+  )
   await syncState()
   const selected = useStore.getState().selectedId
   if (selected) activateVisual(selected)
@@ -330,7 +398,12 @@ export function openAddTerminalDialog(): void {
   else useStore.setState({ dialog: { kind: 'new-workspace' } })
 }
 
-export async function createWorkspace(projectId: string, name: string, kindId: string, baseBranch?: string): Promise<string | null> {
+export async function createWorkspace(
+  projectId: string,
+  name: string,
+  kindId: string,
+  baseBranch?: string
+): Promise<string | null> {
   const result = await window.vide.workspaceCreate({ projectId, name, kindId, baseBranch })
   return acceptWorkspace(result)
 }
@@ -342,7 +415,11 @@ export async function adoptWorkspace(projectId: string, path: string, kindId: st
 
 function acceptWorkspace(result: Awaited<ReturnType<typeof window.vide.workspaceCreate>>): string | null {
   const s = useStore.getState()
-  useStore.setState({ workspaces: [...s.workspaces.filter((w) => w.id !== result.workspace.id), result.workspace], selectedWorkspaceId: result.workspace.id, dialog: null })
+  useStore.setState({
+    workspaces: [...s.workspaces.filter((w) => w.id !== result.workspace.id), result.workspace],
+    selectedWorkspaceId: result.workspace.id,
+    dialog: null
+  })
   if (result.agent) {
     createTerminal(result.agent.id, result.agent.kindId)
     addAgent(result.agent)
@@ -371,7 +448,13 @@ export async function addTerminal(kindId: string): Promise<void> {
   await spawnAgent({ kindId, workspaceId: workspace.id })
 }
 
-export async function spawnFromDialog(kindId: string, cwd: string, worktreeName?: string, adoptPath?: string, baseBranch?: string): Promise<void> {
+export async function spawnFromDialog(
+  kindId: string,
+  cwd: string,
+  worktreeName?: string,
+  adoptPath?: string,
+  baseBranch?: string
+): Promise<void> {
   const added = await window.vide.projectAdd({ path: cwd })
   let s = useStore.getState()
   if (!s.projects.some((p) => p.id === added.project.id)) {
@@ -410,7 +493,9 @@ export async function requestDeleteWorkspace(workspaceId?: string): Promise<void
     const info = await window.vide.worktreeStatus(workspace.path, workspace.baseSha)
     useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: workspace.id, ...info } })
   } catch {
-    useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: workspace.id, dirty: true, hasOwnCommits: true } })
+    useStore.setState({
+      dialog: { kind: 'delete-workspace', workspaceId: workspace.id, dirty: true, hasOwnCommits: true }
+    })
   }
 }
 

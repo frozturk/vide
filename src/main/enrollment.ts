@@ -17,7 +17,11 @@ export const webInfo = (): WebInfo => info
 
 export function relayOrigin(input: string): string {
   let url
-  try { url = new URL(input) } catch { throw new Error('Enter your HTTPS relay URL.') }
+  try {
+    url = new URL(input)
+  } catch {
+    throw new Error('Enter your HTTPS relay URL.')
+  }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw new Error('Use an HTTPS relay address without a path.')
   }
@@ -25,8 +29,10 @@ export function relayOrigin(input: string): string {
 }
 
 async function requireEncryption() {
-  if (!await safeStorage.isAsyncEncryptionAvailable() || (process.platform === 'linux' &&
-    ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()))) {
+  if (
+    !(await safeStorage.isAsyncEncryptionAvailable()) ||
+    (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()))
+  ) {
     throw new Error('Unlock or enable your OS key store before enrolling.')
   }
 }
@@ -39,10 +45,16 @@ function persist(encrypted: Buffer | null) {
 
 function start(identity: RelayIdentity) {
   active = identity
-  disconnect = connectRelay(identity, state => {
-    info = state === 'incompatible'
-      ? { state: 'error', base: identity.base, id: identity.id, error: 'Vide and the Worker use different protocols. Update both and restart Vide.' }
-      : { state, base: identity.base, id: identity.id }
+  disconnect = connectRelay(identity, (state) => {
+    info =
+      state === 'incompatible'
+        ? {
+            state: 'error',
+            base: identity.base,
+            id: identity.id,
+            error: 'Vide and the Worker use different protocols. Update both and restart Vide.'
+          }
+        : { state, base: identity.base, id: identity.id }
   })
 }
 
@@ -55,10 +67,19 @@ export async function restoreEnrollment() {
     await requireEncryption()
     const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))
     const saved: RelayIdentity = JSON.parse(result)
-    if (!saved.key || !saved.privateKey || relayOrigin(saved.base) !== saved.base || !/^[a-f0-9]{32}$/.test(saved.id) || !/^[a-f0-9]{64}$/.test(saved.secret)) throw new Error()
+    if (
+      !saved.key ||
+      !saved.privateKey ||
+      relayOrigin(saved.base) !== saved.base ||
+      !/^[a-f0-9]{32}$/.test(saved.id) ||
+      !/^[a-f0-9]{64}$/.test(saved.secret)
+    )
+      throw new Error()
     if (shouldReEncrypt) persist(await safeStorage.encryptStringAsync(result))
     start(saved)
-  } catch { info = { state: 'error', error: 'Could not unlock this device. Check your OS key store and restart Vide.' } }
+  } catch {
+    info = { state: 'error', error: 'Could not unlock this device. Check your OS key store and restart Vide.' }
+  }
 }
 
 export function stopRelay() {
@@ -76,7 +97,10 @@ export async function leaveRelay() {
   const identity = active ?? pending?.identity
   if (identity && info.state !== 'revoked') {
     const res = await fetch(identity.base + '/api/leave', {
-      method: 'POST', headers: header(identity), redirect: 'error', signal: AbortSignal.timeout(10000)
+      method: 'POST',
+      headers: header(identity),
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000)
     })
     if (![204, 401].includes(res.status)) throw new Error('Could not revoke the device. Try again when online.')
   }
@@ -96,14 +120,16 @@ export async function enrollDesktop(input: string) {
     const secret = randomBytes(32).toString('hex')
     const hash = createHash('sha256').update(secret).digest('hex')
     const res = await fetch(base + '/api/start', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name: hostname().replace(/\.local$/, ''), hash })
     })
     if (!res.ok) throw new Error('Check the relay address and enrollment configuration.')
-    const { id, code } = await res.json() as { id: string; code: string }
+    const { id, code } = (await res.json()) as { id: string; code: string }
     if (!/^[a-f0-9]{32}$/.test(id) || !/^[A-F0-9]{8}$/.test(code)) throw new Error('Invalid enrollment response.')
-    const identity = { base, id, secret, ...await makeKeys() }
+    const identity = { base, id, secret, ...(await makeKeys()) }
     const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(identity))
     signal.throwIfAborted()
     pending.identity = identity
@@ -118,7 +144,9 @@ export async function enrollDesktop(input: string) {
         return
       }
       const response = await fetch(base + '/api/status', {
-        headers: header(identity), redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
+        headers: header(identity),
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
       }).catch(() => null)
       if (signal.aborted) return
       if (response?.status === 401) {
@@ -126,15 +154,25 @@ export async function enrollDesktop(input: string) {
         info = { state: 'error', error: 'Enrollment is no longer valid. Start again.' }
         return
       }
-      if (response?.status !== 204) { setTimeout(poll, 2000); return }
+      if (response?.status !== 204) {
+        setTimeout(poll, 2000)
+        return
+      }
       pending = undefined
-      try { persist(encrypted); start(identity) }
-      catch { info = { state: 'error', error: 'Could not save this device. Remove it on the relay and retry.' } }
+      try {
+        persist(encrypted)
+        start(identity)
+      } catch {
+        info = { state: 'error', error: 'Could not save this device. Remove it on the relay and retry.' }
+      }
     }
     void poll()
     return info
   } catch (e) {
-    if (pending?.controller === controller) { pending = undefined; info = { state: 'disconnected' } }
+    if (pending?.controller === controller) {
+      pending = undefined
+      info = { state: 'disconnected' }
+    }
     throw e
   }
 }

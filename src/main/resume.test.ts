@@ -7,7 +7,10 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { CODEX_EVENTS, mergeHooks } from './agentHooks'
 import { claudeTranscriptHint, forgetConversation, resumeCommand, resumeEnv } from './resume'
 
-const binary = resolve('session-hook/target/release', process.platform === 'win32' ? 'vide-session-hook.exe' : 'vide-session-hook')
+const binary = resolve(
+  'session-hook/target/release',
+  process.platform === 'win32' ? 'vide-session-hook.exe' : 'vide-session-hook'
+)
 const codex = { id: 'codex', command: 'codex --no-daemon {prompt}' }
 const claude = { id: 'claude', command: 'claude {prompt}' }
 const tab = randomUUID()
@@ -30,9 +33,15 @@ it.each([codex, claude])('installs $id capture alongside existing status hooks e
     expect(groups).toHaveLength(1)
     expect(groups[0].hooks).toHaveLength(['SessionStart', 'UserPromptSubmit'].includes(event) ? 2 : 1)
   }
-  expect(next.hooks!.SessionStart[0].hooks![1]).toEqual(agent === 'claude'
-    ? { type: 'command', command: '/new/vide-session-hook', args: ['claude'] }
-    : { type: 'command', command: "'/new/vide-session-hook' codex", commandWindows: "& '/new/vide-session-hook' codex" })
+  expect(next.hooks!.SessionStart[0].hooks![1]).toEqual(
+    agent === 'claude'
+      ? { type: 'command', command: '/new/vide-session-hook', args: ['claude'] }
+      : {
+          type: 'command',
+          command: "'/new/vide-session-hook' codex",
+          commandWindows: "& '/new/vide-session-hook' codex"
+        }
+  )
 })
 
 it('only resumes exact, validated IDs in the matching runtime and never replays custom commands', () => {
@@ -47,7 +56,11 @@ it('only resumes exact, validated IDs in the matching runtime and never replays 
   expect(resumeCommand(info, tab, codex)).toBe(`codex --no-daemon resume ${id}`)
   expect(resumeCommand(info, '../bad', codex)).toBeNull()
   expect(resumeCommand(info + '.dev', tab, codex)).toBeNull()
-  for (const kind of [{ id: 'shell', command: '' }, { id: 'custom', command: 'claude' }, { ...codex, command: 'codex --no-daemon && echo done' }]) {
+  for (const kind of [
+    { id: 'shell', command: '' },
+    { id: 'custom', command: 'claude' },
+    { ...codex, command: 'codex --no-daemon && echo done' }
+  ]) {
     expect(resumeEnv(info, tab, kind.id, kind.command)).toEqual({})
     expect(resumeCommand(info, tab, kind)).toBeNull()
   }
@@ -57,9 +70,11 @@ it('only resumes exact, validated IDs in the matching runtime and never replays 
 
 it.runIf(existsSync(binary))('records just the latest conversation ID and ignores unrelated hooks', () => {
   const env = { ...process.env, LITEMUX_SESSION: 'vide-claude-test', ...resumeEnv(info, tab, 'claude', 'claude') }
-  const record = (kind: string, id: string) => execFileSync(binary, [kind], {
-    env, input: JSON.stringify({ session_id: id, prompt: 'private' })
-  })
+  const record = (kind: string, id: string) =>
+    execFileSync(binary, [kind], {
+      env,
+      input: JSON.stringify({ session_id: id, prompt: 'private' })
+    })
   record('codex', randomUUID())
   expect(resumeCommand(info, tab, claude)).toBeNull()
   record('claude', randomUUID())
@@ -71,17 +86,23 @@ it.runIf(existsSync(binary))('records just the latest conversation ID and ignore
   expect(resumeCommand(info, tab, claude)).toBe(`claude --resume ${updated}`)
 })
 
-it.runIf(existsSync(binary))('captures only a Claude transcript location alongside the existing resume ID and clears both', () => {
-  const id = randomUUID()
-  const path = join(dir, 'transcript files', id + '.jsonl')
-  for (const kind of [codex, claude]) {
-    const capture = resumeEnv(info, tab, kind.id, kind.command)
-    const env = { ...process.env, LITEMUX_SESSION: 'vide-test', ...capture }
-    execFileSync(binary, [kind.id], { env, input: JSON.stringify({ session_id: id, transcript_path: path, prompt: 'private' }) })
-    expect(readFileSync(capture.VIDE_RESUME_FILE, 'utf8')).toBe(id)
-    expect(claudeTranscriptHint(info, tab)).toBe(kind.id === 'claude' ? path : undefined)
-    forgetConversation(info, tab)
-    expect(claudeTranscriptHint(info, tab)).toBeUndefined()
-    expect(resumeCommand(info, tab, kind)).toBeNull()
+it.runIf(existsSync(binary))(
+  'captures only a Claude transcript location alongside the existing resume ID and clears both',
+  () => {
+    const id = randomUUID()
+    const path = join(dir, 'transcript files', id + '.jsonl')
+    for (const kind of [codex, claude]) {
+      const capture = resumeEnv(info, tab, kind.id, kind.command)
+      const env = { ...process.env, LITEMUX_SESSION: 'vide-test', ...capture }
+      execFileSync(binary, [kind.id], {
+        env,
+        input: JSON.stringify({ session_id: id, transcript_path: path, prompt: 'private' })
+      })
+      expect(readFileSync(capture.VIDE_RESUME_FILE, 'utf8')).toBe(id)
+      expect(claudeTranscriptHint(info, tab)).toBe(kind.id === 'claude' ? path : undefined)
+      forgetConversation(info, tab)
+      expect(claudeTranscriptHint(info, tab)).toBeUndefined()
+      expect(resumeCommand(info, tab, kind)).toBeNull()
+    }
   }
-})
+)
