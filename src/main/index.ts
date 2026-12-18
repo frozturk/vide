@@ -28,6 +28,7 @@ import { initBrowser } from './browser'
 import { startBrowserControl } from './browser-control'
 import { installBrowserSkills } from './browser-skills'
 import { canReapSessions, loadState, updateTitles } from './state'
+import { quitWarning } from './shutdown'
 import { startMachines } from './machines'
 import { defaultShell } from './platform'
 import { TOOLBAR_HEIGHT } from '../shared/layout'
@@ -105,7 +106,7 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
   })
   configureRemote(wireIpc(win))
   startChats()
-  startMachines(win, machineOverview)
+  const hasDrafts = startMachines(win, machineOverview)
   void restoreEnrollment()
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
@@ -114,8 +115,9 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
   let confirming = false
   win.on('session-end', prepareToQuit)
   win.on('close', (e) => {
-    const n = liveCount()
-    if (confirmedQuit || n === 0) return
+    if (confirmedQuit) return
+    const detail = quitWarning(chat().shutdownSummary(), hasDrafts(), liveCount())
+    if (!detail) return
     e.preventDefault()
     if (confirming) return
     confirming = true
@@ -125,7 +127,8 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
         buttons: ['Quit', 'Cancel'],
         defaultId: 1,
         cancelId: 1,
-        message: `${n} agent${n > 1 ? 's' : ''} still running — quit and keep them in background?`
+        message: 'Quit Vide?',
+        detail
       })
       .then(({ response }) => {
         confirming = false

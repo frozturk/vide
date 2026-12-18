@@ -6,7 +6,7 @@ import { machineViews } from './machineViews'
 import type { MachineConnection } from './machineConnection'
 import { setRelayGroup } from './relay'
 
-export function startMachines(win: BrowserWindow, localOverview: () => Promise<MachineOverview>): void {
+export function startMachines(win: BrowserWindow, localOverview: () => Promise<MachineOverview>) {
   const connections = new Map<string, MachineConnection>()
   const views = machineViews(win, connections)
   const { owner } = views
@@ -56,11 +56,22 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
     const input = sends[ch].safeParse(arg)
     if (input.success) connections.get(id)?.send(ch, input.data)
   })
+  const drafts = new Set<WebContents>()
+  ipcMain.on('machines:drafts', (e, dirty: unknown) => {
+    if (!owner(e.sender) || typeof dirty !== 'boolean') return
+    if (dirty) drafts.add(e.sender)
+    else drafts.delete(e.sender)
+  })
   const timer = setInterval(() => void roster.refreshLocal(), 3000)
   win.once('closed', () => {
     setRelayGroup(undefined)
     clearInterval(timer)
     views.close()
     roster.close()
+    drafts.clear()
   })
+  return () => {
+    for (const wc of drafts) if (wc.isDestroyed() || !owner(wc)) drafts.delete(wc)
+    return drafts.size > 0
+  }
 }

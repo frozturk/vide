@@ -72,8 +72,7 @@ function query<T>(
           if (page)
             return send({ id: 2, method: 'thread/read', params: { threadId: page.threadId, includeTurns: false } })
         } else if (page && id === 2) {
-          const thread = wire.checkout.parse(result.thread)
-          if (thread.id !== page.threadId || realpathSync(thread.cwd) !== realpathSync(cwd))
+          if (!sameCheckout(result.thread, cwd, page.threadId))
             return finish('Codex thread does not match this checkout')
         } else {
           const value = read(result)
@@ -104,10 +103,16 @@ function listModels(): Promise<ChatModel[]> {
   })
 }
 
+function sameCheckout(thread: unknown, cwd: string, threadId: string) {
+  const result = wire.checkout.parse(thread)
+  return result.id === threadId && realpathSync(result.cwd) === realpathSync(cwd)
+}
+
 export function readConversation(cwd: string, threadId: string): Promise<{ task?: string; reply?: string }> {
   return query(cwd, 'thread/read', { threadId, includeTurns: true }, (result) => {
     const thread = wire.conversation.parse(result.thread)
-    if (thread.id !== threadId || thread.turns.at(-1)?.status === 'inProgress') throw new Error('Thread unavailable')
+    if (!sameCheckout(result.thread, cwd, threadId) || thread.turns.at(-1)?.status === 'inProgress')
+      throw new Error('Thread unavailable')
     let task: string | undefined
     let reply: string | undefined
     for (const raw of thread.turns.at(-1)?.items ?? []) {

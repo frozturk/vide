@@ -78,7 +78,9 @@ export function installMachines(refreshRemote: () => void): void {
     document.body.inert = !active
     useStore.setState({ machineActive: false, panel: 'closed', drawerOpen: false })
     if (!active) return
-    if (target.chat) actions.openChat(target.chat)
+    if (target.worker && useStore.getState().workerTabs.some((w) => w.agentId === target.worker))
+      actions.selectWorker(target.worker)
+    else if (target.chat) actions.openChat(target.chat)
     else if (target.agent) actions.selectAgent(target.agent, 'click')
     else if (target.workspace) actions.selectWorkspace(target.workspace, 'click')
     const state = useStore.getState()

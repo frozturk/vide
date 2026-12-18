@@ -8,7 +8,7 @@ export function sidebarWorkspaces(
 ): Workspace[] {
   const active = new Set(browserWorkspaceIds)
   for (const agent of agents) if (agent.workspaceId) active.add(agent.workspaceId)
-  for (const w of workspaces) if (w.chatOwner) active.add(w.id)
+  for (const w of workspaces) if (w.setupFailed) active.add(w.id)
   const visible = new Set(workspaces.filter((w) => active.has(w.id)).map((w) => w.projectId))
   return projects
     .filter((p) => visible.has(p.id))

@@ -1,4 +1,5 @@
 import { runtime } from '../runtime'
+import { draftStore } from '../drafts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Attach, ChatJobsContext, Decision, JobCard, Options, RichText } from './ChatCards'
 import { chatRows, type CallGroup } from '../chatRows'
@@ -274,7 +275,7 @@ function AgentUpdates({ scope }: { scope: string }): React.JSX.Element | null {
   )
 }
 
-const drafts = new Map<string, string>()
+const drafts = draftStore('chat')
 
 export function useChatSnapshot(
   scope: string,
@@ -360,7 +361,11 @@ export function Chat({
   const snapshot = useChatSnapshot(scope, online, setError)
   const [text, setText] = useState(drafts.get(scope) ?? '')
   const [options, setOptions] = useState<ChatSettings>()
-  const [files, setFiles] = useState<Attachment[]>([])
+  const [files, updateFiles] = useState<Attachment[]>(() => drafts.files(scope))
+  function setFiles(next: Attachment[]) {
+    drafts.setFiles(scope, next)
+    updateFiles(next)
+  }
   const settings = options ?? snapshot?.settings ?? {}
   const jobs = snapshot?.jobs ?? []
   const [sending, setSending] = useState(false)

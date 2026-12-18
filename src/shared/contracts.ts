@@ -21,7 +21,7 @@ export const approval = z.object({
     .object({ question: text, options: z.array(z.object({ label: text, description: text.optional() })).optional() })
     .optional()
 })
-const message = z.object({
+export const message = z.object({
   role: z.enum(['user', 'assistant', 'notice']),
   text,
   workspaceId: text.optional(),
@@ -34,7 +34,7 @@ const message = z.object({
   patches: z.array(z.object({ path: text, patch: text })).optional(),
   retry: bool.optional()
 })
-const worker = z.object({
+export const worker = z.object({
   agentId: text,
   workspaceId: text,
   kindId: text,
@@ -84,7 +84,7 @@ export const workspace = z.object({
   id: required,
   projectId: required,
   name: required,
-  chatOwner: text.optional(),
+  setupFailed: bool.optional(),
   references: reference.array().optional(),
   kind: z.enum(['main', 'worktree']),
   path: required,
@@ -110,9 +110,6 @@ export const launched = z.object({ workspace, agent: agent.optional(), launchErr
 export const state = z
   .object({
     version: z.literal(2),
-    // Each chat file can have one prepared handoff. Its commit ID outlives
-    // individual terminals, which can be closed before the next restart.
-    lastHandoffs: z.record(text, z.uuid()).optional(),
     projects: project.array(),
     workspaces: workspace.array(),
     agents: session.array()
@@ -128,6 +125,7 @@ export const state = z
       agents.every((a) => workspaceIds.has(a.workspaceId))
     )
   }, 'Duplicate IDs or missing workspace references')
+export const persistedState = state.safeExtend({ lastHandoffs: z.record(text, z.uuid()).optional() })
 export const recent = z.array(z.object({ path: text, lastUsed: num }))
 export const diff = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('no-repo') }),
@@ -164,7 +162,14 @@ export const server = z.object({
 export const status = z.enum(['busy', 'idle', 'waiting', 'disconnected', 'exited'])
 export const overview = z.object({
   projects: z.array(z.object({ id: text, name: text })),
-  workspaces: z.array(z.object({ id: text, projectId: text, name: text, chatOwner: text.optional() })),
+  workspaces: z.array(
+    z.object({
+      id: text,
+      projectId: text,
+      name: text,
+      workers: z.array(z.object({ agentId: required, scope: required }))
+    })
+  ),
   agents: z.array(z.object({ id: text, workspaceId: text, title: text, status: status.optional() })),
   pending: z.record(text, z.int())
 })

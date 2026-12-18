@@ -18,7 +18,8 @@ export interface Agent {
   createdAt: number
 }
 
-export type PersistedState = import('zod').infer<typeof import('./contracts').state>
+export type Inventory = import('zod').infer<typeof import('./contracts').state>
+export type PersistedState = import('zod').infer<typeof import('./contracts').persistedState>
 export type SessionAgent = PersistedState['agents'][number]
 export type Project = PersistedState['projects'][number]
 export type Workspace = PersistedState['workspaces'][number]
@@ -199,7 +200,7 @@ export interface VideApi {
   configReload(): Promise<Config>
   configSave(config: Config): Promise<Config>
   configOpen(): Promise<void>
-  stateLoad(): Promise<PersistedState>
+  stateLoad(): Promise<Inventory>
   projectAdd(req: ProjectAddRequest): Promise<{ project: Project; workspace: Workspace }>
   projectRemove(projectId: string): Promise<void>
   workspaceCreate(req: WorkspaceCreateRequest): Promise<{ workspace: Workspace; agent?: Agent; launchError?: string }>

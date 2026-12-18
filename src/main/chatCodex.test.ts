@@ -2,7 +2,7 @@ import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
 import { spawn, type ChildProcess } from 'child_process'
 import { expect, it, vi } from 'vitest'
-import { readCodexHistory, runCodex } from './chatCodex'
+import { readCodexHistory, readConversation, runCodex } from './chatCodex'
 import type { ChatTurn } from './chatProvider'
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
@@ -381,4 +381,12 @@ it('offers one-time approval alongside structured choices without accepting an a
   expect(approve).toHaveBeenCalledOnce()
   fromServer({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'a', status: 'completed' } } })
   await done
+})
+
+it('rejects a matching Codex ID from a different checkout before handoff', async () => {
+  const { fromServer } = fakeServer()
+  const handoff = readConversation(process.cwd(), 'thread')
+  fromServer({ id: 1, result: {} })
+  fromServer({ id: 2, result: { thread: { id: 'thread', cwd: process.cwd() + '/src', turns: [] } } })
+  await expect(handoff).rejects.toThrow()
 })

@@ -326,6 +326,7 @@ it('does not relaunch interrupted chat workers and exposes progress to All proje
   const turn = await worker
   turn.started('test')
   turn.message('m', 'Investigating. '.repeat(30), false)
+  expect(service.shutdownSummary()).toMatchObject({ turns: 1, workers: 1 })
   const global = pendingTurn()
   await service.send('all', 'progress')
   const other = await global
@@ -385,6 +386,7 @@ it('steers once, queues rejected corrections and pauses the queue on stop', asyn
   service.stop('one')
   const snap = await service.get('one')
   expect(snap.queue.map((q) => q.text)).toEqual(['later'])
+  expect(service.shutdownSummary().queued).toBe(1)
   await expect(service.reset('one')).rejects.toThrow('queue')
   expect(run).toHaveBeenCalledTimes(1)
   await service.queueAction('one', snap.queue[0].id, 'send')
@@ -492,6 +494,7 @@ it('uses the native owner after both project and global chats have tracked the s
     })
   }
   expect(await service.switchMode('one', 'one', 'chat')).toBe('one')
+  expect(service.workerTabs().map((t) => t.scope)).toEqual(['one'])
   service.close()
   service = create()
   await service.restore()
@@ -743,6 +746,11 @@ it('restores saved worker cards and launch preferences and reads managed history
     native: true,
     status: 'finished',
     threadId: 'managed-thread',
+    group: 'g',
+    started: 0,
+    baseline: 0,
+    summarize: false,
+    settings: {},
     task: 'fix branch',
     reply: 'done'
   }
@@ -847,4 +855,30 @@ it('opens a scoped worker tab with paged history and closes it on terminal hando
   expect(service.workerTabs()).toEqual([])
   await expect(service.workerHistory('one', 'one')).rejects.toThrow()
   expect(workers.history).toHaveBeenCalledTimes(2)
+})
+
+it('isolates malformed chat history without overwriting it', async () => {
+  mkdirSync(join(dir, 'history'))
+  const file = join(dir, 'history', 'one.json')
+  const raw = JSON.stringify({ jobs: [], settings: {}, handoff: { id: 'invalid' } })
+  writeFileSync(file, raw)
+  await expect(service.get('one')).rejects.toThrow('Cannot read chat history for one')
+  expect((await service.get('two')).messages).toEqual([])
+  expect(readFileSync(file, 'utf8')).toBe(raw)
+})
+
+it('bounds snapshots without trimming live history on write failure', async () => {
+  const { save } = await import('./chatHistory')
+  const file = join(dir, 'history.json')
+  const history = {
+    messages: Array.from({ length: 151 }, () => ({ role: 'user' as const, text: 'hello' })),
+    jobs: [],
+    settings: {}
+  }
+  mkdirSync(file + '.tmp')
+  expect(() => save({ file, history })).toThrow()
+  expect(history.messages).toHaveLength(151)
+  rmSync(file + '.tmp', { recursive: true })
+  save({ file, history })
+  expect(JSON.parse(readFileSync(file, 'utf8')).messages).toHaveLength(150)
 })
