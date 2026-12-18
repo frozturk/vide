@@ -159,8 +159,8 @@ export function JobCard({ job, notice, stop, draft, scope, disabled }: { job: Jo
   </article>
 }
 
-export function Options({ settings, change, provider, mcpIssues = [], refreshTools }: {
-  settings: ChatSettings; change: (s: ChatSettings) => void; provider: string; mcpIssues?: McpIssue[]; refreshTools?: () => void
+export function Options({ settings, change, provider, mcpIssues = [] }: {
+  settings: ChatSettings; change: (s: ChatSettings) => void; provider: string; mcpIssues?: McpIssue[]
 }): React.JSX.Element {
   const isWeb = useStore((s) => s.isWeb)
   const [show, setShow] = useState(false)
@@ -194,10 +194,6 @@ export function Options({ settings, change, provider, mcpIssues = [], refreshToo
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.native === true} onChange={(e) => change({ ...settings, native: e.target.checked })} />Run new Codex workers in chat</label>
       <label className="flex items-center gap-2 py-1"><input type="checkbox" checked={settings.summarize !== false} onChange={(e) => change({ ...settings, summarize: e.target.checked })} />Summarize each group when finished</label>
       <p className="mt-2 text-xs text-zinc-400">Applies to your next message. Each summary uses one extra model turn.</p>
-      {refreshTools && <div className="mt-3 border-t border-zinc-800 pt-3">
-        <p className="mb-2 text-xs text-zinc-400">This coordinator started before worker history and terminal reads were available.</p>
-        <button className={button} onClick={() => { toggle(); refreshTools() }}>Refresh chat tools</button>
-      </div>}
       {mcpIssues.length > 0 && <section className="mt-3 border-t border-zinc-800 pt-3">
         <h3 className="font-medium">MCP connections</h3>
         <ul className="mt-1 space-y-1 text-xs text-zinc-400">

@@ -360,12 +360,15 @@ const lastTitles = new Map<string, string>()
 const lastStates = new Map<string, string>()
 const lastReplies = new Map<string, Reply>()
 
-export function startTitlePoller(): void {
+type SaveTitles = (titles: ReadonlyMap<string, string>) => void
+
+export function startTitlePoller(save: SaveTitles): void {
   if (titleTimer) return
-  titleTimer = setInterval(pollTitles, 1000)
+  titleTimer = setInterval(() => void pollTitles(save).catch(error => console.error('Title update failed', error)), 1000)
 }
 
-async function pollTitles(): Promise<void> {
+async function pollTitles(save: SaveTitles): Promise<void> {
+  const updates = new Map<string, string>()
   if (!ptys.size) return
   const sessions = new Map((await litemuxSessions()).map((s) => [s.name, s]))
   for (const [agentId, clients] of ptys) {
@@ -383,10 +386,15 @@ async function pollTitles(): Promise<void> {
       lastStates.set(agentId, session.state)
       for (const e of clients.values()) post(e.clientId, 'pty:state', { agentId, ...state })
     }
-    const title = session.title.trim()
+    const raw = session.title.trim()
+    const title = raw.replace(/^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\s]+/u, '').trim()
     if (!title || lastTitles.get(agentId) === title) continue
-    lastTitles.set(agentId, title)
+    updates.set(agentId, title)
     for (const e of clients.values()) post(e.clientId, 'pty:title', { agentId, title })
+  }
+  if (updates.size) {
+    save(updates)
+    for (const [id, title] of updates) if (ptys.has(id)) lastTitles.set(id, title)
   }
 }
 

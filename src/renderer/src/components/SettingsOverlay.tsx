@@ -101,14 +101,6 @@ function SettingsInner(): React.JSX.Element {
                   className={inputCls}
                 />
               </Field>
-              <Field label="Worktree Base" hint="Where to create git worktrees">
-                <input
-                  type="text"
-                  value={draft.worktreeBase}
-                  onChange={(e) => setField('worktreeBase', e.target.value)}
-                  className={inputCls}
-                />
-              </Field>
             </div>
           </div>
 

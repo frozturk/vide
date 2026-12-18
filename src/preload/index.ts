@@ -25,7 +25,7 @@ const machines: MachineApi = {
 contextBridge.exposeInMainWorld('machines', machines)
 
 const api = createApi(
-  (channel, arg) => remote ? ipcRenderer.invoke('machines:invoke', channel, arg) : ipcRenderer.invoke(channel, arg),
+  (channel, ...[arg]) => remote ? ipcRenderer.invoke('machines:invoke', channel, arg) : ipcRenderer.invoke(channel, arg),
   (channel, arg) => remote ? ipcRenderer.send('machines:send', channel, arg) : ipcRenderer.send(channel, arg),
   sub
 )

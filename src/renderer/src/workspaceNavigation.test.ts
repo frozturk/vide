@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Project, Workspace } from '../../shared/types'
-import { applyAgentState, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace } from './actions'
+import { applyAgentState, confirmDeleteWorkspace, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace } from './actions'
 import { dispatch } from './shortcuts'
 import { useStore } from './store'
 import { activateVisual, createTerminal } from './terminals'
@@ -257,4 +257,23 @@ it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent 
   dispatch('next-terminal')
   expect(useStore.getState()).toMatchObject({ selectedId: null, selectedWorkerId: 'worker' })
   expect(activateVisual).toHaveBeenCalledTimes(1)
+})
+
+it('preserves a newer selection and dialog while a workspace deletion is pending', async () => {
+  const previous = window
+  let finish!: () => void
+  const deletion = new Promise<void>(resolve => { finish = resolve })
+  const newer = workspace('new', 'b')
+  const persisted = { projects: [project('b')], workspaces: [newer, workspace('b-main', 'b')], agents: [agent('b-terminal', 'b-main')] }
+  vi.stubGlobal('window', { vide: { workspaceDelete: () => deletion, stateLoad: async () => persisted } })
+  try {
+    useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: 'a-main', dirty: false, hasOwnCommits: false },
+      replies: { 'a-terminal': { text: 'done', at: 1 } } })
+    const pending = confirmDeleteWorkspace(false, false)
+    useStore.setState({ dialog: { kind: 'spawn' }, selectedWorkspaceId: 'b-main', selectedId: 'b-terminal' })
+    finish()
+    await pending
+    expect(useStore.getState()).toMatchObject({ ...persisted, selectedWorkspaceId: 'b-main', selectedId: 'b-terminal', dialog: { kind: 'spawn' } })
+    expect(useStore.getState().replies).toEqual({})
+  } finally { vi.stubGlobal('window', previous) }
 })

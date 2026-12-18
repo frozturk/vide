@@ -186,7 +186,7 @@ export async function spawnAgent(req: SpawnRequest): Promise<void> {
   addAgent(agent)
   const s = useStore.getState()
   const workspace = s.workspaces.find((w) => w.id === req.workspaceId)
-  recordRecentDir(workspace?.kind === 'worktree' ? s.projects.find((p) => p.id === workspace.projectId)?.rootPath ?? req.cwd : req.cwd)
+  recordRecentDir(workspace?.kind === 'worktree' ? s.projects.find((p) => p.id === workspace.projectId)?.rootPath ?? agent.cwd : agent.cwd)
 }
 
 function recordRecentDir(cwd: string): void {
@@ -207,7 +207,7 @@ export async function spawnInDir(cwd: string, kindId?: string): Promise<void> {
   if (!state.projects.some((p) => p.id === added.project.id)) {
     useStore.setState({ projects: [...state.projects, added.project], workspaces: [...state.workspaces, added.workspace] })
   }
-  await spawnAgent({ kindId: id, cwd: added.workspace.path, workspaceId: added.workspace.id })
+  await spawnAgent({ kindId: id, workspaceId: added.workspace.id })
 }
 
 export function showInterrupted(agentId: string): void {
@@ -226,16 +226,7 @@ export async function restoreAgent(saved: SessionAgent, select = true): Promise<
       projectRoot: project?.rootPath ?? saved.cwd, repoRoot: project?.rootPath ?? null, createdAt: saved.createdAt ?? 0 }, false)
     return
   }
-  const agent = await window.vide.terminalAttach({
-    id: saved.id,
-    workspaceId: saved.workspaceId,
-    kindId: saved.kindId,
-    cwd: saved.cwd,
-    worktreePath: saved.worktreePath,
-    worktreeBranch: saved.worktreeBranch,
-    baseSha: saved.baseSha,
-    createdAt: saved.createdAt ?? Date.now()
-  })
+  const agent = await window.vide.terminalAttach({ id: saved.id })
   if (!agent) return
   createTerminal(agent.id, agent.kindId)
   addAgent(agent, select)
@@ -255,6 +246,8 @@ export function dropAgent(agentId: string): void {
   const unread = { ...s.unread }
   const titles = { ...s.titles }
   const activities = { ...s.activities }
+  const replies = { ...s.replies }
+  delete replies[agentId]
   delete activities[agentId]
   delete statuses[agentId]
   delete unread[agentId]
@@ -266,6 +259,7 @@ export function dropAgent(agentId: string): void {
     unread,
     titles,
     activities,
+    replies,
     selectedId: s.selectedId === agentId ? (nextSelected?.id ?? null) : s.selectedId
   })
   if (nextSelected) activateVisual(nextSelected.id)
@@ -298,7 +292,7 @@ export function syncState(): Promise<void> {
 export async function reattachAll(): Promise<void> {
   await Promise.all(useStore.getState().agents.map(async (agent) => {
     terminals.get(agent.id)?.term.reset()
-    const attached = await window.vide.terminalAttach({ id: agent.id, workspaceId: agent.workspaceId, kindId: agent.kindId, cwd: agent.cwd, worktreePath: agent.worktreePath, worktreeBranch: agent.worktreeBranch, baseSha: agent.baseSha, createdAt: agent.createdAt }).catch(() => null)
+    const attached = await window.vide.terminalAttach({ id: agent.id }).catch(() => null)
     if (attached?.resumeFailed) showInterrupted(agent.id)
     else if (attached) refit(agent.id)
     else dropAgent(agent.id)
@@ -328,17 +322,15 @@ export function openAddTerminalDialog(): void {
 
 export async function createWorkspace(projectId: string, name: string, kindId: string, baseBranch?: string): Promise<string | null> {
   const result = await window.vide.workspaceCreate({ projectId, name, kindId, baseBranch })
-  const s = useStore.getState()
-  useStore.setState({ workspaces: [...s.workspaces, result.workspace], selectedWorkspaceId: result.workspace.id, dialog: null })
-  if (result.agent) {
-    createTerminal(result.agent.id, result.agent.kindId)
-    addAgent(result.agent)
-  }
-  return result.launchError ?? null
+  return acceptWorkspace(result)
 }
 
 export async function adoptWorkspace(projectId: string, path: string, kindId: string): Promise<string | null> {
   const result = await window.vide.workspaceAdopt({ projectId, path, kindId })
+  return acceptWorkspace(result)
+}
+
+function acceptWorkspace(result: Awaited<ReturnType<typeof window.vide.workspaceCreate>>): string | null {
   const s = useStore.getState()
   useStore.setState({ workspaces: [...s.workspaces.filter((w) => w.id !== result.workspace.id), result.workspace], selectedWorkspaceId: result.workspace.id, dialog: null })
   if (result.agent) {
@@ -359,17 +351,14 @@ export async function removeCurrentProject(): Promise<void> {
     alert(err instanceof Error ? err.message : String(err))
     return
   }
-  const projects = s.projects.filter((p) => p.id !== project.id)
-  const workspaces = s.workspaces.filter((w) => w.projectId !== project.id)
-  const next = workspaces[0] ?? null
-  useStore.setState({ projects, workspaces, selectedWorkspaceId: next?.id ?? null, selectedId: s.agents.find((a) => a.workspaceId === next?.id)?.id ?? null })
+  await syncState()
 }
 
 export async function addTerminal(kindId: string): Promise<void> {
   const s = useStore.getState()
   const workspace = s.workspaces.find((w) => w.id === s.selectedWorkspaceId)
   if (!workspace) return
-  await spawnAgent({ kindId, cwd: workspace.path, workspaceId: workspace.id })
+  await spawnAgent({ kindId, workspaceId: workspace.id })
 }
 
 export async function spawnFromDialog(kindId: string, cwd: string, worktreeName?: string, adoptPath?: string, baseBranch?: string): Promise<void> {
@@ -387,20 +376,20 @@ export async function spawnFromDialog(kindId: string, cwd: string, worktreeName?
     if (error) alert(`Workspace created, but the agent failed to launch: ${error}`)
   } else {
     const workspace = s.workspaces.find((w) => w.path === cwd) ?? added.workspace
-    await spawnAgent({ kindId, cwd: workspace.path, workspaceId: workspace.id })
+    await spawnAgent({ kindId, workspaceId: workspace.id })
   }
   recordRecentDir(added.project.rootPath)
 }
 
-function selectedOf(agents: Agent[], id: string | null): Agent | null {
-  return agents.find((a) => a.id === id) ?? null
-}
-
 export async function requestClose(): Promise<void> {
-  const s = useStore.getState()
-  const agent = selectedOf(s.agents, s.selectedId)
-  if (!agent) return
-  await finalizeKill(agent, undefined)
+  const id = useStore.getState().selectedId
+  if (!id) return
+  try {
+    await window.vide.terminalKill(id)
+    dropAgent(id)
+  } catch (err) {
+    alert('Close failed. ' + (err instanceof Error ? err.message : String(err)))
+  }
 }
 
 export async function requestDeleteWorkspace(workspaceId?: string): Promise<void> {
@@ -420,42 +409,8 @@ export async function confirmDeleteWorkspace(force: boolean, deleteBranch: boole
   const d = s.dialog
   if (d?.kind !== 'delete-workspace') return
   await window.vide.workspaceDelete({ workspaceId: d.workspaceId, force, deleteBranch })
-  const removedAgents = s.agents.filter((a) => a.workspaceId === d.workspaceId)
-  for (const agent of removedAgents) disposeTerminal(agent.id)
-  const workspaces = s.workspaces.filter((w) => w.id !== d.workspaceId)
-  const agents = s.agents.filter((a) => a.workspaceId !== d.workspaceId)
-  const next = workspaces.find((w) => w.projectId === s.workspaces.find((x) => x.id === d.workspaceId)?.projectId) ?? workspaces[0] ?? null
-  useStore.setState({ workspaces, agents, selectedWorkspaceId: next?.id ?? null, selectedId: agents.find((a) => a.workspaceId === next?.id)?.id ?? null, dialog: null })
-}
-
-async function finalizeKill(agent: Agent, worktree: Parameters<typeof window.vide.agentKill>[0]['worktree']): Promise<void> {
-  try {
-    if (worktree) await window.vide.agentKill({ agentId: agent.id, worktree })
-    else await window.vide.terminalKill(agent.id)
-  } catch (err) {
-    alert(`close failed: ${err instanceof Error ? err.message : String(err)}`)
-    return
-  }
-  disposeTerminal(agent.id)
-  const s = useStore.getState()
-  const agents = s.agents.filter((a) => a.id !== agent.id)
-  const statuses = { ...s.statuses }
-  const unread = { ...s.unread }
-  const titles = { ...s.titles }
-  delete statuses[agent.id]
-  delete unread[agent.id]
-  delete titles[agent.id]
-  const sameWorkspace = agents.filter((a) => a.workspaceId === agent.workspaceId)
-  const nextSelected = s.selectedId === agent.id ? (sameWorkspace[0] ?? null) : null
-  useStore.setState({
-    agents,
-    statuses,
-    unread,
-    titles,
-    dialog: null,
-    selectedId: s.selectedId === agent.id ? (nextSelected?.id ?? null) : s.selectedId
-  })
-  if (nextSelected) activateVisual(nextSelected.id)
+  if (useStore.getState().dialog === d) closeDialog()
+  await syncState()
 }
 
 export function closeDialog(): void {

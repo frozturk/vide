@@ -1,64 +1,47 @@
-import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { describe, expect, it, vi } from 'vitest'
-import type { SessionAgent } from '../shared/types'
-import { loadState, mergeAgents, migrateLegacySessions, saveState, saveWorkspaceReferences } from './state'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runtimeStateFile } from './runtime'
 
 const mock = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => mock.dir } }))
+const file = () => join(mock.dir, runtimeStateFile('state'))
 
-it('persists approved links across unrelated changes and rejects outdated workspace approvals', async () => {
-  mock.dir = mkdtempSync(join(tmpdir(), 'vide-links-'))
-  try {
-    const workspace = { id: 'w', projectId: 'p', path: mock.dir, kind: 'main' as const, name: 'Main', createdAt: 0 }
-    const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
-    saveState({ version: 2, projects: [], agents: [], workspaces: [workspace] })
-    const original = (await loadState()).workspaces[0]
-    const agent = { id: 'a', workspaceId: 'w', kindId: 'codex', cwd: mock.dir }
-    saveState({ ...await loadState(), agents: [agent] })
-    saveWorkspaceReferences(original, [issue])
-    expect(() => saveWorkspaceReferences(original, [])).toThrow('Workspace changed')
-    const saved = JSON.parse(readFileSync(join(mock.dir, runtimeStateFile('state')), 'utf8'))
-    expect(saved).toMatchObject({ agents: [agent], workspaces: [{ references: [issue] }] })
-    saveState({ ...await loadState(), workspaces: [] })
-    expect(() => saveWorkspaceReferences(original, [issue])).toThrow('Workspace changed')
-    expect((await loadState()).workspaces).toEqual([])
-  } finally {
-    rmSync(mock.dir, { recursive: true, force: true })
+beforeEach(() => {
+  vi.resetModules()
+  mock.dir = mkdtempSync(join(tmpdir(), 'vide-state-'))
+})
+afterEach(() => rmSync(mock.dir, { recursive: true, force: true }))
+
+it.each(['{', '{}', '{"version":2,"projects":[],"workspaces":[],"agents":[{"id":"a"}]}'])(
+  'refuses to load or replace invalid state %s', async raw => {
+    writeFileSync(file(), raw)
+    const { loadState, updateTitles } = await import('./state')
+    expect(loadState).toThrow('Invalid')
+    expect(() => updateTitles(new Map())).toThrow('Invalid')
+    expect(readFileSync(file(), 'utf8')).toBe(raw)
   }
-})
+)
 
-describe('legacy state migration', () => {
-  it('groups repositories, creates Main, and shares a worktree workspace', async () => {
-    const sessions: SessionAgent[] = [
-      { id: 'main-a', kindId: 'shell', cwd: '/repos/app', createdAt: 1 },
-      { id: 'wt-a', kindId: 'codex', cwd: '/repos/app/.vide/worktrees/auth', worktreePath: '/repos/app/.vide/worktrees/auth', worktreeBranch: 'vide/auth', createdAt: 2 },
-      { id: 'wt-b', kindId: 'claude', cwd: '/repos/app/.vide/worktrees/auth', worktreePath: '/repos/app/.vide/worktrees/auth', worktreeBranch: 'vide/auth', createdAt: 3 },
-      { id: 'other', kindId: 'shell', cwd: '/repos/other', createdAt: 4 }
-    ]
-    const state = await migrateLegacySessions(sessions, async (cwd) => cwd.includes('/app') ? '/repos/app' : '/repos/other')
-    expect(state.version).toBe(2)
-    expect(state.projects).toHaveLength(2)
-    expect(state.workspaces.filter((w) => w.kind === 'main')).toHaveLength(2)
-    expect(state.workspaces.filter((w) => w.kind === 'worktree')).toHaveLength(1)
-    expect(state.agents.find((a) => a.id === 'wt-a')?.workspaceId).toBe(state.agents.find((a) => a.id === 'wt-b')?.workspaceId)
-    expect(state.agents.find((a) => a.id === 'main-a')?.id).toBe('main-a')
-  })
-
-  it('returns an empty v2 state for an empty legacy session', async () => {
-    expect(await migrateLegacySessions([])).toEqual({ version: 2, projects: [], workspaces: [], agents: [] })
-  })
-})
-
-describe('agent metadata updates', () => {
-  it('merges titles without adding or removing agents', () => {
-    const current: SessionAgent[] = [
-      { id: 'a', kindId: 'shell', cwd: '/a', title: 'old' },
-      { id: 'b', kindId: 'shell', cwd: '/b' }
-    ]
-    const merged = mergeAgents(current, [{ id: 'a', kindId: 'shell', cwd: '/a', title: 'new' }, { id: 'stale', kindId: 'shell', cwd: '/x' }])
-    expect(merged).toEqual([{ id: 'a', kindId: 'shell', cwd: '/a', title: 'new' }, { id: 'b', kindId: 'shell', cwd: '/b' }])
-  })
+it('merges titles into current state and rejects stale links and dangling agents', async () => {
+  const { canReapSessions, loadState, updateState, updateTitles, saveWorkspaceReferences } = await import('./state')
+  expect(loadState().projects).toEqual([])
+  expect(canReapSessions()).toBe(false)
+  const project = { id: 'p', name: 'Test', rootPath: mock.dir, createdAt: 0, lastOpenedAt: 0 }
+  const workspace = { id: 'w', projectId: 'p', path: mock.dir, kind: 'main' as const, name: 'Main', createdAt: 0 }
+  const issue = { provider: 'tasks', id: 'APP-3', title: 'Sidebar', url: 'https://example.test/APP-3' }
+  const agent = { id: 'a', workspaceId: 'w', kindId: 'codex', cwd: mock.dir }
+  updateState(s => ({ ...s, projects: [project], workspaces: [workspace], agents: [agent] }))
+  const other = { ...agent, id: 'b' }
+  updateState(s => ({ ...s, agents: [...s.agents, other] }))
+  saveWorkspaceReferences(workspace, [issue])
+  updateTitles(new Map([['a', 'Building'], ['removed', 'old']]))
+  expect(() => saveWorkspaceReferences(workspace, [])).toThrow('Workspace changed')
+  expect(() => updateState(s => ({ ...s, workspaces: [] }))).toThrow('Inconsistent')
+  expect(loadState()).toMatchObject({ agents: [{ ...agent, title: 'Building' }, other], workspaces: [{ references: [issue] }] })
+  vi.resetModules()
+  const restarted = await import('./state')
+  expect(restarted.loadState()).toEqual(loadState())
+  expect(restarted.canReapSessions()).toBe(true)
 })

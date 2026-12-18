@@ -4,7 +4,8 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import type { MenuItemConstructorOptions } from 'electron'
 import { getConfig } from './config'
-import { DESKTOP_ONLY, machineOverview, runHandler, senders, startChats, stopChats, wireIpc } from './ipc'
+import { machineOverview, startChats, stopChats } from './chatRuntime'
+import { wireIpc } from './ipc'
 import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, nativeBinary, resumeConversations } from './pty'
 import { installAgentHooks } from './agentHooks'
 import { DESKTOP, registerClient } from './clients'
@@ -14,7 +15,7 @@ import { restoreEnrollment, stopRelay } from './enrollment'
 import { initBrowser } from './browser'
 import { startBrowserControl } from './browser-control'
 import { installBrowserSkills } from './browser-skills'
-import { loadState } from './state'
+import { canReapSessions, loadState, updateTitles } from './state'
 import { startMachines } from './machines'
 import { defaultShell } from './platform'
 import { TOOLBAR_HEIGHT } from '../shared/layout'
@@ -53,7 +54,7 @@ async function createWindow(): Promise<void> {
   const cfg = getConfig()
   const shellPath = cfg.shell ?? defaultShell()
   await probePath(shellPath)
-  await resumeConversations((await loadState()).agents, cfg.agentKinds, shellPath)
+  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath)
     .catch((error) => console.error('[vide/resume] Could not reach litemux', error))
   const win = new BrowserWindow({
     width: 1400,
@@ -79,14 +80,9 @@ async function createWindow(): Promise<void> {
   await browser.restore()
   const stopBrowserControl = await startBrowserControl(browser)
   win.once('closed', () => { stopBrowserControl(); browser.stop() })
-  const handlers = wireIpc(win)
+  configureRemote(wireIpc(win))
   startChats()
   startMachines(win, machineOverview)
-  configureRemote({
-    invoke: (channel, arg, clientId) => runHandler(handlers, channel, arg, clientId),
-    send: (channel, arg, clientId) => senders[channel]?.(arg, clientId),
-    blocked: DESKTOP_ONLY
-  })
   void restoreEnrollment()
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
@@ -128,15 +124,22 @@ app.whenReady().then(async () => {
   const iconPath = join(app.getAppPath(), 'build/icon.png')
   if (!app.isPackaged && app.dock && existsSync(iconPath)) app.dock.setIcon(iconPath)
   Menu.setApplicationMenu(process.platform === 'win32' ? null : buildMenu())
-  startTitlePoller()
+  try {
+    loadState()
+  } catch (error) {
+    dialog.showErrorBox('Vide could not load your workspaces', String(error) + '\nYour state file and terminal sessions have been left untouched.')
+    app.quit()
+    return
+  }
+  startTitlePoller(updateTitles)
   powerMonitor.on('shutdown', prepareToQuit)
   installAgentHooks(nativeBinary('litemux'), nativeBinary('session-hook'))
   try { installBrowserSkills(app.getAppPath()) } catch (error) {
     console.error('[vide/browser] Could not load bundled skill:', error)
   }
-  const saved = (await loadState()).agents
+  const saved = loadState().agents
   const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id, s.kindId, s.cwd)))
-  await reapOrphanSessions(keep)
+  if (canReapSessions()) await reapOrphanSessions(keep)
   await createWindow()
 })
 

@@ -1,0 +1,26 @@
+import { resolve } from 'path'
+
+// Reserve a checkout across awaits (including lifecycle approvals). Other
+// workspaces remain available, and no store transaction spans an await.
+const reserved = new Set<string>()
+
+function key(path: string) {
+  const full = resolve(path)
+  return process.platform === 'win32' ? full.toLowerCase() : full
+}
+
+export function samePath(a: string, b: string): boolean {
+  return key(a) === key(b)
+}
+
+export function inUse(path: string): boolean {
+  return reserved.has(key(path))
+}
+
+export async function withWorkspace<T>(path: string, run: () => Promise<T>): Promise<T> {
+  const id = key(path)
+  if (reserved.has(id)) throw new Error('Workspace operation in progress. Try again when it finishes.')
+  reserved.add(id)
+  try { return await run() }
+  finally { reserved.delete(id) }
+}

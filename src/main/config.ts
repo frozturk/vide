@@ -43,7 +43,6 @@ const defaults: Config = {
       color: '#8b8b8b'
     }
   ],
-  worktreeBase: join('.vide', 'worktrees'),
   ...(process.platform === 'win32' ? { shell: defaultShell() } : {})
 }
 
@@ -64,23 +63,14 @@ export function reloadConfig(): Config {
 }
 
 export function saveConfig(config: Config): void {
-  try {
-    writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf8')
-    current = config
-  } catch (err) {
-    console.error('config save failed', err)
-  }
+  const path = configPath()
+  writeFileSync(path + '.tmp', JSON.stringify(config, null, 2), { mode: 0o600 })
+  renameSync(path + '.tmp', path)
+  current = config
 }
 
 function mergeKinds(defaults: AgentKind[], saved: AgentKind[]): AgentKind[] {
-  // A shared Codex daemon retains the environment of its first terminal,
-  // causing hooks to report status to that terminal's LITEMUX_SESSION instead.
-  // Migrate only our old default; custom launch commands remain user-owned.
-  const result: AgentKind[] = saved.map((kind) =>
-    kind.id === 'codex' && kind.command === 'codex {prompt}'
-      ? { ...kind, command: 'codex --no-daemon {prompt}' }
-      : kind
-  )
+  const result = [...saved]
   for (const d of defaults) {
     if (!result.some((k) => k.id === d.id)) {
       result.push(d)
@@ -98,23 +88,12 @@ function load(): Config {
   }
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8'))
-    // Drop obsolete remote settings without rewriting unrelated user options.
-    const obsolete = ['webPort', 'webPublicUrl', 'relayToken']
-    if (obsolete.some(key => Object.hasOwn(parsed, key))) {
-      for (const key of obsolete) delete parsed[key]
-      try {
-        writeFileSync(file + '.tmp', JSON.stringify(parsed, null, 2), { mode: 0o600 })
-        renameSync(file + '.tmp', file)
-      } catch {
-        console.warn('Could not remove legacy remote settings from config.json')
-      }
-    }
-    const merged: Config = {
-      ...defaults,
-      ...parsed,
+    return {
+      shell: parsed.shell ?? defaults.shell,
+      relayUrl: parsed.relayUrl,
+      hideClaudeInputBox: parsed.hideClaudeInputBox,
       agentKinds: mergeKinds(defaults.agentKinds, parsed.agentKinds ?? [])
     }
-    return merged
   } catch (err) {
     console.error('config parse failed, using defaults', err)
     return defaults

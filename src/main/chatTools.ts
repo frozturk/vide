@@ -1,7 +1,7 @@
 import type { ChatMessage, Job, McpIssue } from '../shared/chat'
 import type { AgentKind, PersistedState, SessionAgent, TaskReference, Workspace, WorkspaceCreateRequest } from '../shared/types'
 import { checkoutStatus, getDiff, originRepository } from './git'
-import { matchReference, parseReferences, startReferences } from './taskReferences'
+import { matchReference, parseReferences } from './taskReferences'
 import type { ScriptChat } from './lifecycle'
 import type { ChatReads, HistoryBatch } from './chatReads'
 
@@ -193,7 +193,7 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const name = field('name')
       const prompt = field('prompt')
       if (!project || !kinds.includes(kindId) || !/^[\w-]{1,40}$/.test(name)) throw new Error('Choose an available project, default agent and simple workspace name')
-      const references = startReferences(sources, prompt)
+      const references = parseReferences(sources)
       const linked = workspaces.filter((w) => w.projectId === project.id && references.some((r) => matchReference(r, w) === 'linked'))
       const inline = new Set(prompt.split(/[\s()<>]+/))
       const links = sources ? references.map((r) => r.url).filter((url) => !inline.has(url)) : []

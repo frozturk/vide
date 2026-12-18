@@ -1,8 +1,6 @@
 import type { VideApi } from './types'
 
-export type Invoke = (channel: string, arg?: unknown) => Promise<any>
-export type Send = (channel: string, arg: unknown) => void
-export type Subscribe = (channel: string, cb: (payload: any) => void) => () => void
+import type { Invoke, Send, Subscribe } from './channels'
 
 export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
   return {
@@ -21,7 +19,6 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     chatSwitch: (scope, agentId, destination) => invoke('chat:switch', { scope, agentId, destination }),
     chatWorkerSend: (scope, agentId, text) => invoke('chat:workerSend', { scope, agentId, text }),
     chatReset: (scope) => invoke('chat:reset', { scope }),
-    chatRefreshTools: (scope) => invoke('chat:refreshTools', { scope }),
     chatDecide: (scope, id, allow) => invoke('chat:decide', { scope, id, allow }),
     onChatChanged: (cb) => on('chat:changed', cb),
     browserSnapshot: () => invoke('browser:snapshot'),
@@ -36,8 +33,6 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     configReload: () => invoke('config:reload'),
     configSave: (config) => invoke('config:save', config),
     configOpen: () => invoke('config:open'),
-    sessionLoad: () => invoke('session:load'),
-    sessionSave: (agents) => invoke('session:save', agents),
     stateLoad: () => invoke('state:load'),
     projectAdd: (req) => invoke('project:add', req),
     projectRemove: (projectId) => invoke('project:remove', { projectId }),
@@ -46,14 +41,11 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     workspaceDelete: (req) => invoke('workspace:delete', req),
     recentDirsLoad: () => invoke('recent:load'),
     recentDirsSave: (dirs) => invoke('recent:save', dirs),
-    agentSpawn: (req) => invoke('agent:spawn', req),
-    agentAttach: (req) => invoke('agent:attach', req),
-    terminalSpawn: (req) => invoke('agent:spawn', req),
-    terminalAttach: (req) => invoke('agent:attach', req),
-    worktreeStatus: (path, baseSha) => invoke('agent:worktreeStatus', { path, baseSha }),
-    agentKill: (req) => invoke('agent:kill', req),
-    terminalKill: (agentId) => invoke('agent:kill', { agentId }).then(() => undefined),
-    orphanWorktrees: (cwd, livePaths) => invoke('git:orphanWorktrees', { cwd, livePaths }),
+    terminalSpawn: (req) => invoke('terminal:spawn', req),
+    terminalAttach: (req) => invoke('terminal:attach', req),
+    worktreeStatus: (path, baseSha) => invoke('git:worktreeStatus', { path, baseSha }),
+    terminalKill: (agentId) => invoke('terminal:kill', { agentId }),
+    orphanWorktrees: (cwd) => invoke('git:orphanWorktrees', { cwd }),
     deleteOrphanWorktree: (path) => invoke('git:deleteOrphan', { path }),
     diffGet: (cwd, ref, full, allChanges) => invoke('diff:get', { cwd, ref, full, allChanges }),
     diffStatusHash: (cwd) => invoke('diff:statusHash', { cwd }),

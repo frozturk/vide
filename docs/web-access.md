@@ -14,10 +14,8 @@ keep running if the Worker goes offline.
 3. Check the address in the browser that opens. Enter the eight-character code shown in Vide and the enrollment key. Each code works once and expires after five minutes or five incorrect attempts.
 4. Return to Vide. When the status reads **Connected**, other devices in the network appear in Settings. Access starts off for every device.
 
-**Upgrading to protocol 3** requires the new Worker, web app and desktop build.
-Enroll every device again and review access. Existing networks and enrollment
-keys still work. Remove obsolete device entries in the admin dashboard after
-checking their IDs.
+**Protocol 4** requires matching Worker, web and desktop builds. The terminal
+and workspace commands changed. Existing device keys and pairings remain valid.
 
 ## Connect another desktop
 
