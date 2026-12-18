@@ -65,7 +65,9 @@ export function DiffFileList({
         )
       })}
       {result.truncated > 0 && (
-        <div className="px-2 py-1.5 text-xs text-zinc-600">+{result.truncated} more untracked</div>
+        <div className="px-2 py-1.5 text-xs text-zinc-600">
+          {result.truncated} {result.truncated === 1 ? 'file' : 'files'} omitted
+        </div>
       )}
     </div>
   )

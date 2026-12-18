@@ -13,6 +13,7 @@ import {
   originRepository,
   orphanWorktrees,
   removeWorktree,
+  statusHash,
   worktreeStatus
 } from './git'
 
@@ -253,6 +254,29 @@ it('reviews only the worker changes when the selected base differs from Main', a
     git(wt.path, 'commit', '-m', 'worker')
     const diff = await getDiff(wt.path, undefined, false, true, wt.baseSha)
     expect(diff).toMatchObject({ kind: 'ok', files: [{ path: 'worker.txt' }] })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('invalidates live diffs after same-size tracked edits and clean commits', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'vide-diff-hash-'))
+  try {
+    git(root, 'init', '-b', 'main')
+    git(root, 'config', 'user.email', 'vide@example.test')
+    git(root, 'config', 'user.name', 'Vide Test')
+    const file = join(root, 'tracked file')
+    writeFileSync(file, 'foo\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'base')
+    const base = await statusHash(root)
+    writeFileSync(file, 'bar\n')
+    const first = await statusHash(root)
+    expect(await statusHash(root)).toBe(first)
+    writeFileSync(file, 'baz\n')
+    expect(await statusHash(root)).not.toBe(first)
+    git(root, 'commit', '-am', 'change')
+    expect(await statusHash(root)).not.toBe(base)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

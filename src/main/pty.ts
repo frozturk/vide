@@ -14,7 +14,7 @@ import {
 import { readClaudeHistory } from './chatClaude'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
-import { DESKTOP, DESKTOP_PEER_PREFIX, post } from './clients'
+import { DESKTOP, post } from './clients'
 import { parseState, replyText, stateAfterInput, type Reply } from './agentHooks'
 
 function buildEnv(): Record<string, string> {
@@ -63,7 +63,6 @@ interface Entry {
   alive: boolean
   exited: boolean
   size: Size | null
-  stale: boolean
 }
 
 export interface Size {
@@ -166,22 +165,15 @@ export async function spawnPty(
   const name = sessionName(agentId, kindId, cwd)
   await ensureServer(nativeBinary('litemux'), litemuxInfo())
   await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId, command), prompt)
-  // Chat and peer desktops attach after learning the new terminal ID. An
-  // early, unviewed client would discard startup queries while preventing
-  // litemux from answering them, leaving the agent waiting on both machines.
-  if (!prompt && !clientId.startsWith(DESKTOP_PEER_PREFIX)) await attachInternal(clientId, agentId, name, kindId)
+  // Unviewed attachments prevent litemux from answering startup queries.
+  // Remote clients attach after receiving the ID and selecting the tab.
+  if (!prompt && clientId === DESKTOP) await attachInternal(clientId, agentId, name, kindId)
 }
 
-async function attachInternal(
-  clientId: string,
-  agentId: string,
-  name: string,
-  kindId: string,
-  replacing?: Entry
-): Promise<void> {
+async function attachInternal(clientId: string, agentId: string, name: string, kindId: string): Promise<void> {
   const p = await attach(litemuxInfo(), name)
-  // The client may have disconnected or completed another replay while we waited.
-  if (replacing && entryOf(clientId, agentId) !== replacing) {
+  const existing = entryOf(clientId, agentId)
+  if ((clientId !== DESKTOP && views.get(clientId) !== agentId) || (existing && !existing.exited)) {
     p.kill()
     return
   }
@@ -193,19 +185,13 @@ async function attachInternal(
     sessionName: name,
     alive: true,
     exited: false,
-    size: replacing?.size ?? null,
-    stale: false
+    size: null
   }
   const clients = ptys.get(agentId) ?? new Map<string, Entry>()
   clients.set(clientId, entry)
   ptys.set(agentId, clients)
-  if (replacing) detachEntry(replacing)
   p.onData((data) => {
     if (!entry.alive) return
-    if (clientId !== DESKTOP && views.get(clientId) !== agentId) {
-      entry.stale = true
-      return
-    }
     post(clientId, 'pty:data', { agentId, data })
   })
   p.onExit(({ exitCode }) => {
@@ -225,20 +211,25 @@ async function attachInternal(
 
 export async function attachPty(clientId: string, agentId: string, kindId: string, cwd: string): Promise<boolean> {
   const name = sessionName(agentId, kindId, cwd)
-  // A transient timeout must not be interpreted as a missing shell.
-  const sessions = await listSessions(litemuxInfo()).catch((error) => {
-    if (serverAbsent(error)) return []
-    throw error
-  })
-  if (!sessions.some((s) => s.name === name)) return false
+  if (!(await sessionExists(name))) return false
   const existing = entryOf(clientId, agentId)
   if (existing && !existing.exited) return true
-  await attachInternal(clientId, agentId, name, kindId)
+  if (clientId === DESKTOP || views.get(clientId) === agentId) await attachInternal(clientId, agentId, name, kindId)
   return true
 }
 
 function serverAbsent(error: NodeJS.ErrnoException): boolean {
   return error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
+}
+
+// A transient timeout must not be interpreted as a missing shell.
+async function sessionExists(name: string): Promise<boolean> {
+  try {
+    return (await listSessions(litemuxInfo())).some((s) => s.name === name)
+  } catch (error) {
+    if (serverAbsent(error as NodeJS.ErrnoException)) return false
+    throw error
+  }
 }
 
 function litemuxSessions(): Promise<LitemuxSession[]> {
@@ -282,25 +273,24 @@ export function resizePty(clientId: string, agentId: string, cols: number, rows:
   applySize(agentId)
 }
 
-export function viewPty(clientId: string, agentId: string | null, replay = false): void {
+export function viewPty(clientId: string, agentId: string | null): void {
   const previous = views.get(clientId)
   views.set(clientId, agentId)
-  if (previous && previous !== agentId) applySize(previous)
-  if (!agentId) return
-  const e = entryOf(clientId, agentId)
-  if (e?.alive && !e.exited && (e.stale || replay)) {
-    e.stale = false
-    void attachInternal(clientId, agentId, e.sessionName, e.kindId, e).catch(() => {
-      e.stale = true
-    })
+  if (previous) {
+    // A hidden remote tab must not become the primary terminal responder.
+    if (clientId !== DESKTOP) detachFrom(previous, clientId)
+    applySize(previous)
   }
-  applySize(agentId)
+  if (agentId) applySize(agentId)
 }
 
 export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>): Promise<void> {
   const name = sessionName(agent.id, agent.kindId, agent.cwd)
-  await request(litemuxInfo(), { op: 'kill', name }).catch((error) => {
-    if (!serverAbsent(error)) throw error
+  await request(litemuxInfo(), { op: 'kill', name }).catch(async (error) => {
+    if (serverAbsent(error)) return
+    // The last shell can exit and stop litemux before it answers our kill.
+    if (error.code === 'ECONNRESET' && !(await sessionExists(name))) return
+    throw error
   })
   clearPty(agent.id)
 }
@@ -369,16 +359,19 @@ export async function resumeCodexPty(agent: SessionAgent, threadId: string, shel
   }
 }
 
+function detachFrom(agentId: string, clientId: string): void {
+  const clients = ptys.get(agentId)
+  const entry = clients?.get(clientId)
+  if (!clients || !entry) return
+  detachEntry(entry)
+  clients.delete(clientId)
+  if (!clients.size) ptys.delete(agentId)
+}
+
 export function detachClient(clientId: string): void {
   const viewed = views.get(clientId)
   views.delete(clientId)
-  for (const [agentId, clients] of ptys) {
-    const e = clients.get(clientId)
-    if (!e) continue
-    detachEntry(e)
-    clients.delete(clientId)
-    if (!clients.size) ptys.delete(agentId)
-  }
+  for (const agentId of ptys.keys()) detachFrom(agentId, clientId)
   if (viewed) applySize(viewed)
 }
 

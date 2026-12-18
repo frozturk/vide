@@ -22,7 +22,13 @@ export class Frames {
   }
   write(body: Body) {
     const binary = body instanceof Uint8Array
-    const bytes = binary ? body : encoder.encode(JSON.stringify(body))
+    let bytes = binary ? body : encoder.encode(JSON.stringify(body))
+    // Reject just this RPC when its result cannot fit in the outbound queue.
+    if (!binary && body.t === 'result' && this.queued + bytes.length > MAX_MESSAGE) {
+      bytes = encoder.encode(
+        JSON.stringify({ t: 'result', id: body.id, ok: false, error: 'Response too large for the data channel' })
+      )
+    }
     if (
       !bytes.length ||
       bytes.length > MAX_MESSAGE ||

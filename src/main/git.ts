@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, stat } from 'fs/promises'
+import { appendFile, lstat, mkdir, readFile, stat } from 'fs/promises'
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
 import { dirname, join, resolve, sep } from 'path'
@@ -190,6 +190,7 @@ export async function worktreeStatus(path: string, baseSha?: string): Promise<Wo
 export async function removeWorktree(opts: {
   path: string
   branch?: string
+  cleanupBase?: string
   force: boolean
   deleteBranch: boolean
 }): Promise<{ branchKept: boolean }> {
@@ -199,9 +200,15 @@ export async function removeWorktree(opts: {
   if (opts.force) args.push('--force')
   args.push(opts.path)
   await git(root, args)
-  if (opts.deleteBranch && opts.branch) {
+  if (opts.branch && (opts.deleteBranch || opts.cleanupBase)) {
     try {
-      await git(root, ['branch', '-D', opts.branch])
+      // HEAD may be detached or on a different branch. Only the checkbox
+      // authorizes deleting a branch that has moved beyond its starting point.
+      if (!opts.deleteBranch) {
+        const tip = await git(root, ['rev-parse', '--verify', `refs/heads/${opts.branch}`])
+        if (tip.trim() !== opts.cleanupBase) return { branchKept: true }
+      }
+      await git(root, ['branch', '-D', '--', opts.branch])
       return { branchKept: false }
     } catch {
       return { branchKept: true }
@@ -251,23 +258,33 @@ export async function orphanWorktrees(cwd: string, livePaths: string[]): Promise
 export async function statusHash(cwd: string): Promise<string> {
   const root = await repoRoot(cwd)
   if (!root) return 'no-repo'
-  const out = await git(root, ['--no-optional-locks', 'status', '--porcelain=v2', '--untracked-files=all', '-z'])
-  const base = (await headSha(root)) ? 'HEAD' : EMPTY_TREE
-  const diffStat = await git(root, ['--no-optional-locks', 'diff', base, '--stat', '--no-color']).catch(() => '')
-  let untrackedSig = ''
-  let seenUntracked = 0
-  for (const t of out.split('\0')) {
-    if (!t.startsWith('? ')) continue
-    if (++seenUntracked > MAX_UNTRACKED) break
-    const p = t.slice(2)
-    try {
-      const info = await stat(join(root, p))
-      untrackedSig += `${p}:${info.mtimeMs}:${info.size};`
-    } catch {
-      untrackedSig += `${p}:gone;`
-    }
+  const out = await git(root, [
+    '--no-optional-locks',
+    'status',
+    '--porcelain=v2',
+    '--branch',
+    '--untracked-files=all',
+    '-z'
+  ])
+  // Porcelain includes HEAD and staged object IDs, but unstaged edits can
+  // have identical flags and line counts. Include the changed files' metadata.
+  const hash = createHash('sha1').update(out)
+  const { statusByPath, untracked } = parseStatus(out)
+  const paths = [...statusByPath.keys(), ...untracked.slice(0, MAX_UNTRACKED)]
+  for (let i = 0; i < paths.length; i += 32) {
+    const signatures = await Promise.all(
+      paths.slice(i, i + 32).map(async (path) => {
+        try {
+          const info = await lstat(join(root, path), { bigint: true })
+          return `${info.mtimeNs}:${info.ctimeNs}:${info.size}`
+        } catch {
+          return 'gone'
+        }
+      })
+    )
+    hash.update(signatures.join(';') + ';')
   }
-  return createHash('sha1').update(out).update(diffStat).update(untrackedSig).digest('hex')
+  return hash.digest('hex')
 }
 
 const inflight = new Map<string, Promise<DiffResult>>()

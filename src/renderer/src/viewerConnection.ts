@@ -154,6 +154,8 @@ export function viewerConnection(
   connect()
   return (body: Body) => {
     if (!online || !direct) return false
+    // Keep view changes and background reads alive across a transient ICE restart.
+    if (state.status !== 'direct' && !(body instanceof Uint8Array) && body.ch === 'pty:input') return false
     direct.write(body)
     return true
   }

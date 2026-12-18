@@ -4,7 +4,8 @@ import { join } from 'path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChatApproval } from '../shared/chat'
 import { registerClient, unregisterClient } from './clients'
-import { cancelScripts, decideScript, prepareScript, type ScriptChat } from './lifecycle'
+import { cancelScripts, confirmDiscard, decideScript, prepareScript, type ScriptChat } from './lifecycle'
+import { inUse, withWorkspace } from './services/workspaceAccess'
 
 let root: string, cwd: string, config: string
 const configure = (setup: string, teardown?: string) =>
@@ -88,6 +89,20 @@ it.runIf(process.platform !== 'win32')(
     expect(JSON.stringify(chat.progress.mock.calls)).not.toContain('failure-detail')
   }
 )
+
+it('releases the checkout if the requesting device leaves before the prompt is sent', async () => {
+  const sink = vi.fn()
+  registerClient('phone', sink)
+  const pending = withWorkspace(cwd, async () => {
+    await Promise.resolve()
+    return confirmDiscard('phone', cwd)
+  })
+  cancelScripts('phone')
+  unregisterClient('phone')
+  await expect(pending).rejects.toThrow('Worktree kept')
+  expect(sink).not.toHaveBeenCalled()
+  expect(inUse(cwd)).toBe(false)
+})
 
 it('only lets the initiating manual client answer approvals and cancels on disconnect', async () => {
   const cards: ChatApproval[] = []

@@ -54,20 +54,20 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
   const received: string[] = []
   vi.useFakeTimers()
   vi.mocked(listSessions).mockResolvedValue([session])
-  registerClient('status-test', (ch, payload) => {
+  registerClient('desktop', (ch, payload) => {
     if (ch === 'pty:state') received.push((payload as { state: string }).state)
   })
   try {
-    await spawnPty('status-test', 'question', '/bin/sh', '', '/tmp', 'codex')
+    await spawnPty('desktop', 'question', '/bin/sh', '', '/tmp', 'codex')
     const save = vi.fn()
     startTitlePoller(save)
     await vi.advanceTimersByTimeAsync(1000)
     expect(received).toEqual(['waiting'])
     expect(save).toHaveBeenCalledWith(new Map([['question', 'Working']]))
-    detachClient('status-test')
-    await attachPty('status-test', 'question', 'codex', '/tmp')
-    writePty('status-test', 'question', '\r')
-    writePty('status-test', 'question', '\x1b')
+    detachClient('desktop')
+    await attachPty('desktop', 'question', 'codex', '/tmp')
+    writePty('desktop', 'question', '\r')
+    writePty('desktop', 'question', '\x1b')
     expect(received).toEqual(['waiting', 'waiting'])
     session.state = 'busy'
     await vi.advanceTimersByTimeAsync(1000)
@@ -76,7 +76,7 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     expect(received.slice(2)).toEqual(['busy', 'idle'])
   } finally {
     detachAll()
-    unregisterClient('status-test')
+    unregisterClient('desktop')
     vi.mocked(listSessions).mockReset()
     vi.useRealTimers()
   }
@@ -99,72 +99,68 @@ describe('pty sizing', () => {
     expect(smallestSize([])).toBeNull()
   })
 
+  async function openPhone() {
+    viewPty('phone', 'a')
+    vi.mocked(listSessions).mockResolvedValueOnce([
+      {
+        name: sessionName('a', 'shell', '/tmp'),
+        pid: 1,
+        title: '',
+        reply: '',
+        replyAt: 0,
+        state: ''
+      }
+    ])
+    await attachPty('phone', 'a', 'shell', '/tmp')
+  }
+
   it('sizes each terminal to the clients viewing it', async () => {
     await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
-    await spawnPty('phone', 'a', '/bin/sh', '', '/tmp', 'shell')
     viewPty('desktop', 'a')
     resizePty('desktop', 'a', 120, 40)
-    resizePty('phone', 'a', 45, 30)
     expect(resizes.at(-1)).toEqual([120, 40])
-    viewPty('phone', 'a')
+    await openPhone()
+    resizePty('phone', 'a', 45, 30)
     expect(resizes.at(-1)).toEqual([45, 30])
     viewPty('phone', null)
     expect(resizes.at(-1)).toEqual([120, 40])
-    viewPty('phone', 'a')
+    await openPhone()
+    resizePty('phone', 'a', 45, 30)
     detachClient('phone')
     expect(resizes.at(-1)).toEqual([120, 40])
   })
 
   it('leaves the size alone when nobody is viewing', async () => {
-    await spawnPty('phone', 'a', '/bin/sh', '', '/tmp', 'shell')
-    resizePty('phone', 'a', 45, 30)
+    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    resizePty('desktop', 'a', 45, 30)
     expect(resizes).toEqual([])
   })
 
-  it('withholds output from web clients until they view the terminal, then redraws', async () => {
+  it('only subscribes a remote terminal while visible and replays when reopened', async () => {
     const received: string[] = []
-    registerClient('web-1', (ch, payload) => ch === 'pty:data' && received.push((payload as { data: string }).data))
-    await spawnPty('web-1', 'a', '/bin/sh', '', '/tmp', 'shell')
-    attached[0].emit('hidden output')
-    expect(received).toEqual([])
-    viewPty('web-1', 'a')
-    await vi.waitFor(() => expect(attached[0]?.killed).toBe(true))
-    expect(attached).toHaveLength(2)
-    attached[1].emit('\x1bc snapshot')
-    expect(received).toEqual(['\x1bc snapshot'])
-  })
-
-  it('replays a quiet terminal into a new renderer without replacing the host or a cached view', async () => {
-    const received: string[] = []
-    registerClient('remote', (ch, payload) => {
+    registerClient('phone', (ch, payload) => {
       if (ch === 'pty:data') received.push((payload as { data: string }).data)
     })
     try {
-      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
-      viewPty('remote', 'a', true)
-      await spawnPty('remote', 'a', '/bin/sh', '', '/tmp', 'shell')
-      resizePty('remote', 'a', 100, 25)
-      viewPty('remote', null)
-      viewPty('remote', 'a')
-      expect(attached).toHaveLength(2)
-      viewPty('remote', null)
-      viewPty('remote', 'a', true)
-      await vi.waitFor(() => expect(attached[1].killed).toBe(true))
-      expect(attached[0].killed).toBe(false)
-      attached[1].emit('old')
-      attached[2].emit('\x1bc snapshot')
-      expect(received).toEqual(['\x1bc snapshot'])
-      expect(liveCount()).toBe(1)
+      await spawnPty('phone', 'a', '/bin/sh', '', '/tmp', 'shell')
+      expect(attached).toHaveLength(0)
+      await openPhone()
+      attached[0].emit('live')
+      viewPty('phone', null)
+      expect(attached[0].killed).toBe(true)
+      attached[0].emit('old')
+      await openPhone()
+      attached[1].emit('\x1bc snapshot')
+      expect(received).toEqual(['live', '\x1bc snapshot'])
     } finally {
-      unregisterClient('remote')
+      unregisterClient('phone')
     }
   })
 
-  it('drops a pending replay if the remote client has disconnected', async () => {
-    await spawnPty('remote', 'a', '/bin/sh', '', '/tmp', 'shell')
-    viewPty('remote', 'a', true)
-    detachClient('remote')
-    await vi.waitFor(() => expect(attached[1].killed).toBe(true))
+  it('does not attach a remote terminal after disconnect', async () => {
+    const pending = openPhone()
+    detachClient('phone')
+    await pending
     expect(liveCount()).toBe(0)
   })
 
@@ -189,4 +185,26 @@ it('uses the full session name to close an unattached terminal', async () => {
 it('propagates a failed session lookup instead of forgetting the terminal', async () => {
   vi.mocked(listSessions).mockRejectedValueOnce(new Error('timeout'))
   await expect(attachPty('desktop', 'a', 'shell', '/tmp')).rejects.toThrow('timeout')
+})
+
+it('reconciles a closed litemux connection only when the session is gone', async () => {
+  const agent = { id: 'exit-id', kindId: 'shell', cwd: '/tmp/task' }
+  const reset = Object.assign(new Error('closed'), { code: 'ECONNRESET' })
+  vi.mocked(request).mockRejectedValueOnce(reset)
+  vi.mocked(listSessions).mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'ENOENT' }))
+  await expect(killPty(agent)).resolves.toBeUndefined()
+  vi.mocked(request).mockRejectedValueOnce(reset)
+  vi.mocked(listSessions).mockResolvedValueOnce([
+    {
+      name: sessionName(agent.id, agent.kindId, agent.cwd),
+      pid: 1,
+      title: '',
+      reply: '',
+      replyAt: 0,
+      state: ''
+    }
+  ])
+  await expect(killPty(agent)).rejects.toThrow('closed')
+  vi.mocked(request).mockRejectedValueOnce(new Error('timeout'))
+  await expect(killPty(agent)).rejects.toThrow('timeout')
 })

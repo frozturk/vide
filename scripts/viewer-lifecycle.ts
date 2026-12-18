@@ -91,9 +91,12 @@ export async function viewerLifecycle() {
   let snapshotCount = 0
   let interruptPending = false
   const deletions: unknown[] = []
+  const inputs: unknown[] = []
   configureRemote({
     blocked: new Set(),
-    send() {},
+    send(channel, arg) {
+      if (channel === 'pty:input') inputs.push(arg)
+    },
     async invoke(channel, arg) {
       if (channel === 'state:load') {
         if (++snapshotCount === 1)
@@ -105,7 +108,7 @@ export async function viewerLifecycle() {
       if (channel === 'config:get') return { agentKinds: [] }
       if (channel === 'recent:load' || channel === 'chat:workers' || channel === 'ports:list') return []
       if (channel === 'git:summary') return { dirty: 'malformed' }
-      if (channel === 'git:worktreeStatus') return { dirty: true, hasOwnCommits: true }
+      if (channel === 'git:worktreeStatus') return { dirty: true, hasOwnCommits: !deletions.length }
       if (channel === 'workspace:delete') {
         assert(arg && typeof arg === 'object' && 'workspaceId' in arg)
         deletions.push(arg)
@@ -188,7 +191,9 @@ export async function viewerLifecycle() {
     )
     assert.equal(snapshotCount, 2)
     firstSnapshot?.(state)
+    await evaluate('checkRecovery()')
     assert.deepEqual(await evaluate('vide.stateLoad()'), state)
+    assert.deepEqual(inputs, [{ agentId: 'fixture', data: 'visible' }])
     assert.equal(await evaluate("vide.gitSummary('/').then(()=> 'unexpected success',err=>err.name)"), 'ZodError')
     interruptPending = true
     const pending = evaluate("vide.chatPending().then(()=> 'unexpected success',err=>err.message)")
@@ -202,7 +207,10 @@ export async function viewerLifecycle() {
     deferred?.({ all: 1 })
     assert.deepEqual(await evaluate('vide.stateLoad()'), state)
     await evaluate('checkDeletionDialogs()')
-    assert.deepEqual(deletions, [{ workspaceId: 'first', force: true, deleteBranch: false }])
+    assert.deepEqual(deletions, [
+      { workspaceId: 'first', force: true, deleteBranch: false },
+      { workspaceId: 'second', force: true, deleteBranch: false }
+    ])
     assert(permit)
     permit([])
     assert.equal(direct, false)

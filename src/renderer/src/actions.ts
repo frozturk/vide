@@ -8,9 +8,7 @@ import {
   createTerminal,
   disposeTerminal,
   feedData,
-  focusTerminal,
-  refit,
-  terminals
+  focusTerminal
 } from './terminals'
 
 let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null
@@ -269,7 +267,7 @@ export function showInterrupted(agentId: string): void {
 
 export async function restoreAgent(saved: SessionAgent, select = true): Promise<void> {
   // Remote inventory is metadata. Attach the PTY only when selected.
-  if (runtime.remoteDesktop) {
+  if (!runtime.local) {
     const s = useStore.getState()
     const workspace = s.workspaces.find((w) => w.id === saved.workspaceId)
     if (!workspace) return
@@ -365,21 +363,6 @@ export function syncState(): Promise<void> {
   return syncing
 }
 
-export async function reattachAll(): Promise<void> {
-  await Promise.all(
-    useStore.getState().agents.map(async (agent) => {
-      terminals.get(agent.id)?.term.reset()
-      const attached = await window.vide.terminalAttach({ id: agent.id }).catch(() => null)
-      if (attached?.resumeFailed) showInterrupted(agent.id)
-      else if (attached) refit(agent.id)
-      else dropAgent(agent.id)
-    })
-  )
-  await syncState()
-  const selected = useStore.getState().selectedId
-  if (selected) activateVisual(selected)
-}
-
 export async function reloadConfigFromServer(): Promise<void> {
   useStore.setState({ config: await window.vide.configGet() })
 }
@@ -417,13 +400,12 @@ function acceptWorkspace(result: Awaited<ReturnType<typeof window.vide.workspace
   const s = useStore.getState()
   useStore.setState({
     workspaces: [...s.workspaces.filter((w) => w.id !== result.workspace.id), result.workspace],
-    selectedWorkspaceId: result.workspace.id,
     dialog: null
   })
   if (result.agent) {
     createTerminal(result.agent.id, result.agent.kindId)
     addAgent(result.agent)
-  }
+  } else selectWorkspace(result.workspace.id, 'click')
   return result.launchError ?? null
 }
 
@@ -474,8 +456,7 @@ export async function spawnFromDialog(
   recordRecentDir(added.project.rootPath)
 }
 
-export async function requestClose(): Promise<void> {
-  const id = useStore.getState().selectedId
+export async function requestClose(id = useStore.getState().selectedId): Promise<void> {
   if (!id) return
   try {
     await window.vide.terminalKill(id)
