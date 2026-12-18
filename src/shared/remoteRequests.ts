@@ -24,12 +24,12 @@ export class RemoteRequests {
   }
 
   receive(msg: Packet): void {
-    if (msg.t !== 'result') return
+    if (msg.t !== 'result' || typeof msg.id !== 'number') return
     const request = this.pending.get(msg.id)
     if (!request) return
     this.pending.delete(msg.id)
-    if (msg.ok) request.resolve(msg.value)
-    else request.reject(new Error(String(msg.error || 'Remote request failed')))
+    if (msg.ok === true) request.resolve(msg.value)
+    else request.reject(new Error(typeof msg.error === 'string' && msg.error ? msg.error : 'Remote request failed'))
   }
 
   cancel(reason: string): void {

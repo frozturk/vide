@@ -1,0 +1,154 @@
+import { z } from 'zod'
+
+const text = z.string()
+const bool = z.boolean()
+const num = z.number()
+export const settings = z.object({
+  model: text.optional(),
+  effort: text.optional(),
+  native: bool.optional(),
+  summarize: bool.optional()
+})
+export const attachment = z.object({ name: text, type: z.enum(['image', 'text']), data: text })
+export const approval = z.object({
+  id: text,
+  title: text,
+  text,
+  script: z.enum(['approve', 'retry', 'running', 'discard']).optional(),
+  command: text.optional(),
+  agentId: text.optional(),
+  question: z
+    .object({ question: text, options: z.array(z.object({ label: text, description: text.optional() })).optional() })
+    .optional()
+})
+const message = z.object({
+  role: z.enum(['user', 'assistant', 'notice']),
+  text,
+  workspaceId: text.optional(),
+  agentId: text.optional(),
+  toolTurn: text.optional(),
+  toolSource: text.optional(),
+  workerEvent: z.enum(['started', 'sent', 'switched']).optional(),
+  attachments: text.array().optional(),
+  detail: text.optional(),
+  patches: z.array(z.object({ path: text, patch: text })).optional(),
+  retry: bool.optional()
+})
+const worker = z.object({
+  agentId: text,
+  workspaceId: text,
+  kindId: text,
+  activity: text.optional(),
+  status: z.enum(['idle', 'starting', 'busy', 'waiting', 'finished', 'failed', 'stopped', 'unconfirmed'])
+})
+export const tab = worker.extend({ scope: text, title: text })
+export const snapshot = z.object({
+  scope: text,
+  settings,
+  provider: text,
+  running: bool,
+  canSteer: bool,
+  messages: message.array(),
+  approvals: approval.array(),
+  jobs: worker
+    .extend({ resumable: bool.optional(), name: text, task: text, native: bool, reply: text.optional() })
+    .array(),
+  queue: z.array(z.object({ id: text, text, files: text.array(), delivering: bool })),
+  mcpIssues: z.array(z.object({ server: text, reason: z.enum(['sign-in', 'unavailable']) })).optional()
+})
+export const update = z.object({
+  scope: text,
+  running: bool,
+  pending: num,
+  streaming: message.optional(),
+  workers: tab.array().optional(),
+  alert: z.enum(['input', 'finished', 'failed']).optional()
+})
+export const config = z.object({
+  agentKinds: z.array(z.object({ id: text, name: text, command: text, color: text })),
+  shell: text.optional(),
+  relayUrl: text.optional(),
+  hideClaudeInputBox: bool.optional()
+})
+export const reference = z.object({
+  provider: text,
+  type: z.enum(['issue', 'pr', 'other']).optional(),
+  id: text,
+  url: text,
+  title: text
+})
+export const project = z.object({ id: text, name: text, rootPath: text, createdAt: num, lastOpenedAt: num })
+export const workspace = z.object({
+  id: text,
+  projectId: text,
+  name: text,
+  chatOwner: text.optional(),
+  references: reference.array().optional(),
+  kind: z.enum(['main', 'worktree']),
+  path: text,
+  branch: text.optional(),
+  baseSha: text.optional(),
+  createdAt: num
+})
+const session = z.object({
+  id: text,
+  workspaceId: text,
+  kindId: text,
+  cwd: text,
+  title: text.optional(),
+  createdAt: num.optional()
+})
+export const agent = session.extend({
+  title: text,
+  createdAt: num,
+  sessionName: text,
+  projectRoot: text,
+  resumeFailed: bool.optional()
+})
+export const launched = z.object({ workspace, agent: agent.optional(), launchError: text.optional() })
+export const state = z.object({
+  version: z.literal(2),
+  projects: project.array(),
+  workspaces: workspace.array(),
+  agents: session.array()
+})
+export const recent = z.array(z.object({ path: text, lastUsed: num }))
+export const diff = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('no-repo') }),
+  z.object({ kind: z.literal('error'), message: text }),
+  z.object({
+    kind: z.literal('ok'),
+    truncated: num,
+    files: z.array(
+      z.object({
+        path: text,
+        status: z.enum(['modified', 'added', 'deleted', 'renamed', 'untracked']),
+        hunks: text
+      })
+    )
+  })
+])
+export const summary = z.object({
+  branch: text.nullable(),
+  dirty: bool,
+  ahead: num,
+  behind: num,
+  modified: num,
+  staged: num,
+  untracked: num
+})
+export const server = z.object({
+  pid: num,
+  command: text,
+  args: text,
+  cwd: text.nullable(),
+  startedAt: num.nullable(),
+  ports: z.array(z.object({ host: text, port: num }))
+})
+export const status = z.enum(['busy', 'idle', 'waiting', 'exited'])
+export const overview = z.object({
+  projects: z.array(z.object({ id: text, name: text })),
+  workspaces: z.array(z.object({ id: text, projectId: text, name: text, chatOwner: text.optional() })),
+  agents: z.array(z.object({ id: text, workspaceId: text, title: text, status: status.optional() })),
+  pending: z.record(text, z.int())
+})

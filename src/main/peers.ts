@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { randomUUID } from 'crypto'
 import { readSignal } from '../shared/protocol'
 import { Direct } from '../shared/direct'
@@ -8,8 +9,12 @@ import { rtcView } from './rtc'
 import { openRemoteClient, allowPush } from './web'
 
 export interface Peer {
-  id: string; name: string; session: string; role?: 'desktop' | 'viewer'
-  granted?: boolean; invited?: boolean
+  id: string
+  name: string
+  session: string
+  role?: 'desktop' | 'viewer'
+  granted?: boolean
+  invited?: boolean
 }
 export type PeerWrite = (body: Body) => void
 export type PairAction = 'confirm' | 'reject' | 'retry'
@@ -27,10 +32,23 @@ interface Link {
   client?: ReturnType<typeof openRemoteClient>
 }
 
+const member = z.object({
+  id: z.string().regex(/^[a-f0-9]{32}$/),
+  name: z.string(),
+  role: z.enum(['desktop', 'viewer']),
+  session: z.string().regex(/^(?:[a-f0-9-]{36})?$/),
+  invited: z.boolean().optional(),
+  granted: z.boolean().optional()
+})
 const uuid = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
 
-export function peerConnections(identity: RelayIdentity, group: RelayGroup, send: (msg: Packet) => void,
-  failed: () => void, online: () => void) {
+export function peerConnections(
+  identity: RelayIdentity,
+  group: RelayGroup,
+  send: (msg: Packet) => void,
+  failed: () => void,
+  online: () => void
+) {
   const { base, id } = identity
   const keys = desktopKeys(id, identity)
   const links = new Map<string, Link>()
@@ -51,28 +69,31 @@ export function peerConnections(identity: RelayIdentity, group: RelayGroup, send
   const attach = (peer: Peer, route: string) => {
     const viewer = peer.role === 'viewer'
     const transport = randomUUID()
-    const bridge = rtc ??= rtcView((target, event) => {
+    const bridge = (rtc ??= rtcView((target, event) => {
       for (const link of links.values()) if (link.transport === target) return link.direct.event(event)
-    }, failed)
+    }, failed))
     const direct = new Direct({
       identity: keys,
       local: { id, session: localSession },
       remote: { id: peer.id, session: route },
-      command: cmd => bridge.command(transport, cmd),
-      signal: signal => send({ t: 'signal', to: route, signal }),
-      receive: body => {
+      command: (cmd) => bridge.command(transport, cmd),
+      signal: (signal) => send({ t: 'signal', to: route, signal }),
+      receive: (body) => {
         if (!viewer) return group.receive(route, body)
         if (!(body instanceof Uint8Array) && permitted.has(peer.id)) {
-          void links.get(route)?.client?.receive(body).catch(() => {})
+          void links
+            .get(route)
+            ?.client?.receive(body)
+            .catch(() => {})
         }
       },
-      state: state => {
+      state: (state) => {
         const link = links.get(route)
         if (!link || link.direct !== direct) return
         link.state = state
         if (viewer) {
           if (state.status === 'direct' && permitted.has(peer.id)) {
-            link.client ??= openRemoteClient(body => direct.write(body), peer.id)
+            link.client ??= openRemoteClient((body) => direct.write(body), peer.id)
           } else if (state.status !== 'reconnecting') {
             link.client?.close()
             link.client = undefined
@@ -97,11 +118,11 @@ export function peerConnections(identity: RelayIdentity, group: RelayGroup, send
     }
   })
   const permit = (ids: string[]) => {
-    permitted = new Set(members.filter(m => ids.includes(m.id)).map(m => m.id))
+    permitted = new Set(members.filter((m) => ids.includes(m.id)).map((m) => m.id))
     for (const [route, link] of links) {
       if (!permitted.has(link.peer.id) && (link.peer.role === 'viewer' || !link.peer.invited)) detach(route)
     }
-    allowPush(members.filter(m => m.role === 'viewer' && permitted.has(m.id)).map(m => m.id))
+    allowPush(members.filter((m) => m.role === 'viewer' && permitted.has(m.id)).map((m) => m.id))
     send({ t: 'access', ids: [...permitted] })
   }
   const leave = () => {
@@ -116,28 +137,37 @@ export function peerConnections(identity: RelayIdentity, group: RelayGroup, send
   const handle = (msg: Packet) => {
     if (msg.t === 'peers' && Array.isArray(msg.peers) && uuid(msg.session)) {
       localSession = msg.session
-      members = msg.peers.filter((peer: Peer) => peer && typeof peer.name === 'string' &&
-        /^[a-f0-9]{32}$/.test(peer.id) && peer.id !== id && (peer.role === 'desktop' || peer.role === 'viewer') &&
-        (peer.session === '' || uuid(peer.session)))
+      const parsed = member.array().safeParse(msg.peers)
+      if (!parsed.success) return
+      members = parsed.data.filter((peer) => peer.id !== id)
       group.roster(members, write, permit)
       for (const [route, link] of links) {
-        const current = members.find(m => m.id === link.peer.id)
-        if (!current || (current.role === 'desktop' &&
-          (current.session !== route || (!current.invited && !permitted.has(current.id))))) detach(route)
+        const current = members.find((m) => m.id === link.peer.id)
+        if (
+          !current ||
+          (current.role === 'desktop' &&
+            (current.session !== route || (!current.invited && !permitted.has(current.id))))
+        )
+          detach(route)
         else link.peer = current
       }
       for (const peer of members) {
-        if (peer.role === 'desktop' && peer.session && !links.has(peer.session) &&
-          (peer.invited || (peer.granted && permitted.has(peer.id)))) attach(peer, peer.session)
+        if (
+          peer.role === 'desktop' &&
+          peer.session &&
+          !links.has(peer.session) &&
+          (peer.invited || (peer.granted && permitted.has(peer.id)))
+        )
+          attach(peer, peer.session)
       }
       online()
     } else if (msg.t === 'open' && uuid(msg.id)) {
-      const peer = members.find(m => m.id === msg.viewer && m.role === 'viewer')
+      const peer = members.find((m) => m.id === msg.viewer && m.role === 'viewer')
       if (!peer || !permitted.has(peer.id) || links.has(msg.id)) return send({ t: 'close', id: msg.id })
       attach(peer, msg.id)
-    } else if (msg.t === 'close' && links.get(msg.id)?.peer.role === 'viewer') {
+    } else if (msg.t === 'close' && uuid(msg.id) && links.get(msg.id)?.peer.role === 'viewer') {
       detach(msg.id)
-    } else if (msg.t === 'signal') {
+    } else if (msg.t === 'signal' && uuid(msg.from)) {
       const signal = readSignal(msg.signal)
       if (signal) links.get(msg.from)?.direct.signal(signal)
     }

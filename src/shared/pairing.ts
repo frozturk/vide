@@ -1,8 +1,16 @@
 import { PROTOCOL } from './protocol'
 
-export type Packet = { t: string; [key: string]: any }
+export type Packet = { t: string; [key: string]: unknown }
+export function parsePacket(value: unknown): Packet {
+  if (!value || typeof value !== 'object' || !('t' in value) || typeof value.t !== 'string')
+    throw new Error('Invalid packet')
+  return { ...value, t: value.t }
+}
 export type Body = Packet | Uint8Array
-export interface Endpoint { id: string; session: string }
+export interface Endpoint {
+  id: string
+  session: string
+}
 export interface Identity {
   key: string
   sign(bytes: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer>
@@ -13,12 +21,18 @@ export const curve = { name: 'ECDSA', namedCurve: 'P-256' }
 export const signature = { name: 'ECDSA', hash: 'SHA-256' }
 const encode = (items: unknown[]) => new TextEncoder().encode(JSON.stringify(['vide', PROTOCOL, ...items]))
 export const base64 = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
-const unbase64 = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0))
+const unbase64 = (value: string) => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
 const hash = (data: Uint8Array<ArrayBuffer>) => crypto.subtle.digest('SHA-256', data)
-const check = (ok: boolean) => { if (!ok) throw new Error('Invalid peer proof') }
+function check(ok: boolean): asserts ok {
+  if (!ok) throw new Error('Invalid peer proof')
+}
 
-export type LinkStatus = 'connecting' | 'verifying' | 'waiting' | 'direct' | 'reconnecting' | 'failed' | 'changed' | 'rejected'
-export interface LinkState { status: LinkStatus; code?: string }
+export type LinkStatus =
+  'connecting' | 'verifying' | 'waiting' | 'direct' | 'reconnecting' | 'failed' | 'changed' | 'rejected'
+export interface LinkState {
+  status: LinkStatus
+  code?: string
+}
 export interface PairOptions {
   local: Endpoint
   remote: Endpoint
@@ -53,10 +67,12 @@ export class Pairing {
   private enqueue(task: () => Promise<void>) {
     if (!this.active) return
     if (++this.queued > 2048) return this.reject()
-    this.work = this.work.then(async () => {
-      --this.queued
-      if (this.active) await task()
-    }).catch(() => this.reject())
+    this.work = this.work
+      .then(async () => {
+        --this.queued
+        if (this.active) await task()
+      })
+      .catch(() => this.reject())
   }
 
   open(localFingerprint: string, remoteFingerprint: string) {
@@ -88,8 +104,14 @@ export class Pairing {
           break
         case 'reveal': {
           const { key, pinned, nonce } = body
-          check(typeof key === 'string' && key.length === 88 && key !== identity.key &&
-            typeof pinned === 'boolean' && typeof nonce === 'string' && nonce.length === 36)
+          check(
+            typeof key === 'string' &&
+              key.length === 88 &&
+              key !== identity.key &&
+              typeof pinned === 'boolean' &&
+              typeof nonce === 'string' &&
+              nonce.length === 36
+          )
           const peer = [remote.id, remote.session, this.remoteFingerprint, key, pinned, nonce]
           check(this.commitment === base64(await hash(encode(['commit', ...peer]))))
           if (this.pin && this.pin !== key) return this.reject('changed')
@@ -107,7 +129,14 @@ export class Pairing {
         case 'proof': {
           check(typeof body.value === 'string' && body.value.length === 88)
           const key = await crypto.subtle.importKey('raw', unbase64(this.peerKey), curve, false, ['verify'])
-          check(await crypto.subtle.verify(signature, key, unbase64(body.value), encode(['proof', remote.id, ...this.transcript])))
+          check(
+            await crypto.subtle.verify(
+              signature,
+              key,
+              unbase64(body.value),
+              encode(['proof', remote.id, ...this.transcript])
+            )
+          )
           if (!this.active) return
           this.stage = 'accept'
           if (this.code) this.options.state({ status: 'verifying', code: this.code })
@@ -123,7 +152,8 @@ export class Pairing {
           this.stage = 'direct'
           this.options.state({ status: 'direct' })
           break
-        default: this.reject()
+        default:
+          this.reject()
       }
     })
   }
@@ -151,12 +181,18 @@ export class Pairing {
     this.emit({ t: 'ready' })
   }
 
-  send(body: Body) { if (this.stage === 'direct') this.emit(body) }
-  private emit(body: Body) { if (this.active) this.options.send(body) }
+  send(body: Body) {
+    if (this.stage === 'direct') this.emit(body)
+  }
+  private emit(body: Body) {
+    if (this.active) this.options.send(body)
+  }
   private reject(reason: 'changed' | 'rejected' = 'rejected') {
     if (!this.active) return
     this.close()
     this.options.fail(reason)
   }
-  close() { this.active = false }
+  close() {
+    this.active = false
+  }
 }

@@ -7,11 +7,19 @@ import type { RelayGroup } from './relay'
 import { startMachines } from './machines'
 
 const fixture = vi.hoisted(() => ({
-  dir: '', handlers: new Map<string, (...args: any[]) => any>(),
+  dir: '',
+  handlers: new Map<string, (...args: any[]) => any>(),
   listeners: new Map<string, (...args: any[]) => void>(),
   guest: {
-    send: vi.fn(), focus: vi.fn(), on: vi.fn(), once: vi.fn(), isDestroyed: vi.fn(() => false),
-    close: vi.fn(), setWindowOpenHandler: vi.fn(), loadFile: vi.fn(), loadURL: vi.fn()
+    send: vi.fn(),
+    focus: vi.fn(),
+    on: vi.fn(),
+    once: vi.fn(),
+    isDestroyed: vi.fn(() => false),
+    close: vi.fn(),
+    setWindowOpenHandler: vi.fn(),
+    loadFile: vi.fn(),
+    loadURL: vi.fn()
   },
   group: undefined as RelayGroup | undefined
 }))
@@ -26,13 +34,21 @@ vi.mock('electron', () => ({
     on: (ch: string, fn: (...args: any[]) => void) => fixture.listeners.set(ch, fn)
   }
 }))
-vi.mock('./relay', () => ({ setRelayGroup: (group: RelayGroup) => { fixture.group = group } }))
+vi.mock('./relay', () => ({
+  setRelayGroup: (group: RelayGroup) => {
+    fixture.group = group
+  }
+}))
 vi.mock('./web', () => ({ openRemoteClient: vi.fn() }))
 
 const sender = { send: vi.fn(), on: vi.fn(), focus: vi.fn() }
 const close = vi.fn()
 const win = {
-  webContents: sender, isDestroyed: () => false, on: vi.fn(), once: close, getContentSize: () => [900, 600],
+  webContents: sender,
+  isDestroyed: () => false,
+  on: vi.fn(),
+  once: close,
+  getContentSize: () => [900, 600],
   contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }
 } as unknown as BrowserWindow
 const peer = { id: 'studio', session: 'session', name: 'Studio' }
@@ -57,7 +73,7 @@ afterEach(() => {
 it('keeps focus and selection on the visible machine when a hidden button fires again', async () => {
   const group = start('A')
   group.roster([peer], vi.fn())
-  group.receive(peer.session, { t: 'overview', value: { projects: [], agents: [], workspaces: [] } })
+  group.receive(peer.session, { t: 'overview', value: { projects: [], agents: [], workspaces: [], pending: {} } })
   const select = fixture.handlers.get('machines:select')!
   const ready = fixture.listeners.get('machines:ready')!
   await select({ sender }, { machine: peer.id })

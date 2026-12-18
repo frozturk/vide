@@ -1,3 +1,4 @@
+import { parseResult, remoteEvents, type Invoke, type Subscribe } from '../../shared/channels'
 import { viewerOverlay } from './components/ViewerOverlay'
 import { RemoteRequests } from '../../shared/remoteRequests'
 import { viewerConnection } from './viewerConnection'
@@ -19,35 +20,48 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
   let markReady: () => void = () => {}
   const ready = new Promise<void>((r) => (markReady = r))
 
-  const write = viewerConnection(viewerOverlay(), () => {
-    const reconnected = opened
-    opened = true
-    markReady()
-    for (const cb of openCbs) cb(reconnected)
-  }, () => {
-    requests.cancel('Connection lost')
-    if (opened) for (const cb of closeCbs) cb()
-  }, msg => {
-    if (msg instanceof Uint8Array) {
-      const frame = decodePtyFrame(msg)
-      for (const cb of listeners.get('pty:data') ?? []) cb(frame)
-      return
+  const write = viewerConnection(
+    viewerOverlay(),
+    () => {
+      const reconnected = opened
+      opened = true
+      markReady()
+      for (const cb of openCbs) cb(reconnected)
+    },
+    () => {
+      requests.cancel('Connection lost')
+      if (opened) for (const cb of closeCbs) cb()
+    },
+    (msg) => {
+      if (msg instanceof Uint8Array) {
+        const frame = decodePtyFrame(msg)
+        for (const cb of listeners.get('pty:data') ?? []) cb(frame)
+        return
+      }
+      if (msg.t === 'event' && typeof msg.ch === 'string' && msg.ch !== 'pty:data') {
+        for (const cb of listeners.get(msg.ch) ?? []) cb(msg.payload)
+        return
+      }
+      requests.receive(msg)
     }
-    if (msg.t === 'event') {
-      for (const cb of listeners.get(msg.ch) ?? []) cb(msg.payload)
-      return
-    }
-    requests.receive(msg)
-  })
+  )
 
-  const invoke = (ch: string, arg?: unknown): Promise<any> =>
-    requests.invoke(ch, arg, packet => {
+  const invoke: Invoke = async (ch, ...[arg]) => {
+    const result = await requests.invoke(ch, arg, (packet) => {
       if (!write(packet)) throw new Error('Connection lost')
     })
+    return parseResult(ch, result)
+  }
 
-  const send = (ch: string, arg: unknown): void => { write({ t: 'send', ch, arg }) }
+  const send = (ch: string, arg: unknown): void => {
+    write({ t: 'send', ch, arg })
+  }
 
-  const on = (ch: string, cb: (payload: any) => void): (() => void) => {
+  const on: Subscribe = (ch, callback) => {
+    const cb = (payload: unknown) => {
+      const result = remoteEvents[ch].safeParse(payload)
+      if (result.success) callback(result.data)
+    }
     const set = listeners.get(ch) ?? new Set()
     set.add(cb)
     listeners.set(ch, set)

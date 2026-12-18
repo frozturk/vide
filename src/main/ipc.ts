@@ -1,5 +1,6 @@
 import { ipcMain, type BrowserWindow } from 'electron'
-import { channels, type Channel, type Handlers, type Sends } from '../shared/channels'
+import { z } from 'zod'
+import { channels, hasKey, parseInput, sends, type Channel, type Handlers, type Sends } from '../shared/channels'
 import { resolveTerminalRead } from './chatRuntime'
 import { broadcast, DESKTOP } from './clients'
 import { browserHandlers } from './ipc/browser'
@@ -15,24 +16,40 @@ const senders: { [K in keyof Sends]: (arg: Sends[K], client: string) => void } =
   'pty:view': (p, client) => viewPty(client, p.agentId, p.replay === true)
 }
 
-// Dispatch is the only untyped boundary shared by Electron and WebRTC.
+const terminalResult = z.object({
+  id: z.string(),
+  snapshot: z.object({ lines: z.string().array(), clipped: z.boolean() }).nullable()
+})
+const sendParsers: { [K in keyof Sends]: z.ZodType<Sends[K]> } = sends
 export function wireIpc(win: BrowserWindow) {
   const handlers: Handlers = {
-    ...browserHandlers(), ...chatHandlers(), ...desktopHandlers(win), ...gitHandlers(), ...workspacesHandlers()
+    ...browserHandlers(),
+    ...chatHandlers(),
+    ...desktopHandlers(win),
+    ...gitHandlers(),
+    ...workspacesHandlers()
   }
-  async function invoke(channel: string, arg: unknown, client: string) {
-    if (!Object.hasOwn(handlers, channel)) throw new Error('Unknown channel: ' + channel)
-    const key = channel as Channel
-    const result = await handlers[key](arg as never, client)
+  async function dispatch<K extends Channel>(key: K, arg: unknown, client: string) {
+    const result = await handlers[key](parseInput(key, arg), client)
     const event = channels[key].event
     if (event) broadcast(event, null, client)
     return result
   }
-  function send(channel: string, arg: unknown, client: string) {
-    if (Object.hasOwn(senders, channel)) senders[channel as keyof Sends](arg as never, client)
+  async function invoke(channel: string, arg: unknown, client: string) {
+    if (!hasKey(handlers, channel)) throw new Error('Unknown channel: ' + channel)
+    return dispatch(channel, arg, client)
   }
-  ipcMain.on('chat:terminalResult', (e, { id, snapshot }) => {
-    if (e.sender === win.webContents) resolveTerminalRead(id, snapshot)
+  function forward<K extends keyof Sends>(key: K, arg: unknown, client: string) {
+    const parsed = sendParsers[key].safeParse(arg)
+    if (parsed.success) senders[key](parsed.data, client)
+  }
+  function send(channel: string, arg: unknown, client: string) {
+    if (hasKey(senders, channel)) forward(channel, arg, client)
+  }
+  ipcMain.on('chat:terminalResult', (e, raw: unknown) => {
+    if (e.sender !== win.webContents) return
+    const reply = terminalResult.safeParse(raw)
+    if (reply.success) resolveTerminalRead(reply.data.id, reply.data.snapshot)
   })
   for (const channel of Object.keys(handlers)) {
     ipcMain.handle(channel, (e, arg) => {
@@ -41,7 +58,13 @@ export function wireIpc(win: BrowserWindow) {
     })
   }
   for (const channel of Object.keys(senders)) {
-    ipcMain.on(channel, (e, arg) => { if (e.sender === win.webContents) send(channel, arg, DESKTOP) })
+    ipcMain.on(channel, (e, arg) => {
+      if (e.sender === win.webContents) send(channel, arg, DESKTOP)
+    })
   }
-  return { invoke, send, blocked: new Set(Object.keys(channels).filter(key => channels[key as Channel].local)) }
+  return {
+    invoke,
+    send,
+    blocked: new Set(Object.keys(channels).filter((key) => hasKey(channels, key) && channels[key].local))
+  }
 }

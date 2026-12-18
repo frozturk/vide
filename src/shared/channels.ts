@@ -1,101 +1,200 @@
+import { z } from 'zod'
 import type { VideApi } from './types'
-import type { Attachment, ChatSettings } from './chat'
+import * as schema from './contracts'
 
 type Mutation = 'state:changed' | 'config:changed'
 type Method = keyof VideApi
 type Input<M extends Method> = Parameters<NonNullable<VideApi[M]>>[0]
+type Output<M extends Method> = Awaited<ReturnType<NonNullable<VideApi[M]>>>
+type Parser<T> = { parse(raw: unknown): T }
 
-function command<M extends Method, P = Input<M>>(method: M, access?: 'local' | Mutation) {
-  return {
-    method,
-    local: access === 'local',
-    event: access === 'local' ? undefined : access,
-    input: undefined as P
-  }
+const text = z.string()
+const bool = z.boolean()
+const num = z.number()
+const empty = z.undefined()
+const obj = z.strictObject
+const cwd = obj({ cwd: text })
+const path = obj({ path: text })
+const url = obj({ url: text })
+const scope = obj({ scope: text })
+const browserTab = obj({ workspaceId: text, tabId: text })
+const decision = z.union([text, bool])
+
+function command<M extends Method, P>(method: M, input: Parser<P>, output: Parser<Output<M>>, event?: Mutation) {
+  return { method, input, output, event, local: false }
 }
 
-function request<P>() {
-  return <M extends Method>(method: M, access?: 'local' | Mutation) => command<M, P>(method, access)
+// Desktop-only calls can never produce a remote reply.
+function local<M extends Method, P>(method: M, input: Parser<P>) {
+  return { ...command(method, input, z.never()), local: true }
 }
 
-// Method names bind each wire channel to its public result. Single-argument
-// requests reuse the API input unless the wire format wraps named arguments.
 export const channels = {
-  'script:decide': request<{ id: string; value: string | boolean }>()('scriptDecide'),
-  'chat:models': command('chatModels'),
-  'chat:pending': command('chatPending'),
-  'chat:workers': command('chatWorkers'),
-  'chat:workerHistory': request<{ scope: string; agentId: string; before?: string }>()('chatWorkerHistory'),
-  'chat:get': request<{ scope: string }>()('chatGet'),
-  'chat:send': request<{ scope: string; text: string; settings?: ChatSettings; attachments?: Attachment[]; mode?: 'queue' | 'steer' }>()('chatSend'),
-  'chat:queue': request<{ scope: string; id: string; action: 'remove' | 'steer' | 'send' }>()('chatQueue'),
-  'chat:switch': request<{ scope: string; agentId: string; destination: 'chat' | 'terminal' }>()('chatSwitch'),
-  'chat:workerSend': request<{ scope: string; agentId: string; text: string }>()('chatWorkerSend'),
-  'chat:stop': request<{ scope: string; agentId?: string }>()('chatStop'),
-  'chat:reset': request<{ scope: string }>()('chatReset'),
-  'chat:decide': request<{ scope: string; id: string; allow: boolean | string }>()('chatDecide'),
-  'browser:snapshot': command('browserSnapshot', 'local'),
-  'browser:open': request<{ workspaceId: string; url?: string }>()('browserOpen', 'local'),
-  'browser:select': request<{ workspaceId: string; tabId: string }>()('browserSelect', 'local'),
-  'browser:close': request<{ workspaceId: string; tabId: string }>()('browserClose', 'local'),
-  'browser:command': request<{ workspaceId: string; tabId: string; action: string; value?: string }>()('browserCommand', 'local'),
-  'browser:layout': command('browserLayout', 'local'),
-  'config:get': command('configGet'),
-  'config:reload': command('configReload'),
-  'config:save': command('configSave', 'config:changed'),
-  'config:open': command('configOpen', 'local'),
-  'terminal:spawn': command('terminalSpawn', 'state:changed'),
-  'terminal:attach': command('terminalAttach'),
-  'terminal:kill': request<{ agentId: string }>()('terminalKill', 'state:changed'),
-  'git:worktreeStatus': request<{ path: string; baseSha?: string }>()('worktreeStatus'),
-  'state:load': command('stateLoad'),
-  'project:add': command('projectAdd', 'state:changed'),
-  'project:remove': request<{ projectId: string }>()('projectRemove', 'state:changed'),
-  'workspace:create': command('workspaceCreate', 'state:changed'),
-  'workspace:adopt': command('workspaceAdopt', 'state:changed'),
-  'workspace:delete': command('workspaceDelete', 'state:changed'),
-  'recent:load': command('recentDirsLoad'),
-  'recent:save': command('recentDirsSave'),
-  'git:orphanWorktrees': request<{ cwd: string }>()('orphanWorktrees'),
-  'git:deleteOrphan': request<{ path: string }>()('deleteOrphanWorktree', 'state:changed'),
-  'diff:get': request<{ cwd: string; ref?: string; full?: boolean; allChanges?: boolean }>()('diffGet'),
-  'diff:statusHash': request<{ cwd: string }>()('diffStatusHash'),
-  'git:log': request<{ cwd: string; skip?: number }>()('gitLog'),
-  'git:summary': request<{ cwd: string }>()('gitSummary'),
-  'git:repoRoot': request<{ cwd: string }>()('gitRepoRoot'),
-  'git:branches': request<{ cwd: string }>()('gitBranches'),
-  'git:worktreeBranches': request<{ cwd: string }>()('gitWorktreeBranches'),
-  'git:checkout': request<{ cwd: string; branch: string }>()('gitCheckout'),
-  'ports:list': command('localServers'),
-  'ports:kill': request<{ pid: number; force: boolean }>()('localServerKill'),
-  'open:ide': request<{ path: string }>()('openInIde', 'local'),
-  'open:ideFile': request<{ url: string; location?: string }>()('openFileInIde', 'local'),
-  'open:external': request<{ url: string }>()('openExternal', 'local'),
-  'files:urls': request<{ cwd: string; paths: string[] }>()('fileUrls'),
-  'dialog:pickDirectory': command('pickDirectory', 'local'),
-  'clipboard:readText': command('clipboardReadText', 'local'),
-  'web:info': command('webInfo', 'local'),
-  'web:enroll': request<{ url: string }>()('webEnroll', 'local'),
-  'web:leave': command('webLeave', 'local')
+  'script:decide': command('scriptDecide', obj({ id: text, value: decision }), empty),
+  'chat:models': command('chatModels', empty, obj({ id: text, name: text, efforts: text.array() }).array()),
+  'chat:pending': command('chatPending', empty, z.record(text, num)),
+  'chat:workers': command('chatWorkers', empty, schema.tab.array()),
+  'chat:workerHistory': command(
+    'chatWorkerHistory',
+    obj({ scope: text, agentId: text, before: text.optional() }),
+    obj({
+      events: obj({ kind: text, text }).array(),
+      nextBefore: text.optional(),
+      preview: bool
+    })
+  ),
+  'chat:get': command('chatGet', scope, schema.snapshot),
+  'chat:send': command(
+    'chatSend',
+    obj({
+      scope: text,
+      text,
+      settings: schema.settings.optional(),
+      attachments: schema.attachment.array().optional(),
+      mode: z.enum(['queue', 'steer']).optional()
+    }),
+    empty
+  ),
+  'chat:queue': command(
+    'chatQueue',
+    obj({ scope: text, id: text, action: z.enum(['remove', 'steer', 'send']) }),
+    empty
+  ),
+  'chat:switch': command(
+    'chatSwitch',
+    obj({ scope: text, agentId: text, destination: z.enum(['chat', 'terminal']) }),
+    text
+  ),
+  'chat:workerSend': command('chatWorkerSend', obj({ scope: text, agentId: text, text }), empty),
+  'chat:stop': command('chatStop', obj({ scope: text, agentId: text.optional() }), empty),
+  'chat:reset': command('chatReset', scope, empty),
+  'chat:decide': command('chatDecide', obj({ scope: text, id: text, allow: decision }), empty),
+  'browser:snapshot': local('browserSnapshot', empty),
+  'browser:open': local('browserOpen', obj({ workspaceId: text, url: text.optional() })),
+  'browser:select': local('browserSelect', browserTab),
+  'browser:close': local('browserClose', browserTab),
+  'browser:command': local('browserCommand', browserTab.extend({ action: text, value: text.optional() })),
+  'browser:layout': local(
+    'browserLayout',
+    obj({ workspaceId: text.nullable(), visible: bool, x: num, y: num, width: num, height: num })
+  ),
+  'config:get': command('configGet', empty, schema.config),
+  'config:reload': command('configReload', empty, schema.config),
+  'config:save': command('configSave', schema.config, schema.config, 'config:changed'),
+  'config:open': local('configOpen', empty),
+  'terminal:spawn': command('terminalSpawn', obj({ kindId: text, workspaceId: text }), schema.agent, 'state:changed'),
+  'terminal:attach': command('terminalAttach', obj({ id: text }), schema.agent.nullable()),
+  'terminal:kill': command('terminalKill', obj({ agentId: text }), empty, 'state:changed'),
+  'git:worktreeStatus': command(
+    'worktreeStatus',
+    obj({ path: text, baseSha: text.optional() }),
+    obj({ dirty: bool, hasOwnCommits: bool })
+  ),
+  'state:load': command('stateLoad', empty, schema.state),
+  'project:add': command(
+    'projectAdd',
+    path,
+    obj({ project: schema.project, workspace: schema.workspace }),
+    'state:changed'
+  ),
+  'project:remove': command('projectRemove', obj({ projectId: text }), empty, 'state:changed'),
+  'workspace:create': command(
+    'workspaceCreate',
+    obj({
+      projectId: text,
+      name: text,
+      kindId: text,
+      baseBranch: text.optional(),
+      references: schema.reference.array().optional()
+    }),
+    schema.launched,
+    'state:changed'
+  ),
+  'workspace:adopt': command(
+    'workspaceAdopt',
+    obj({ projectId: text, path: text, kindId: text }),
+    schema.launched,
+    'state:changed'
+  ),
+  'workspace:delete': command(
+    'workspaceDelete',
+    obj({ workspaceId: text, force: bool, deleteBranch: bool }),
+    obj({ branchKept: bool }),
+    'state:changed'
+  ),
+  'recent:load': command('recentDirsLoad', empty, schema.recent),
+  'recent:save': command('recentDirsSave', schema.recent, empty),
+  'git:orphanWorktrees': command('orphanWorktrees', cwd, obj({ path: text, branch: text }).array()),
+  'git:deleteOrphan': command('deleteOrphanWorktree', path, empty, 'state:changed'),
+  'diff:get': command(
+    'diffGet',
+    obj({ cwd: text, ref: text.optional(), full: bool.optional(), allChanges: bool.optional() }),
+    schema.diff
+  ),
+  'diff:statusHash': command('diffStatusHash', cwd, text),
+  'git:log': command(
+    'gitLog',
+    obj({ cwd: text, skip: num.optional() }),
+    obj({ sha: text, short: text, author: text, date: text, subject: text }).array()
+  ),
+  'git:summary': command('gitSummary', cwd, schema.summary),
+  'git:repoRoot': command('gitRepoRoot', cwd, text.nullable()),
+  'git:branches': command('gitBranches', cwd, text.array()),
+  'git:worktreeBranches': command('gitWorktreeBranches', cwd, obj({ ref: text, name: text }).array()),
+  'git:checkout': command('gitCheckout', obj({ cwd: text, branch: text }), obj({ ok: bool, error: text.optional() })),
+  'ports:list': command('localServers', empty, schema.server.array()),
+  'ports:kill': command('localServerKill', obj({ pid: z.int().positive(), force: bool }), empty),
+  'open:ide': local('openInIde', path),
+  'open:ideFile': local('openFileInIde', obj({ url: text, location: text.optional() })),
+  'open:external': local('openExternal', url),
+  'files:urls': command('fileUrls', obj({ cwd: text, paths: text.array() }), text.nullable().array()),
+  'dialog:pickDirectory': local('pickDirectory', empty),
+  'clipboard:readText': local('clipboardReadText', empty),
+  'web:info': local('webInfo', empty),
+  'web:enroll': local('webEnroll', url),
+  'web:leave': local('webLeave', empty)
 }
 
-type Requests = typeof channels & {
-  'chat:pushInfo': { method: 'chatPushInfo'; input: undefined }
-  'chat:pushSet': { method: 'chatPushSet'; input: Input<'chatPushSet'> }
+const requests = {
+  ...channels,
+  'chat:pushInfo': command('chatPushInfo', empty, obj({ publicKey: text, enabled: bool })),
+  'chat:pushSet': command(
+    'chatPushSet',
+    z.object({ endpoint: text.optional(), keys: z.record(text, text).optional() }).nullable(),
+    empty
+  )
 }
 export type Channel = keyof typeof channels
-type Result<K extends keyof Requests> = Awaited<ReturnType<VideApi[Requests[K]['method']]>>
+type Requests = typeof requests
+type Payloads = { [K in keyof Requests]: ReturnType<Requests[K]['input']['parse']> }
+type Results = { [K in keyof Requests]: Output<Requests[K]['method']> }
 export type Handlers = {
-  [K in Channel]: (arg: Requests[K]['input'], client: string) => Result<K> | Promise<Result<K>>
+  [K in Channel]: (arg: Payloads[K], client: string) => Results[K] | Promise<Results[K]>
 }
-export type Invoke = <K extends keyof Requests>(channel: K, ...args: Requests[K]['input'] extends undefined
-  ? [arg?: undefined] : [arg: Requests[K]['input']]) => Promise<Result<K>>
+export type Invoke = <K extends keyof Requests>(
+  channel: K,
+  ...args: Payloads[K] extends undefined ? [arg?: undefined] : [arg: Payloads[K]]
+) => Promise<Results[K]>
 
-export interface Sends {
-  'pty:input': { agentId: string; data: string }
-  'pty:resize': { agentId: string; cols: number; rows: number }
-  'pty:view': { agentId: string | null; replay?: boolean }
+// Keep the parser and handler indexed by the same channel, including when
+// the channel name was received dynamically from Electron or WebRTC.
+const parsers: { [K in keyof Requests]: { input: Parser<Payloads[K]>; output: Parser<Results[K]> } } = requests
+export function parseInput<K extends Channel>(key: K, value: unknown): Payloads[K] {
+  return parsers[key].input.parse(value)
 }
+export function parseResult<K extends keyof Requests>(key: K, value: unknown): Results[K] {
+  return parsers[key].output.parse(value)
+}
+export function hasKey<T extends object>(map: T, key: unknown): key is keyof T {
+  return typeof key === 'string' && Object.hasOwn(map, key)
+}
+
+export const sends = {
+  'pty:input': obj({ agentId: text, data: text }),
+  'pty:resize': obj({ agentId: text, cols: z.int().positive(), rows: z.int().positive() }),
+  'pty:view': obj({ agentId: text.nullable(), replay: bool.optional() })
+}
+export type Sends = { [K in keyof typeof sends]: z.infer<(typeof sends)[K]> }
 export type Send = <K extends keyof Sends>(channel: K, arg: Sends[K]) => void
 type Events = {
   'script:prompt': 'onScriptPrompt'
@@ -110,4 +209,18 @@ type Events = {
   'state:changed': 'onStateChanged'
   'config:changed': 'onConfigChanged'
 }
-export type Subscribe = <K extends keyof Events>(channel: K, cb: (payload: Parameters<Input<Events[K]>>[0]) => void) => () => void
+type EventPayloads = { [K in keyof Events]: Parameters<Input<Events[K]>>[0] }
+export type Subscribe = <K extends keyof Events>(channel: K, cb: (payload: EventPayloads[K]) => void) => () => void
+export const remoteEvents: { [K in keyof Events]: z.ZodType<EventPayloads[K]> } = {
+  'script:prompt': obj({ id: text, card: schema.approval.optional() }),
+  'chat:changed': schema.update,
+  'browser:state': z.never(),
+  'browser:shortcut': z.never(),
+  'pty:data': obj({ agentId: text, data: z.union([text, z.instanceof(Uint8Array)]) }),
+  'pty:exit': obj({ agentId: text, exitCode: num, resumable: bool.optional() }),
+  'pty:title': obj({ agentId: text, title: text }),
+  'pty:state': obj({ agentId: text, state: schema.status, activity: text.nullable() }),
+  'pty:reply': obj({ agentId: text, text, at: num }),
+  'state:changed': z.null().transform(() => undefined),
+  'config:changed': z.null().transform(() => undefined)
+}

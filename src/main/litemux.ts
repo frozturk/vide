@@ -1,9 +1,23 @@
+import { z } from 'zod'
 import { spawn } from 'child_process'
 import { readFileSync } from 'fs'
 import { connect, type Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
 
-export type LitemuxSession = { name: string; pid: number; title: string; state: string; reply: string; replyAt: number }
+const sessions = z.array(
+  z.object({
+    name: z.string(),
+    pid: z.int(),
+    title: z.string(),
+    state: z.string(),
+    reply: z.string(),
+    replyAt: z.int()
+  })
+)
+export type LitemuxSession = z.infer<typeof sessions>[number]
+const serverInfo = z.object({ port: z.int().min(1).max(65535), token: z.string() })
+const response = z.object({ ok: z.boolean(), error: z.string().optional(), sessions: z.unknown().optional() })
+type Reply = z.infer<typeof response>
 
 export function encodeFrame(kind: 'I' | 'R', payload: Buffer): Buffer {
   const head = Buffer.alloc(5)
@@ -24,11 +38,11 @@ export function decodeFrames(buffer: Buffer): { frames: { kind: string; payload:
   return { frames, rest }
 }
 
-function open(info: string, req: object): Promise<{ conn: Socket; reply: any; rest: Buffer }> {
+function open(info: string, req: object): Promise<{ conn: Socket; reply: Reply; rest: Buffer }> {
   return new Promise((resolve, reject) => {
     let server: { port: number; token: string }
     try {
-      server = JSON.parse(readFileSync(info, 'utf8'))
+      server = serverInfo.parse(JSON.parse(readFileSync(info, 'utf8')))
     } catch (error) {
       reject(error)
       return
@@ -50,7 +64,12 @@ function open(info: string, req: object): Promise<{ conn: Socket; reply: any; re
       conn.off('data', onData)
       conn.off('error', fail)
       conn.off('close', onClose)
-      const reply = JSON.parse(buffer.subarray(0, end).toString())
+      let reply: Reply
+      try {
+        reply = response.parse(JSON.parse(buffer.subarray(0, end).toString()))
+      } catch {
+        return fail(new Error('Invalid litemux response'))
+      }
       if (!reply.ok) {
         conn.destroy()
         reject(new Error(reply.error ?? 'litemux request failed'))
@@ -66,26 +85,40 @@ function open(info: string, req: object): Promise<{ conn: Socket; reply: any; re
   })
 }
 
-export async function request(info: string, req: object): Promise<any> {
+export async function request(info: string, req: object): Promise<Reply> {
   const { conn, reply } = await open(info, req)
   conn.destroy()
   return reply
 }
 
 export async function listSessions(info: string): Promise<LitemuxSession[]> {
-  return (await request(info, { op: 'list' })).sessions
+  return sessions.parse((await request(info, { op: 'list' })).sessions)
 }
 
 export async function ensureServer(bin: string, info: string): Promise<void> {
-  if (await listSessions(info).then(() => true, () => false)) return
+  if (
+    await listSessions(info).then(
+      () => true,
+      () => false
+    )
+  )
+    return
   const child = spawn(bin, ['-S', info, 'server'], { detached: true, stdio: 'ignore', windowsHide: true })
   let failure: Error | undefined
-  child.on('error', (error) => { failure = error })
+  child.on('error', (error) => {
+    failure = error
+  })
   child.unref()
   for (let i = 0; i < 500; i++) {
     await new Promise((r) => setTimeout(r, 20))
     if (failure) throw new Error(`Could not start litemux (${bin}): ${failure.message}`)
-    if (await listSessions(info).then(() => true, () => false)) return
+    if (
+      await listSessions(info).then(
+        () => true,
+        () => false
+      )
+    )
+      return
   }
   throw new Error(`litemux server did not start (${bin})`)
 }

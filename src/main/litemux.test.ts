@@ -1,5 +1,9 @@
+import { createServer } from 'net'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { decodeFrames, encodeFrame } from './litemux'
+import { decodeFrames, encodeFrame, listSessions } from './litemux'
 
 describe('litemux frames', () => {
   it('encodes kind, big-endian length and payload', () => {
@@ -7,9 +11,41 @@ describe('litemux frames', () => {
   })
 
   it('decodes whole frames and keeps a partial tail for the next chunk', () => {
-    const data = Buffer.concat([Buffer.from([68, 0, 0, 0, 2]), Buffer.from('hi'), Buffer.from([88, 0, 0, 0, 1]), Buffer.from('3'), Buffer.from([68, 0, 0])])
+    const data = Buffer.concat([
+      Buffer.from([68, 0, 0, 0, 2]),
+      Buffer.from('hi'),
+      Buffer.from([88, 0, 0, 0, 1]),
+      Buffer.from('3'),
+      Buffer.from([68, 0, 0])
+    ])
     const { frames, rest } = decodeFrames(data)
-    expect(frames.map((f) => [f.kind, f.payload.toString()])).toEqual([['D', 'hi'], ['X', '3']])
+    expect(frames.map((f) => [f.kind, f.payload.toString()])).toEqual([
+      ['D', 'hi'],
+      ['X', '3']
+    ])
     expect([...rest]).toEqual([68, 0, 0])
   })
+})
+
+it('rejects malformed terminal server replies without crashing the client', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vide-litemux-'))
+  const info = join(dir, 'server.json')
+  const responses = [
+    'invalid',
+    JSON.stringify({ ok: true, sessions: [{ pid: 'wrong' }] }),
+    JSON.stringify({ ok: true, sessions: [] })
+  ]
+  const server = createServer((socket) => socket.once('data', () => socket.end(responses.shift() + '\n')))
+  try {
+    await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw new Error('Expected TCP address')
+    writeFileSync(info, JSON.stringify({ port: addr.port, token: 'test' }))
+    await expect(listSessions(info)).rejects.toThrow('Invalid litemux response')
+    await expect(listSessions(info)).rejects.toThrow()
+    await expect(listSessions(info)).resolves.toEqual([])
+  } finally {
+    server.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

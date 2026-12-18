@@ -58,15 +58,14 @@ separate. Both use the same [agent configuration and hook locations](workspaces.
 
 ## WebRTC verification
 
-Run the following from the repository root to pair two temporary Electron peers,
-transfer large text and binary messages, and reconnect with pinned keys. This uses
-the built sandbox preload and real WebRTC, including the configured STUN server.
+Run `npm run test:rtc` from the repository root. It builds Vide, pairs two
+temporary Electron peers, transfers large text and binary messages, and
+reconnects with pinned keys. A Chromium viewer then verifies the pairing UI,
+rejects a malformed reply, interrupts a pending request, reconnects without a
+second prompt, and disconnects when access is revoked.
 
-```sh
-npm run build
-npx esbuild scripts/rtc-smoke.ts --platform=node --external:electron --bundle --outfile=out/main/rtc-smoke.cjs
-npx electron out/main/rtc-smoke.cjs
-```
+The test uses the built sandbox preload, real WebRTC and the configured STUN
+server. Signaling runs on localhost with temporary identities and sample data.
 
 Run `npm test` in `relay/` to exercise local signaling and revocation with Miniflare.
 

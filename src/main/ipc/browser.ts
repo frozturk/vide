@@ -8,9 +8,6 @@ export function browserHandlers() {
     'browser:select': (p) => getBrowser().select(p.workspaceId, p.tabId),
     'browser:close': (p) => getBrowser().close(p.workspaceId, p.tabId),
     'browser:command': (p) => getBrowser().command(p.workspaceId, p.tabId, p.action, p.value),
-    'browser:layout': (p) => {
-      if (!(['x', 'y', 'width', 'height'] as const).every((key) => Number.isFinite(p[key]))) throw new Error('Invalid browser bounds')
-      getBrowser().setLayout(p)
-    }
+    'browser:layout': (layout) => getBrowser().setLayout(layout)
   } satisfies Partial<Handlers>
 }
