@@ -109,6 +109,7 @@ function tabs(scope: string, c: Conversation): WorkerTab[] {
 export class ChatService {
   private workerReads = new ChatReads()
   private chats = new Map<string, Conversation>()
+  private unreadable = new Set<string>()
   private closed = false
   private switching = new Set<string>()
 
@@ -123,7 +124,11 @@ export class ChatService {
   async restore(): Promise<void> {
     const { projects } = await this.workers.state()
     for (const scope of ['all', ...projects.map((p) => p.id)]) {
-      if (existsSync(join(this.directory, scope + '.json'))) await this.open(scope).catch(console.error)
+      if (existsSync(join(this.directory, scope + '.json')))
+        await this.open(scope).catch((error) => {
+          this.unreadable.add(scope)
+          console.error(error)
+        })
     }
   }
 
@@ -209,6 +214,7 @@ export class ChatService {
       queue: [],
       mcpIssues: new Map()
     }
+    this.unreadable.delete(scope)
     this.chats.set(scope, c)
     return c
   }
@@ -523,6 +529,19 @@ export class ChatService {
     })
     p.resolve(value)
     this.persist(scope, c)
+  }
+
+  // A registered checkout can only be offered as an orphan once both
+  // possible owners (project Chat and All projects) have been checked.
+  mayHaveWorker(workspaceId: string, projectId: string): boolean {
+    for (const scope of ['all', projectId]) {
+      if (
+        this.unreadable.has(scope) ||
+        this.chats.get(scope)?.history.jobs.some((job) => job.native && job.workspaceId === workspaceId)
+      )
+        return true
+    }
+    return false
   }
 
   workerTabs(): WorkerTab[] {

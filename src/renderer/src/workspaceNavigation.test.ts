@@ -485,6 +485,18 @@ it('re-reads a stale inventory when a local terminal opens while loading', async
   }
 })
 
+it.each(['servers', 'branches'] as const)('closes the %s menu before the terminal', (toolbarMenu) => {
+  useStore.setState({ toolbarMenu })
+  dispatch('close')
+  expect(useStore.getState()).toMatchObject({ toolbarMenu: null, selectedId: 'a-terminal' })
+})
+
+it('keeps global shortcuts available when the search terminal disappears', () => {
+  useStore.setState({ searchOpen: true, selectedId: null })
+  dispatch('palette')
+  expect(useStore.getState().dialog?.kind).toBe('palette')
+})
+
 it.each(['settings', 'palette', 'spawn'] as const)('protects the underlying terminal when closing %s', (kind) => {
   const terminalKill = vi.fn()
   const previous = window.vide

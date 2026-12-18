@@ -1,3 +1,4 @@
+import { reconcileDrafts } from './drafts'
 import { runtime } from './runtime'
 import './styles.css'
 import { createRoot } from 'react-dom/client'
@@ -118,6 +119,10 @@ async function refreshChatPending(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  // A reload starts with no in-memory composers. Report this before the
+  // first render so slow background restores cannot clear a new draft.
+  window.machines?.drafts(false)
+  useStore.subscribe(reconcileDrafts)
   syncViewport()
   const [config, recentDirs, persisted] = await initialSnapshot()
   useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })

@@ -19,6 +19,7 @@ import { parseReferences } from '../taskReferences'
 import { launchTerminal, requireProvider } from './terminals'
 import { checkoutMissing, duringCreation, inUse, samePath, withWorkspace } from './workspaceAccess'
 
+type Ownership = (id: string, projectId: string) => boolean
 type Busy = (id: string) => boolean
 const shell = () => getConfig().shell || defaultShell()
 
@@ -110,38 +111,38 @@ async function prepareWorkspace(
   })
 }
 
-function active(workspace: Workspace, hasWorker: Busy) {
+function active(workspace: Workspace, mayHaveWorker: Ownership) {
   return (
     workspace.kind === 'main' ||
     workspace.setupFailed ||
-    hasWorker(workspace.id) ||
+    mayHaveWorker(workspace.id, workspace.projectId) ||
     loadState().agents.some((a) => a.workspaceId === workspace.id)
   )
 }
 
-export async function listOrphans(cwd: string, hasWorker: Busy) {
+export async function listOrphans(cwd: string, mayHaveWorker: Ownership) {
   const paths = loadState()
-    .workspaces.filter((w) => active(w, hasWorker))
+    .workspaces.filter((w) => active(w, mayHaveWorker))
     .map((w) => w.path)
   return (await orphanWorktrees(cwd, paths)).filter((w) => !inUse(w.path))
 }
 
 // The dialog is a snapshot. Check Git and the current owners again after
 // every approval, while holding the same reservation used by adoption.
-async function checkOrphan(cwd: string, path: string, hasWorker: Busy) {
+async function checkOrphan(cwd: string, path: string, mayHaveWorker: Ownership) {
   const candidate = (await orphanWorktrees(cwd, [])).find((w) => samePath(w.path, path))
   const existing = registeredAt(path)
-  if (!candidate || (existing && active(existing, hasWorker)))
+  if (!candidate || (existing && active(existing, mayHaveWorker)))
     throw new Error('Worktree is already managed or is not a Vide worktree')
   return { candidate, existing }
 }
 
-export function adoptWorkspace(req: WorkspaceAdoptRequest, client: string, hasWorker: Busy) {
+export function adoptWorkspace(req: WorkspaceAdoptRequest, client: string, mayHaveWorker: Ownership) {
   return withWorkspace(req.path, async () => {
     requireProvider(req.kindId)
     const project = projectFor(req.projectId)
     if (!(await repoRoot(project.rootPath))) throw new Error('Worktrees require a Git repository')
-    const { candidate, existing } = await checkOrphan(project.rootPath, req.path, hasWorker)
+    const { candidate, existing } = await checkOrphan(project.rootPath, req.path, mayHaveWorker)
     const workspace: Workspace = existing ?? {
       ...candidate,
       id: randomUUID(),
@@ -171,12 +172,12 @@ function forget(workspace: Workspace) {
   removeBrowserWorkspace(workspace.id)
 }
 
-export function deleteOrphan(path: string, client: string, busy: Busy, hasWorker: Busy) {
+export function deleteOrphan(path: string, client: string, busy: Busy, mayHaveWorker: Ownership) {
   return withWorkspace(path, async () => {
     const root = await projectRootOf(path)
-    const before = await checkOrphan(root, path, hasWorker)
+    const before = await checkOrphan(root, path, mayHaveWorker)
     const unchanged = async () => {
-      const { existing, candidate } = await checkOrphan(root, path, hasWorker)
+      const { existing, candidate } = await checkOrphan(root, path, mayHaveWorker)
       if (before.existing !== existing || before.candidate.branch !== candidate.branch)
         throw new Error('Workspace changed during deletion')
       if (existing && busy(existing.id)) throw new Error('Stop the chat worker first')

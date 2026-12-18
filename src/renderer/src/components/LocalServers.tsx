@@ -2,7 +2,7 @@ import { runtime } from '../runtime'
 import { useEffect, useState } from 'react'
 import type { LocalServer } from '../../../shared/types'
 import { basename } from '../util'
-import { useStore } from '../store'
+import { useStore, useToolbarMenu } from '../store'
 
 function shortPath(p: string): string {
   return p.replace(/^\/Users\/[^/]+/, '~')
@@ -31,18 +31,11 @@ function duration(ms: number): string {
 }
 
 export function LocalServers(): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useToolbarMenu('servers')
   const [servers, setServers] = useState<LocalServer[]>([])
   const [terminated, setTerminated] = useState<Set<number>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const compact = useStore((s) => s.compact)
-
-  useEffect(() => {
-    useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, servers: open } }))
-    return () => {
-      useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, servers: false } }))
-    }
-  }, [open])
 
   const refresh = (): void => {
     window.vide

@@ -37,6 +37,9 @@ export function dismissInteraction(): boolean {
     case 'search':
       closeSearch()
       break
+    case 'menu':
+      useStore.setState({ toolbarMenu: null })
+      break
     case 'drawer':
       useStore.setState({ drawerOpen: false })
       break

@@ -1,11 +1,13 @@
+import { serverAbsent } from './terminalSessions'
 import { attach, listSessions, type Attached } from './litemux'
 
-// A lost socket only ends this subscription. Only an X frame or a
-// successful inventory read showing the process is gone ends the session.
+// A lost socket ends only this subscription. Confirm process or server
+// exit before telling clients that the session ended.
 export class TerminalAttachment {
   private socket?: Attached
   private timer?: ReturnType<typeof setTimeout>
   private delay = 100
+  private absent = false
   private closed = false
 
   constructor(
@@ -52,10 +54,17 @@ export class TerminalAttachment {
     try {
       const sessions = await listSessions(this.info)
       if (this.closed) return
+      this.absent = false
       if (!sessions.some((s) => s.name === this.name)) return this.events.exit(-1)
       await this.connect()
       if (!this.closed) this.events.connected(true)
-    } catch {
+    } catch (error) {
+      if (this.closed) return
+      // The server removes its connection file when the last shell exits.
+      // Verify absence twice, keeping timeouts and other errors retryable.
+      const absent = serverAbsent(error as NodeJS.ErrnoException)
+      if (absent && this.absent) return this.events.exit(-1)
+      this.absent = absent
       this.retry()
     }
   }
@@ -66,6 +75,15 @@ export class TerminalAttachment {
     this.socket?.detach()
     this.socket = undefined
   }
+  // Multi-step submissions must never continue on a replacement socket.
+  writer() {
+    const socket = this.socket
+    return (data: string) => {
+      if (!socket || socket !== this.socket) throw new Error('Terminal disconnected before submission')
+      socket.write(data)
+    }
+  }
+
   write(data: string) {
     this.socket?.write(data)
   }
