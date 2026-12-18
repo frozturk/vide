@@ -2,9 +2,10 @@
 
 # Web and mobile access
 
-Vide uses an HTTPS relay for all remote access. The desktop opens an outbound
-connection and can run local sessions even if the relay is offline. Keep the
-host computer awake with Vide running while you use it remotely.
+Vide connects desktops and browsers directly over encrypted WebRTC data channels.
+Keep the host awake with Vide running. Both devices need an active connection
+to the Cloudflare Worker for discovery, signaling and revocation. Local sessions
+keep running if the Worker goes offline.
 
 ## Enroll a desktop
 
@@ -13,15 +14,19 @@ host computer awake with Vide running while you use it remotely.
 3. Check the address in the browser that opens. Enter the eight-character code shown in Vide and the enrollment key. Each code works once and expires after five minutes or five incorrect attempts.
 4. Return to Vide. When the status reads **Connected**, other devices in the network appear in Settings. Access starts off for every device.
 
-Upgrading from a relay configured with `RELAY_TOKENS` starts with an empty registry.
-Create a new network, enroll each device again and review access on each host.
-Old keys, enrollments and grants do not carry over.
+**Upgrading to protocol 3** requires the new Worker, web app and desktop build.
+Enroll every device again and review access. Existing networks and enrollment
+keys still work. Remove obsolete device entries in the admin dashboard after
+checking their IDs.
 
 ## Connect another desktop
 
 Enroll both computers in the same network. On the computer hosting the sessions,
 open **Settings → Remote access**. Verify the other computer’s device ID against
 the ID shown in its settings, then enable **Allow** for that device.
+Open **Remote access** on both computers. Compare all eight digits and select
+**Codes match** on each computer only if they agree. If they differ, cancel
+and disable access. The **Connected · P2P** status means the session is ready.
 
 On the other desktop, choose a terminal or chat from the workspace sidebar.
 Select the computer name in the top bar to return to your own sessions.
@@ -35,6 +40,21 @@ processes and browser panes stay on their respective computers.
 2. Enter a device name and the enrollment key. Each browser profile enrolls as a viewer and shares no sessions of its own.
 3. On the host, compare the ID on the phone with the device in **Settings → Remote access**. Enable **Allow** for that device.
 4. Tap **Open** next to the computer on the relay home page.
+5. Compare the eight digits with the code shown in desktop Settings. Select **Codes match** on both devices only if they agree.
+
+### Direct connections
+
+Vide uses Cloudflare STUN to discover reachable addresses. A connection attempt
+times out after 15 seconds. Vide retries automatically and you can choose
+**Retry**. Some mobile, corporate and guest networks block direct connections.
+Try another network or put both devices on the same Wi-Fi. There is no TURN
+or WebSocket fallback.
+
+The first verification lasts up to five minutes. Each device remembers the
+other's public key and verifies it on subsequent connections. If a key changes,
+remove the affected device and enroll it again. Clearing browser storage can
+require a new enrollment. A browser keeps its non-exportable signing key in
+IndexedDB. The desktop keeps its private key with its encrypted enrollment.
 
 ## Access and revocation
 
@@ -54,9 +74,17 @@ Someone controlling an unlocked device could still use its active session.
 
 ## Cloudflare relay
 
-The [relay](../relay) is a Cloudflare Worker. Traffic is encrypted in transit
-and the relay can read it, including terminal input and output. Use an operator
-and domain you trust.
+The [Worker](../relay) handles enrollment, membership, access changes, WebRTC
+signaling and web app delivery. It sees device names, network addresses and
+connection timing. Terminal input and output, workspace inventories, chats and
+diffs travel directly between verified peers. Vide authenticates each channel
+by signing fresh challenges bound to both device IDs, signaling sessions and
+DTLS fingerprints. Perform the first code comparison on the devices themselves.
+
+The browser runs code served by this domain. A compromised web app could read
+data on the device before encryption. Use an operator and domain you trust.
+Desktop clients use bundled code. Optional web push notifications use the
+browser's push service separately.
 
 1. Install the [project dependencies](../README.md#build-from-source) in the repository root.
 2. Create the gitignored file `relay/.env` with `RELAY_DOMAIN=vide.example.com`, replacing the example with your domain.
@@ -106,7 +134,7 @@ credentials and network memberships intact.
 
 The registry uses one SQLite-backed Durable Object for network names and
 enrollment key hashes. Each network has its own Durable Object for device
-membership and live connections. Session traffic bypasses the registry.
+membership and live signaling connections. Session traffic bypasses both objects.
 
 ### Protocol compatibility
 

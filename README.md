@@ -44,7 +44,7 @@ On Windows, use <kbd>Ctrl</kbd> + <kbd>Shift</kbd> in place of <kbd>⌘</kbd>.
 
 ## Vide on multiple computers
 
-[Connect desktops through a relay](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Files and processes stay on the computer running the session.
+[Pair desktops over WebRTC](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Files and processes stay on the computer running the session.
 
 ## Vide on your phone
 
@@ -52,7 +52,7 @@ Open the workspace drawer to see who needs input, reply in the same terminal you
 
 ![Vide’s mobile web app showing the workspace drawer, a reply to Claude Code, and the Git diff for quick-search](docs/assets/mobile.png)
 
-Keep Vide running on your computer, [enroll your phone](docs/web-access.md#on-a-phone-or-another-computer) at the relay URL, then allow it in **Settings → Remote access**. Add the page to your home screen for full-screen use.
+Keep Vide running on your computer, [enroll your phone](docs/web-access.md#on-a-phone-or-another-computer) at the relay URL, then allow it in **Settings → Remote access** and compare the pairing code on both devices. Add the page to your home screen for full-screen use.
 
 ## Shortcuts
 

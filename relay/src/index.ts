@@ -1,3 +1,4 @@
+import { PROTOCOL, readSignal } from '../../src/shared/protocol'
 import { DurableObject } from 'cloudflare:workers'
 import { requireAdmin, type AccessConfig } from './access'
 import { Registry, digest, random, secret } from './registry'
@@ -15,7 +16,7 @@ interface Pending { device: Device; code: string; expires: number; attempts: num
 interface Host { id: string; name: string; session: string; allowed: string[]; protocol: string }
 const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 const HASH = /^[a-f0-9]{64}$/
-const COOKIE = '__Host-vide_client'
+const COOKIE = '__Host-vide_client_v3'
 const TTL = 300_000
 const cleanName = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 64) : ''
 const deny = (status = 401) => new Response('Access denied', { status })
@@ -26,7 +27,7 @@ const device = (env: Env, id: string) => env.INSTANCE.getByName('v2:device:' + i
 const network = (env: Env, id: string) => env.INSTANCE.getByName('v2:network:' + id)
 const registry = (env: Env) => env.REGISTRY.getByName('registry')
 const encoder = new TextEncoder()
-const decoder = new TextDecoder()
+
 
 function same(a: string, b: string) {
   return a.length === b.length && crypto.subtle.timingSafeEqual(encoder.encode(a), encoder.encode(b))
@@ -125,15 +126,20 @@ export class Instance extends DurableObject<Env> {
   private async publish() {
     const devices = await this.members()
     const active = this.ctx.getWebSockets('desktop').filter(ws => ws.readyState === WebSocket.OPEN)
-    const sessions = new Map<string, string>()
+    const sessions = new Map<string, Host>()
     for (const ws of active) {
       const h: Host = ws.deserializeAttachment()
-      sessions.set(h.id, h.session)
+      sessions.set(h.id, h)
     }
-    const peers = devices.map(d => ({ ...d, session: sessions.get(d.id) ?? '' }))
     for (const ws of active) {
       const h: Host = ws.deserializeAttachment()
-      ws.send(JSON.stringify({ t: 'peers', peers: peers.filter(d => d.id !== h.id) }))
+      if (h.protocol !== String(PROTOCOL)) { ws.close(4002, 'update Vide'); continue }
+      const peers = devices.filter(d => d.id !== h.id).map(d => ({
+        ...d, session: sessions.get(d.id)?.session ?? '',
+        invited: sessions.get(d.id)?.allowed.includes(h.id) ?? false,
+        granted: h.allowed.includes(d.id)
+      }))
+      ws.send(JSON.stringify({ t: 'peers', session: h.session, peers }))
     }
   }
 
@@ -148,6 +154,7 @@ export class Instance extends DurableObject<Env> {
     if (d.role === 'desktop') {
       if (url.pathname === '/api/status') return noContent()
       if (url.pathname !== '/host' || !upgrade) return deny()
+      if (url.searchParams.get('v') !== String(PROTOCOL)) return deny(409)
       this.disconnect(id, 1012)
       const session = crypto.randomUUID()
       const [client, server] = Object.values(new WebSocketPair())
@@ -171,10 +178,12 @@ export class Instance extends DurableObject<Env> {
     if (!h.allowed.includes(id)) return deny(403)
     if (path === 'ping' || !path) return new Response(null, { status: 204, headers: { 'x-vide-protocol': h.protocol } })
     if (path !== 'ws' || !upgrade) return deny()
+    if (url.searchParams.get('v') !== String(PROTOCOL) || h.protocol !== String(PROTOCOL)) return deny(409)
     const stream = crypto.randomUUID()
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server, ['device:' + id, 'target:' + target, 'viewer:' + stream])
     server.serializeAttachment({ viewer: id, target, stream, session: h.session })
+    server.send(JSON.stringify({ t: 'welcome', id, stream, session: h.session }))
     host.send(JSON.stringify({ t: 'open', id: stream, viewer: id }))
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -187,50 +196,43 @@ export class Instance extends DurableObject<Env> {
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void | Promise<void> {
     const info = ws.deserializeAttachment()
     if (!info || ws.readyState !== WebSocket.OPEN) return
-    if (info.viewer) {
-      const host = this.socket('session:' + info.session)
-      if (!host || !host.deserializeAttachment().allowed.includes(info.viewer)) return ws.close(4001, 'access revoked')
-      // A viewer can send requests to this one host, never publish a roster,
-      // grant access or participate as a desktop.
-      if (typeof message === 'string') host.send(JSON.stringify({ t: 'msg', id: info.stream, data: message }))
-      return
-    }
-    const h: Host = info
-    if (this.socket('host:' + h.id) !== ws) return
-    if (typeof message !== 'string') {
-      const bytes = new Uint8Array(message)
-      if (bytes[0] === 33) {
-        const target = this.socket('session:' + decoder.decode(bytes.subarray(1, 37)))
-        if (!target || target === ws || !h.allowed.includes(target.deserializeAttachment().id)) return
-        bytes.set(encoder.encode(h.session), 1)
-        return target.send(bytes)
-      }
-      return this.viewer(h, decoder.decode(bytes.subarray(0, 36)))?.send(bytes.subarray(36))
-    }
+    if (typeof message !== 'string' || message.length > 65536) return
     let msg
     try { msg = JSON.parse(message) } catch { return }
     if (!msg) return
+    const signal = msg.t === 'signal' && readSignal(msg.signal)
+    if (info.viewer) {
+      const host = this.socket('session:' + info.session)
+      if (!host || !host.deserializeAttachment().allowed.includes(info.viewer)) return ws.close(4001, 'access revoked')
+      if (signal && signal.kind !== 'offer') host.send(JSON.stringify({ t: 'signal', from: info.stream, signal }))
+      return
+    }
+    const h: Host = info
+    if (this.socket('host:' + h.id) !== ws || h.protocol !== String(PROTOCOL)) return
     if (msg.t === 'access' && Array.isArray(msg.ids)) {
-      h.allowed = msg.ids.filter(isId)
+      const allowed = msg.ids.filter(isId)
+      if (JSON.stringify(allowed) === JSON.stringify(h.allowed)) return
+      h.allowed = allowed
       ws.serializeAttachment(h)
       for (const client of this.ctx.getWebSockets('target:' + h.id)) {
         if (!h.allowed.includes(client.deserializeAttachment().viewer)) client.close(4001, 'access revoked')
       }
-      return
+      return this.publish()
     }
-    if (msg.t === 'peer') {
-      if (typeof msg.to !== 'string' || msg.to.length !== 36 || msg.to === h.session) return
-      const target = this.socket('session:' + msg.to)
-      if (!target) return
+    if (msg.t === 'close' && typeof msg.id === 'string') return this.viewer(h, msg.id)?.close(4001, 'closed')
+    if (!signal || typeof msg.to !== 'string' || !/^[a-f0-9-]{36}$/.test(msg.to)) return
+    const target = this.socket('session:' + msg.to)
+    if (target) {
       const dest: Host = target.deserializeAttachment()
-      const type = msg.body?.t
-      const permitted = type === 'invoke' || type === 'send' ? dest.allowed.includes(h.id)
-        : type === 'revoked' || h.allowed.includes(dest.id)
-      if (permitted) target.send(JSON.stringify({ t: 'peer', from: h.session, body: msg.body }))
-      return
+      if (target === ws || !(h.allowed.includes(dest.id) || dest.allowed.includes(h.id))) return
+      if ((signal.kind === 'offer' && h.id > dest.id) || (signal.kind === 'answer' && h.id < dest.id)) return
+      target.send(JSON.stringify({ t: 'signal', from: h.session, signal }))
+    } else {
+      const viewer = this.viewer(h, msg.to)
+      if (viewer && h.allowed.includes(viewer.deserializeAttachment().viewer) && signal.kind !== 'answer') {
+        viewer.send(JSON.stringify({ t: 'signal', from: h.session, signal }))
+      }
     }
-    if (msg.t === 'msg') return this.viewer(h, msg.id)?.send(msg.data)
-    if (msg.t === 'close') return this.viewer(h, msg.id)?.close(4001, 'closed')
   }
 
   async webSocketClose(ws: WebSocket) {
@@ -341,7 +343,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
   if (path === '/api/leave' ? !post : req.method !== 'GET') return deny(405)
   const auth = req.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{32})\.([a-f0-9]{64})$/)
-  const viewer = req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-vide_client=([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/)
+  const viewer = req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-vide_client_v3=([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/)
   if (!auth && (post || app?.[2] === 'ws') && !browser) return deny(403)
   const credentials = auth ?? viewer
   const locked = () => app && !app[2] ? Response.redirect(url.origin + '/', 302) : deny()
