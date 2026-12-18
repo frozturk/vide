@@ -1,3 +1,4 @@
+import { runtime } from './runtime'
 import { create } from 'zustand'
 import type { Agent, AgentStatus, BrowserTab, Config, Project, RecentDir, Workspace } from '../../shared/types'
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_WIDTH } from '../../shared/layout'
@@ -49,7 +50,6 @@ export interface VideStore {
   paletteOpen: boolean
   searchOpen: boolean
   searchSeq: number
-  isWeb: boolean
   compact: boolean
   drawerOpen: boolean
   connection: 'online' | 'reconnecting'
@@ -61,7 +61,7 @@ const compactQuery = window.matchMedia('(max-width: 768px)')
 export const useStore = create<VideStore>(() => ({
   machines: [],
   expandedMachines: [],
-  machineActive: !window.machines || window.machines.current === 'local',
+  machineActive: !runtime.remoteDesktop,
   browserMenus: {},
   browserTabs: [],
   browserOpen: false,
@@ -96,7 +96,6 @@ export const useStore = create<VideStore>(() => ({
   paletteOpen: false,
   searchOpen: false,
   searchSeq: 0,
-  isWeb: false,
   compact: compactQuery.matches,
   drawerOpen: false,
   connection: 'online',

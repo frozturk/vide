@@ -1,3 +1,4 @@
+import { runtime } from '../runtime'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WorkerPane } from './WorkerPane'
 import { openChat, selectWorker, syncState, openAddTerminalDialog, openSpawnDialog, requestClose, selectAgent, spawnInDir } from '../actions'
@@ -80,7 +81,7 @@ export function TerminalPane(): React.JSX.Element {
 
 function TerminalHost({ id, visible }: { id: string; visible: boolean }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  const mount = useStore((s) => !window.machines || window.machines.current === 'local' ||
+  const mount = useStore((s) => !runtime.remoteDesktop ||
     (visible && s.machineActive && s.connection === 'online' && !s.chatScope))
   useLayoutEffect(() => { if (ref.current && mount) attachTerminal(id, ref.current) }, [id, mount])
   return <div ref={ref} className="absolute inset-0" style={{ display: visible ? 'block' : 'none' }} />
@@ -89,11 +90,10 @@ function TerminalHost({ id, visible }: { id: string; visible: boolean }): React.
 export function EmptyState(): React.JSX.Element {
   const config = useStore((s) => s.config)
   const recentDirs = useStore((s) => s.recentDirs)
-  const isWeb = useStore((s) => s.isWeb)
   const compact = useStore((s) => s.compact)
   const kinds = config?.agentKinds.filter((k) => k.command) ?? []
   const launch = (kindId: string): void => {
-    if (isWeb) return openSpawnDialog()
+    if (!runtime.canPickDirectory) return openSpawnDialog()
     void window.vide.pickDirectory().then((dir) => { if (dir) void spawnInDir(dir, kindId) })
   }
   return <div className="flex h-full items-center justify-center overflow-clip [container-type:size]">

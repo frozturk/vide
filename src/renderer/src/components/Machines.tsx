@@ -1,10 +1,11 @@
+import { runtime } from '../runtime'
 import type { ReactNode } from 'react'
 import type { Destination, Machine } from '../../../shared/machines'
 import { useStore } from '../store'
 import { navigableMachines } from '../workspaceNavigation'
 import { StatusMark } from './StatusMark'
 
-const current = window.machines?.current ?? 'local'
+const current = runtime.machine
 
 function select(target: Destination): void {
   if (!useStore.getState().machineActive) return

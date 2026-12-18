@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { runtime } from '../runtime'
+import { WorkspaceGit } from './WorkspaceGit'
 import { selectedAgent, selectedProject, selectedWorkspace, useStore } from '../store'
 import { basename } from '../util'
 import { AgentIcon } from './AgentIcon'
@@ -9,7 +10,6 @@ import { MachineBadge } from './Machines'
 import { selectNextAttentionTerminal, setDiffFullFile, toggleOverlay } from '../actions'
 import { activityLabel } from '../activity'
 import logoWhite from '../assets/v-white.svg'
-import type { GitSummary } from '../../../shared/types'
 import { TOOLBAR_HEIGHT } from '../../../shared/layout'
 import { shortcutLabel } from '../../../shared/platform-shortcuts'
 
@@ -20,8 +20,7 @@ export function TopBar(): React.JSX.Element {
   const config = useStore((s) => s.config)
   const title = useStore((s) => (agent ? s.titles[agent.id] ?? null : null))
   const overlay = useStore((s) => s.overlay)
-  const isWeb = useStore((s) => s.isWeb)
-  const nativeWindow = !isWeb || !!window.machines
+  const nativeWindow = runtime.nativeWindow
   const machineActive = useStore((s) => s.machineActive)
   const active = useStore((s) => s.connection === 'online') && machineActive
   const compact = useStore((s) => s.compact)
@@ -31,71 +30,6 @@ export function TopBar(): React.JSX.Element {
   const fullFile = useStore((s) => s.diffFullFile)
   const others = useStore((s) => s.agents.filter((a) => a.id !== s.selectedId && ((s.statuses[a.id] ?? 'idle') !== 'idle' || s.unread[a.id])).length)
   const agentCount = useStore((s) => s.agents.length)
-  const [summary, setSummary] = useState<GitSummary | null>(null)
-  const [branchesOpen, setBranchesOpen] = useState(false)
-  const [branches, setBranches] = useState<string[]>([])
-  const [branchError, setBranchError] = useState<string | null>(null)
-
-  useEffect(() => {
-    useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, branches: branchesOpen } }))
-    return () => { useStore.setState((s) => ({ browserMenus: { ...s.browserMenus, branches: false } })) }
-  }, [branchesOpen])
-
-  const cwd = active ? workspace?.path ?? null : null
-
-  useEffect(() => {
-    setBranchesOpen(false)
-    setBranchError(null)
-    if (!cwd) {
-      setSummary(null)
-      return
-    }
-    let cancelled = false
-    const fetch = (): void => {
-      window.vide
-        .gitSummary(cwd)
-        .then((s) => {
-          if (!cancelled) setSummary(s)
-        })
-        .catch(() => {})
-    }
-    fetch()
-    const timer = setInterval(fetch, 3000)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [cwd])
-
-  const openBranches = (): void => {
-    if (!cwd || workspace?.kind !== 'main') return
-    if (branchesOpen) {
-      setBranchesOpen(false)
-      return
-    }
-    setBranchError(null)
-    window.vide
-      .gitBranches(cwd)
-      .then(setBranches)
-      .catch(() => setBranches([]))
-    setBranchesOpen(true)
-  }
-
-  const selectBranch = async (branch: string): Promise<void> => {
-    if (!cwd || workspace?.kind !== 'main' || branch === summary?.branch) {
-      setBranchesOpen(false)
-      return
-    }
-    const res = await window.vide.gitCheckout(cwd, branch)
-    if (res.ok) {
-      setBranchesOpen(false)
-      setBranchError(null)
-      window.vide.gitSummary(cwd).then(setSummary).catch(() => {})
-    } else {
-      setBranchError(res.error ?? 'checkout failed')
-    }
-  }
-
   const kind = agent ? config?.agentKinds.find((k) => k.id === agent.kindId) ?? null : null
 
   return (
@@ -154,79 +88,7 @@ export function TopBar(): React.JSX.Element {
             )}
             {agent && !compact && <><span className="shrink-0 text-xs text-zinc-500 leading-none">·</span><span className="shrink-0 truncate text-xs text-zinc-400 leading-none">{title ?? agent.sessionName}</span></>}
 
-            {summary?.branch && !compact && (
-              <div
-                className="relative shrink-0"
-                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-              >
-                <button
-                  onClick={openBranches}
-                  className={`flex items-center gap-1 rounded px-1 py-0.5 text-xs text-zinc-400 leading-none transition ${workspace.kind === 'main' ? 'hover:bg-zinc-800 hover:text-zinc-200' : ''}`}
-                  title={workspace.kind === 'main' ? 'Switch branch' : 'Workspace branch'}
-                >
-                  <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor">
-                    <path d="M11.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5zm-2.25.75a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 9.5 3.25zM4.25 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5zM2 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 2 3.25z" />
-                  </svg>
-                  {summary.branch}
-                  {workspace.kind === 'main' && <span className="text-zinc-600">▾</span>}
-                </button>
-                {branchesOpen && (
-                  <>
-                    <div className="fixed inset-0 z-30" onClick={() => setBranchesOpen(false)} />
-                    <div className="absolute left-0 top-full z-40 mt-1 max-h-72 min-w-44 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-lg">
-                      {branches.length === 0 && (
-                        <div className="px-2 py-1 text-xs text-zinc-600">no branches</div>
-                      )}
-                      {branches.map((b) => (
-                        <button
-                          key={b}
-                          onClick={() => void selectBranch(b)}
-                          className={`flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs transition hover:bg-zinc-800 ${
-                            b === summary.branch ? 'text-emerald-400' : 'text-zinc-300'
-                          }`}
-                        >
-                          <span className="w-3 shrink-0 text-center">
-                            {b === summary.branch ? '✓' : ''}
-                          </span>
-                          <span className="truncate">{b}</span>
-                        </button>
-                      ))}
-                      {branchError && (
-                        <div className="border-t border-zinc-800 px-2 py-1 text-[11px] text-red-400">
-                          {branchError}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-            {!compact && summary && (summary.ahead > 0) && (
-              <span className="shrink-0 rounded bg-emerald-950/50 px-1.5 py-0.5 text-[11px] leading-none text-emerald-400">
-                ↑{summary.ahead}
-              </span>
-            )}
-            {!compact && summary && (summary.behind > 0) && (
-              <span className="shrink-0 rounded bg-amber-950/50 px-1.5 py-0.5 text-[11px] leading-none text-amber-400">
-                ↓{summary.behind}
-              </span>
-            )}
-
-            {!compact && summary && (summary.modified > 0 || summary.staged > 0 || summary.untracked > 0) && (
-              <span className="flex shrink-0 items-center gap-1.5 leading-none">
-                {summary.staged > 0 && (
-                  <span className="text-[11px] leading-none text-emerald-400">+{summary.staged}</span>
-                )}
-                {summary.modified > 0 && (
-                  <span className="text-[11px] leading-none text-amber-400">~{summary.modified}</span>
-                )}
-                {summary.untracked > 0 && (
-                  <span className="text-[11px] leading-none text-blue-400">?{summary.untracked}</span>
-                )}
-              </span>
-            )}
-
+            {active && !compact && <WorkspaceGit key={workspace.id} workspace={workspace} />}
             {workspace.kind === 'worktree' && !compact && (
               <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] leading-none text-zinc-400">
                 {basename(workspace.path)}
@@ -243,7 +105,7 @@ export function TopBar(): React.JSX.Element {
 
       <div className={`flex shrink-0 items-center h-full ${compact ? 'gap-0.5 pr-1.5' : 'gap-1 pr-3'}`} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
         <ChatButton />
-        {isWeb && overlay === 'diff' && (
+        {!runtime.local && overlay === 'diff' && (
           <div role="group" aria-label="Diff view" className="mr-1 flex shrink-0 rounded-lg bg-zinc-950 p-0.5 ring-1 ring-zinc-800">
             {([['Changes', false], ['Full file', true]] as const).map(([label, full]) => (
               <button
@@ -257,7 +119,7 @@ export function TopBar(): React.JSX.Element {
             ))}
           </div>
         )}
-        {isWeb && agentCount > 1 && (
+        {!runtime.local && agentCount > 1 && (
           <button
             onClick={selectNextAttentionTerminal}
             aria-label={`Next agent (${others} active)`}
@@ -282,7 +144,7 @@ export function TopBar(): React.JSX.Element {
                 <path d="M4 3v2M4 2v2M3 4h2M11 11v2M11 10v2M10 12h2" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
               </svg>
             </button>
-            {!isWeb && <button
+            {runtime.canOpenIde && <button
               onClick={() => void window.vide.openInIde(workspace.path).catch((error) => alert(`Could not open VS Code: ${error instanceof Error ? error.message : String(error)}`))}
               className="flex items-center gap-1.5 rounded-md h-6 px-2 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200"
               title="Open in IDE"
@@ -294,7 +156,7 @@ export function TopBar(): React.JSX.Element {
             </button>}
           </>
         )}
-        {!isWeb && workspace && <button title={`Browser (${shortcutLabel('B')})`} aria-label="Toggle browser" className="rounded px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800" onClick={() => useStore.setState((s) => ({ browserOpen: !s.browserOpen }))}>Browser</button>}
+        {runtime.canBrowseWorkspace && workspace && <button title={`Browser (${shortcutLabel('B')})`} aria-label="Toggle browser" className="rounded px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800" onClick={() => useStore.setState((s) => ({ browserOpen: !s.browserOpen }))}>Browser</button>}
         <LocalServers />
       </div>
     </div>

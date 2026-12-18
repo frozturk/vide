@@ -1,3 +1,4 @@
+import { runtime } from './runtime'
 import type { BrowserShortcut } from '../../shared/browser-shortcuts'
 import type { ChordId } from '../../shared/chords'
 import { isMacPlatform, keyInput, matchAppBrowserShortcut, matchAppChord } from '../../shared/platform-shortcuts'
@@ -55,7 +56,7 @@ export function dispatch(chord: ChordId | BrowserShortcut): void {
       void requestClose()
       break
     case 'browser':
-      if (!s.isWeb && s.selectedWorkspaceId) useStore.setState({ browserOpen: !s.browserOpen })
+      if (runtime.canBrowseWorkspace && s.selectedWorkspaceId) useStore.setState({ browserOpen: !s.browserOpen })
       break
     case 'diff':
       toggleOverlay('diff')
@@ -76,7 +77,7 @@ export function dispatch(chord: ChordId | BrowserShortcut): void {
       void reloadConfig()
       break
     case 'open-config':
-      void window.vide.configOpen()
+      if (runtime.local) void window.vide.configOpen()
       break
   }
 }

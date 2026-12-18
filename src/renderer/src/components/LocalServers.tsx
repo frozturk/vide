@@ -1,3 +1,4 @@
+import { runtime } from '../runtime'
 import { useEffect, useState } from 'react'
 import type { LocalServer } from '../../../shared/types'
 import { basename } from '../util'
@@ -34,7 +35,6 @@ export function LocalServers(): React.JSX.Element {
   const [servers, setServers] = useState<LocalServer[]>([])
   const [terminated, setTerminated] = useState<Set<number>>(new Set())
   const [error, setError] = useState<string | null>(null)
-  const isWeb = useStore((s) => s.isWeb)
   const compact = useStore((s) => s.compact)
 
   useEffect(() => {
@@ -100,7 +100,7 @@ export function LocalServers(): React.JSX.Element {
                     {[...new Set(s.ports.map((p) => p.port))].map((port) => (
                       <button
                         key={port}
-                        disabled={isWeb || !useStore.getState().selectedWorkspaceId}
+                        disabled={!runtime.canBrowseWorkspace || !useStore.getState().selectedWorkspaceId}
                         onClick={() => {
                           const workspaceId = useStore.getState().selectedWorkspaceId
                           if (!workspaceId) return

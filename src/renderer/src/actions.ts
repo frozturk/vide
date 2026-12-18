@@ -1,3 +1,4 @@
+import { runtime } from './runtime'
 import type { Agent, AgentStatus, SessionAgent, SpawnRequest } from '../../shared/types'
 import { useStore } from './store'
 import { switchQueue, terminalNavigation, workspaceNavigation, workspaceTerminals } from './workspaceNavigation'
@@ -217,7 +218,7 @@ export function showInterrupted(agentId: string): void {
 
 export async function restoreAgent(saved: SessionAgent, select = true): Promise<void> {
   // Remote inventory is metadata. Attach the PTY only when selected.
-  if (window.machines && window.machines.current !== 'local') {
+  if (runtime.remoteDesktop) {
     const s = useStore.getState()
     const workspace = s.workspaces.find((w) => w.id === saved.workspaceId)
     if (!workspace) return

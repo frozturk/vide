@@ -1,3 +1,4 @@
+import { runtime } from '../runtime'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSnapshot } from '../../../shared/types'
 import { useStore } from '../store'
@@ -9,7 +10,6 @@ const empty: BrowserSnapshot = { tabs: [], active: {} }
 
 export function BrowserPane(): React.JSX.Element | null {
   const workspaceId = useStore((s) => s.selectedWorkspaceId)
-  const isWeb = useStore((s) => s.isWeb)
   const open = useStore((s) => s.machineActive && s.browserOpen && !s.chatScope)
   const fraction = useStore((s) => s.browserFraction)
   const obscured = useStore((s) => !!s.dialog || s.settingsOpen || s.paletteOpen || s.overlay !== 'none' || s.drawerOpen || s.panel !== 'closed' || Object.values(s.browserMenus).some(Boolean))
@@ -22,23 +22,23 @@ export function BrowserPane(): React.JSX.Element | null {
   const viewport = useRef<HTMLDivElement>(null)
   const tabs = snapshot.tabs.filter((t) => t.workspaceId === workspaceId)
   const active = tabs.find((t) => t.id === snapshot.active[workspaceId ?? ''])
-  const visible = !isWeb && open && !!workspaceId
+  const visible = runtime.canBrowseWorkspace && open && !!workspaceId
   const run = (operation: Promise<unknown>): void => { setError(null); void operation.catch((err) => setError(String(err.message ?? err))) }
 
   useEffect(() => {
-    if (isWeb) return
+    if (!runtime.canBrowseWorkspace) return
     const receive = (state: BrowserSnapshot): void => { setSnapshot(state); useStore.setState({ browserTabs: state.tabs }) }
     const off = window.vide.onBrowserState(receive)
     const keys = window.vide.onBrowserShortcut(dispatch)
     void window.vide.browserSnapshot().then(receive).catch((err) => setError(String(err)))
     return () => { off(); keys() }
-  }, [isWeb])
+  }, [])
   useEffect(() => { setAddress(null); setError(null) }, [active?.id, workspaceId])
   useLayoutEffect(() => {
     activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [visible, active?.id, active?.title, tabs.length, fraction])
   useEffect(() => {
-    if (isWeb) return
+    if (!runtime.canBrowseWorkspace) return
     const update = (): void => {
       const rect = viewport.current?.getBoundingClientRect()
       void window.vide.browserLayout({ workspaceId, visible: visible && !obscured && !dragging && !!active && !active.error, x: rect?.x ?? 0, y: rect?.y ?? 0, width: rect?.width ?? 1, height: rect?.height ?? 1 }).catch(() => {})
@@ -48,7 +48,7 @@ export function BrowserPane(): React.JSX.Element | null {
     if (viewport.current) observer.observe(viewport.current)
     window.addEventListener('resize', update)
     return () => { observer.disconnect(); window.removeEventListener('resize', update) }
-  }, [isWeb, workspaceId, visible, obscured, dragging, active?.id, active?.error, fraction])
+  }, [workspaceId, visible, obscured, dragging, active?.id, active?.error, fraction])
 
   useEffect(() => {
     if (!visible || !workspaceId) return
