@@ -1,11 +1,6 @@
-import { statSync } from 'fs'
-import { isAbsolute, join } from 'path'
-import { app } from 'electron'
-import { codex, taskLaunch } from './agentCommands'
-import { shellArgv } from './platform'
-import type { AgentKind, SessionAgent } from '../shared/types'
+import { codex } from './agentCommands'
+import type { SessionAgent } from '../shared/types'
 import {
-  isUUID,
   claudeTranscriptHint,
   conversationId,
   forgetConversation,
@@ -15,31 +10,19 @@ import {
 } from './resume'
 import { readClaudeHistory } from './chatClaude'
 import { TerminalAttachment } from './terminalAttachment'
-import { ensureServer, listSessions, request, type LitemuxSession } from './litemux'
-import { runtimeStateFile, sessionPrefix } from './runtime'
+import { ensureServer, listSessions, request } from './litemux'
+import { launch, litemuxInfo, nativeBinary, sessionName, sessionExists, serverAbsent } from './terminalSessions'
+export {
+  canResume,
+  nativeBinary,
+  inspectSessions,
+  reapOrphanSessions,
+  sessionName,
+  resumeConversations
+} from './terminalSessions'
 import { broadcast, DESKTOP, post } from './clients'
-import { parseState, replyText, stateAfterInput, type Reply } from './agentHooks'
-
-function buildEnv(): Record<string, string> {
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } as Record<string, string>
-  delete env.ELECTRON_RUN_AS_NODE
-  const locale = env.LC_ALL || env.LC_CTYPE || env.LANG
-  if (!locale || !/utf-?8/i.test(locale)) {
-    env.LANG = 'en_US.UTF-8'
-    env.LC_CTYPE = 'en_US.UTF-8'
-  }
-  return env
-}
-
-export function nativeBinary(tool: 'litemux' | 'session-hook'): string {
-  const bin = tool === 'litemux' ? tool : 'vide-session-hook'
-  const name = process.platform === 'win32' ? `${bin}.exe` : bin
-  return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), tool, 'target', 'release', name)
-}
-
-function litemuxInfo(): string {
-  return runtimeStateFile(join(app.getPath('userData'), 'litemux'))
-}
+import { lastStates, lastTitles, lastReplies, startPolling } from './terminalMetadata'
+import { parseState, stateAfterInput } from './agentHooks'
 
 export function terminalReadTarget(agent: SessionAgent) {
   const threadId = ['codex', 'claude'].includes(agent.kindId) ? conversationId(litemuxInfo(), agent.id) : null
@@ -48,13 +31,6 @@ export function terminalReadTarget(agent: SessionAgent) {
 
 export function readClaudeTerminal(agent: SessionAgent, id: string, cursor: string | undefined, signal: AbortSignal) {
   return readClaudeHistory(agent.cwd, id, cursor, signal, claudeTranscriptHint(litemuxInfo(), agent.id))
-}
-
-const INHERITED_SESSION_VAR =
-  /^(VIDE_RESUME_FILE|VIDE_AGENT_KIND|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_SESSION|SESSION_\w+|MESSAGING_\w+))$/
-
-function sessionEnv(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !INHERITED_SESSION_VAR.test(key)))
 }
 
 interface Entry {
@@ -85,77 +61,6 @@ export function beginShutdown(): void {
 
 function entryOf(clientId: string, agentId: string): Entry | undefined {
   return ptys.get(agentId)?.get(clientId)
-}
-
-export function sessionName(agentId: string): string {
-  return sessionPrefix() + agentId
-}
-
-export async function inspectSessions() {
-  const sessions = await listSessions(litemuxInfo()).catch((error) => {
-    if (serverAbsent(error)) return []
-    throw error
-  })
-  const prefix = sessionPrefix()
-  const owned = sessions.filter((s) => s.name.startsWith(prefix))
-  if (owned.some((s) => !isUUID(s.name.slice(prefix.length)))) {
-    throw new Error(
-      'Older Vide terminals are still running. Open the previous version, close its terminal tabs, then relaunch this version.'
-    )
-  }
-  return new Set(owned.map((s) => s.name))
-}
-
-async function launch(
-  name: string,
-  cwd: string,
-  shell: string,
-  command: string,
-  capture: Record<string, string>,
-  prompt?: string
-): Promise<void> {
-  const env = { ...sessionEnv(buildEnv()), ...capture }
-  const task = prompt ? taskLaunch(command, prompt) : undefined
-  if (task) Object.assign(env, task.env)
-  const argv = task?.argv ?? shellArgv(shell, command)
-  await request(litemuxInfo(), { op: 'spawn', name, cwd, argv, env, cols: 80, rows: 24 })
-}
-
-export function canResume(agentId: string, kind: AgentKind): boolean {
-  return Boolean(resumeCommand(litemuxInfo(), agentId, kind))
-}
-
-// Run once before clients connect. Renderer reloads and web reconnects must
-// only attach, never spawn a second copy of an agent.
-export async function resumeConversations(saved: SessionAgent[], kinds: AgentKind[], shell: string): Promise<void> {
-  const pending = saved.flatMap((agent) => {
-    const kind = kinds.find((k) => k.id === agent.kindId)
-    if (!kind || !agent.cwd || !isAbsolute(agent.cwd)) return []
-    const command = resumeCommand(litemuxInfo(), agent.id, kind)
-    if (!command) return []
-    // portable-pty falls back to the home directory for a missing cwd.
-    // Wait for the original workspace to be available instead.
-    try {
-      return statSync(agent.cwd).isDirectory() ? [{ agent, kind, command }] : []
-    } catch {
-      return []
-    }
-  })
-  if (!pending.length) return
-  await ensureServer(nativeBinary('litemux'), litemuxInfo())
-  // A spawn with a duplicate name replaces the live terminal. Never treat a
-  // failed list request as an empty server.
-  const live = new Set((await listSessions(litemuxInfo())).map((s) => s.name))
-  for (const { agent, kind, command } of pending) {
-    const name = sessionName(agent.id)
-    if (live.has(name)) continue
-    try {
-      await launch(name, agent.cwd, shell, command, resumeEnv(litemuxInfo(), agent.id, kind.id, kind.command))
-      live.add(name)
-    } catch (error) {
-      console.error('[vide/resume] Could not restart', name, error)
-    }
-  }
 }
 
 export async function spawnPty(
@@ -212,7 +117,7 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
     await p.connect()
   } catch (error) {
     if (!entry.alive) return
-    if (serverAbsent(error as NodeJS.ErrnoException) || (error as Error).message === 'no such session') {
+    if (serverAbsent(error as NodeJS.ErrnoException) || (error as NodeJS.ErrnoException).code === 'SESSION_MISSING') {
       detachFrom(agentId, clientId)
       throw error
     }
@@ -265,29 +170,15 @@ export function syncPtyMetadata(clientId: string): void {
 
 export async function attachPty(clientId: string, agentId: string, kindId: string): Promise<boolean> {
   const name = sessionName(agentId)
-  if (!(await sessionExists(name))) return false
-  const existing = entryOf(clientId, agentId)
-  if (existing && !existing.exit) return true
-  if (clientId === DESKTOP || views.get(clientId) === agentId) await attachInternal(clientId, agentId, name, kindId)
-  return true
-}
-
-function serverAbsent(error: NodeJS.ErrnoException): boolean {
-  return error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
-}
-
-// A transient timeout must not be interpreted as a missing shell.
-async function sessionExists(name: string): Promise<boolean> {
+  if (clientId !== DESKTOP && views.get(clientId) !== agentId) return false
   try {
-    return (await listSessions(litemuxInfo())).some((s) => s.name === name)
+    await attachInternal(clientId, agentId, name, kindId)
+    return true
   } catch (error) {
-    if (serverAbsent(error as NodeJS.ErrnoException)) return false
+    const err = error as NodeJS.ErrnoException
+    if (serverAbsent(err) || err.code === 'SESSION_MISSING') return false
     throw error
   }
-}
-
-function litemuxSessions(): Promise<LitemuxSession[]> {
-  return listSessions(litemuxInfo()).catch(() => [])
 }
 
 export function writePty(clientId: string, agentId: string, data: string): void {
@@ -295,7 +186,7 @@ export function writePty(clientId: string, agentId: string, data: string): void 
   if (transfer?.closing) return
   if (transfer) transfer.edited = true
   const e = entryOf(clientId, agentId)
-  if (!e || !e.alive || e.exit) return
+  if (!e || !e.alive || e.exit || !e.p.connected) return
   e.p.write(data)
   const next = stateAfterInput(lastStates.get(agentId), data, e.kindId)
   if (next) {
@@ -455,63 +346,8 @@ export function liveCount(): number {
   return n
 }
 
-export async function reapOrphanSessions(live: Set<string>, keepNames: Set<string>): Promise<void> {
-  for (const name of live) {
-    if (keepNames.has(name)) continue
-    await request(litemuxInfo(), { op: 'kill', name }).catch(() => {})
-    console.log('[vide/reap] killed orphan session:', name)
-  }
-}
-
-let titleTimer: ReturnType<typeof setInterval> | null = null
-const lastTitles = new Map<string, string>()
-const lastStates = new Map<string, string>()
-const lastReplies = new Map<string, Reply>()
-
-type SaveTitles = (titles: ReadonlyMap<string, string>) => void
-
-export function startTitlePoller(save: SaveTitles): void {
-  if (titleTimer) return
-  titleTimer = setInterval(
-    () => void pollTitles(save).catch((error) => console.error('Title update failed', error)),
-    1000
-  )
-}
-
-async function pollTitles(save: SaveTitles): Promise<void> {
-  const updates = new Map<string, string>()
-  if (!ptys.size) return
-  const sessions = new Map((await litemuxSessions()).map((s) => [s.name, s]))
-  for (const [agentId, clients] of ptys) {
-    const entry = [...clients.values()].find((e) => !e.exit)
-    const session = entry && sessions.get(entry.sessionName)
-    if (!session) continue
-    const text = session.replyAt > (lastReplies.get(agentId)?.at ?? 0) ? replyText(session.reply) : null
-    if (text) {
-      const reply = { text, at: session.replyAt }
-      lastReplies.set(agentId, reply)
-      broadcast('pty:reply', { agentId, ...reply })
-    }
-    const state = parseState(session.state, entry.kindId)
-    if (state && lastStates.get(agentId) !== session.state) {
-      lastStates.set(agentId, session.state)
-      broadcast('pty:state', { agentId, ...state })
-    }
-    const raw = session.title.trim()
-    const title = raw
-      .replace(
-        /^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\s]+/u,
-        ''
-      )
-      .trim()
-    if (!title || lastTitles.get(agentId) === title) continue
-    updates.set(agentId, title)
-    broadcast('pty:title', { agentId, title })
-  }
-  if (updates.size) {
-    save(updates)
-    for (const [id, title] of updates) if (ptys.has(id)) lastTitles.set(id, title)
-  }
+export function startTitlePoller(save: (titles: ReadonlyMap<string, string>) => void) {
+  startPolling(ptys, save)
 }
 
 export function describeWorker(agent: SessionAgent) {

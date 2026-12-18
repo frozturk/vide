@@ -82,7 +82,9 @@ function open(
       }
       if (!reply.ok) {
         conn.destroy()
-        reject(new Error(reply.error ?? 'litemux request failed'))
+        const error: NodeJS.ErrnoException = new Error(reply.error ?? 'litemux request failed')
+        if (req.op === 'attach' && reply.error === 'no such session') error.code = 'SESSION_MISSING'
+        reject(error)
         return
       }
       resolve({ conn, reply, rest: buffer.subarray(end + 1) })

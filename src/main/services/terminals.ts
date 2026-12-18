@@ -3,11 +3,16 @@ import type { Agent, AttachRequest, SpawnRequest, Workspace } from '../../shared
 import { acceptsPrompt } from '../agentCommands'
 import { broadcast, DESKTOP } from '../clients'
 import { getConfig } from '../config'
-import { projectRootOf } from '../git'
 import { defaultShell } from '../platform'
 import { attachPty, canResume, killPty, markInterrupted, spawnPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { withWorkspace } from './workspaceAccess'
+
+function projectRootFor(workspaceId: string, cwd: string) {
+  const { projects, workspaces } = loadState()
+  const projectId = workspaces.find((w) => w.id === workspaceId)?.projectId
+  return projects.find((p) => p.id === projectId)?.rootPath ?? cwd
+}
 
 // Callers reserve this checkout for the duration of launch and registration.
 export async function launchTerminal(
@@ -21,7 +26,7 @@ export async function launchTerminal(
   if (!kind) throw new Error('Unknown agent kind: ' + kindId)
   if (prompt && !acceptsPrompt(kind)) throw new Error('Unsupported worker command')
   const cwd = workspace.path
-  const projectRoot = await projectRootOf(cwd)
+  const projectRoot = projectRootFor(workspace.id, cwd)
   const id = randomUUID()
   const title = kind?.name || kindId
   const shell = cfg.shell ?? defaultShell()
@@ -79,9 +84,7 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
   const kind = getConfig().agentKinds.find((k) => k.id === kindId)
   // A live session can still be attached and closed after its provider is removed.
   const title = kind?.name || kindId
-  // Probe Git before subscribing to exits. A resume can exit immediately.
-  const projectRoot = await projectRootOf(cwd)
-  if (!loadState().agents.some((a) => a.id === id)) return null
+  const projectRoot = projectRootFor(saved.workspaceId, cwd)
   const attached = await attachPty(clientId, id, kindId).catch((error) => {
     if (!kind || !canResume(id, kind)) throw error
     console.error('[vide/resume] Could not attach', title, error)
