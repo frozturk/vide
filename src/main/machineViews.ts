@@ -1,9 +1,14 @@
+import { z } from 'zod'
 import { dialog, ipcMain, shell, WebContentsView, type BrowserWindow, type WebContents } from 'electron'
 import { join } from 'path'
 import type { Destination, Machine } from '../shared/machines'
 import type { MachineConnection } from './machineConnection'
 
-interface Guest { view: WebContentsView; wc: WebContents; ready: boolean }
+interface Guest {
+  view: WebContentsView
+  wc: WebContents
+  ready: boolean
+}
 const LOCAL = 'local'
 
 // A view runs Vide's own bundled renderer with one fixed IPC destination.
@@ -64,11 +69,17 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     if (id === LOCAL || guests.get(id)?.ready) return activate(target)
     next = target
     if (guests.has(id)) return
-    const view = new WebContentsView({ webPreferences: {
-      preload: join(__dirname, '../preload/index.js'), additionalArguments: ['--vide-machine=' + id],
-      partition: 'vide-client-' + id, sandbox: true, contextIsolation: true, nodeIntegration: false,
-      backgroundThrottling: false
-    } })
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: join(__dirname, '../preload/index.js'),
+        additionalArguments: ['--vide-machine=' + id],
+        partition: 'vide-client-' + id,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false
+      }
+    })
     // The view drops its webContents property before the destroyed event.
     const wc = view.webContents
     guests.set(id, { view, wc, ready: false })
@@ -78,8 +89,12 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
       return { action: 'deny' }
     })
-    wc.on('render-process-gone', () => { if (guests.get(id)?.view === view) dispose(id) })
-    wc.once('destroyed', () => { if (guests.get(id)?.view === view) dispose(id) })
+    wc.on('render-process-gone', () => {
+      if (guests.get(id)?.view === view) dispose(id)
+    })
+    wc.once('destroyed', () => {
+      if (guests.get(id)?.view === view) dispose(id)
+    })
     try {
       if (process.env.ELECTRON_RENDERER_URL) await wc.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await wc.loadFile(join(__dirname, '../renderer/index.html'))
@@ -89,12 +104,21 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     }
   }
 
-  ipcMain.handle('machines:select', (e, target: Destination) => {
+  const destination = z.object({
+    machine: z.string(),
+    workspace: z.string().optional(),
+    agent: z.string().optional(),
+    chat: z.string().optional(),
+    sidebar: z
+      .object({ panelPinned: z.boolean(), panelWidth: z.number(), expandedMachines: z.string().array() })
+      .optional()
+  })
+  ipcMain.handle('machines:select', (e, target: unknown) => {
     const id = owner(e.sender)
     if (!id) throw new Error('Unknown machine view')
     // A second click or key release may already be queued when views switch.
     if (id !== active) return
-    return select(target)
+    return select(destination.parse(target))
   })
   ipcMain.on('machines:ready', (e) => {
     const id = owner(e.sender)
@@ -107,10 +131,12 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
   ipcMain.on('machines:failed', (e) => {
     const id = owner(e.sender)
     if (!id || id === LOCAL) return
-    if (next?.machine === id) void dialog.showMessageBox(win, {
-      type: 'error', message: 'Could not open the remote machine.',
-      detail: 'Check the connection and Vide version on the other computer, then try again.'
-    })
+    if (next?.machine === id)
+      void dialog.showMessageBox(win, {
+        type: 'error',
+        message: 'Could not open the remote machine.',
+        detail: 'Check the connection and Vide version on the other computer, then try again.'
+      })
     dispose(id)
   })
   // Electron can restore keyboard focus to the underlying page on window activation.
@@ -128,5 +154,14 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     const wc = guests.get(id)?.wc
     if (wc && !wc.isDestroyed()) wc.send(channel, payload)
   }
-  return { owner, dispose, publish, send, close, get active() { return active } }
+  return {
+    owner,
+    dispose,
+    publish,
+    send,
+    close,
+    get active() {
+      return active
+    }
+  }
 }

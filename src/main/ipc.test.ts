@@ -21,19 +21,36 @@ vi.mock('electron', () => ({
     handle: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler),
     on: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler)
   },
-  clipboard: {}, dialog: {}, shell: {}
+  clipboard: {},
+  dialog: {},
+  shell: {}
 }))
 vi.mock('./state', () => ({
   loadState: () => mocks.state,
-  updateState: (change: (state: PersistedState) => PersistedState) => { mocks.state = change(mocks.state) }
+  updateState: (change: (state: PersistedState) => PersistedState) => {
+    mocks.state = change(mocks.state)
+  }
 }))
 vi.mock('./config', () => ({
-  getConfig: () => ({ agentKinds: [{ id: 'shell', command: '' }, { id: 'claude', command: 'claude {prompt}' }], shell: '/bin/sh' }),
-  configPath: vi.fn(), reloadConfig: vi.fn(), saveConfig: vi.fn()
+  getConfig: () => ({
+    agentKinds: [
+      { id: 'shell', command: '' },
+      { id: 'claude', command: 'claude {prompt}' }
+    ],
+    shell: '/bin/sh'
+  }),
+  configPath: vi.fn(),
+  reloadConfig: vi.fn(),
+  saveConfig: vi.fn()
 }))
 vi.mock('./pty', () => ({
-  spawnPty: vi.fn(), sessionName: () => 'test-session', attachPty: vi.fn(), canResume: vi.fn(),
-  killPty: vi.fn(), resizePty: vi.fn(), writePty: vi.fn()
+  spawnPty: vi.fn(),
+  sessionName: () => 'test-session',
+  attachPty: vi.fn(),
+  canResume: vi.fn(),
+  killPty: vi.fn(),
+  resizePty: vi.fn(),
+  writePty: vi.fn()
 }))
 
 let root: string
@@ -71,7 +88,9 @@ it('reads terminal snapshots only from the host renderer and cancels outstanding
     const next = readTerminal(agent, controller.signal)
     controller.abort()
     await expect(next).rejects.toThrow('Stopped')
-  } finally { unregisterClient('other') }
+  } finally {
+    unregisterClient('other')
+  }
 })
 
 describe('conversation recovery', () => {
@@ -98,125 +117,149 @@ describe('conversation recovery', () => {
 })
 
 describe('folder projects', () => {
-  it.runIf(process.platform !== 'win32')('waits for setup before launch and preserves the workspace when teardown fails', async () => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
-    git('init', '-b', 'main')
-    git('config', 'user.email', 'vide@example.test')
-    git('config', 'user.name', 'Vide Test')
-    git('commit', '--allow-empty', '-m', 'base')
-    const { project } = await invoke('project:add', { path: root })
-    mkdirSync(join(root, '.vide'))
-    const config = join(root, '.vide/config.json')
-    writeFileSync(config, JSON.stringify({ scripts: {
-      setup: 'if [ ! -e ready ]; then echo prepared > ready; exit 1; fi',
-      teardown: 'echo teardown-error >&2; exit 2'
-    } }))
-    const answers: (string | false)[] = [false, 'run', 'retry', 'run', false, 'run']
-    const prompts: string[] = []
-    registerClient(DESKTOP, (channel, event: any) => {
-      if (channel !== 'script:prompt' || !event.card || event.card.script === 'running') return
-      prompts.push(event.card.text)
-      void invoke('script:decide', { id: event.id, value: answers.shift() })
-    })
-    const create = () => invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'test' })
-    const creating = create()
-    await expect(invoke('project:remove', { projectId: project.id })).rejects.toThrow('workspace creation')
-    await expect(creating).rejects.toThrow('declined')
-    expect(existsSync(join(root, '.vide/worktrees/test'))).toBe(false)
-    let prepared = ''
-    vi.mocked(spawnPty).mockImplementationOnce(async (_client, _id, _shell, _cmd, cwd) => {
-      prepared = readFileSync(join(cwd, 'ready'), 'utf8').trim()
-    })
-    const { workspace } = await create()
-    expect(prepared).toBe('prepared')
-    expect(workspace.name).toBe('test')
-    expect(spawnPty).toHaveBeenCalledTimes(1)
-    const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, force: true, deleteBranch: false })
-    await expect(remove()).rejects.toThrow('teardown failed')
-    expect(prompts.at(-1)).toContain('teardown-error')
-    expect(existsSync(workspace.path)).toBe(true)
-    expect(mocks.state.agents).toHaveLength(1)
-    writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo done > "$VIDE_ROOT_PATH/removed"' } }))
-    await remove()
-    expect(existsSync(join(root, 'removed'))).toBe(true)
-    expect(existsSync(workspace.path)).toBe(false)
-    expect(answers).toHaveLength(0)
-  })
-
-  it.each(['feature/base', 'refs/remotes/origin/base'])('creates from %s and preserves the current checkout', async (baseBranch) => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git('init', '-b', 'main')
-    git('config', 'user.email', 'vide@example.test')
-    git('config', 'user.name', 'Vide Test')
-    git('commit', '--allow-empty', '-m', 'initial')
-    const mainSha = git('rev-parse', 'HEAD')
-    git('checkout', '-b', 'feature/base')
-    git('commit', '--allow-empty', '-m', 'base branch commit')
-    const baseSha = git('rev-parse', 'HEAD')
-    git('update-ref', 'refs/remotes/origin/base', baseSha)
-    git('checkout', 'main')
-    git('tag', 'feature/base') // A same-named tag must not override the chosen branch.
-    const { project } = await invoke('project:add', { path: root })
-    const references = [{ provider: 'tasks', id: 'APP-8', title: 'Track work', url: 'https://example.test/APP-8' }]
-    const { workspace } = await invoke('workspace:create', {
-      projectId: project.id, name: 'feature', kindId: 'shell', baseBranch, references
-    })
-    expect(mocks.state.workspaces.find((w) => w.id === workspace.id)?.references).toEqual(references)
-    expect(workspace.baseSha).toBe(baseSha)
-    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace.path, encoding: 'utf8' }).trim()).toBe(baseSha)
-    expect(git('branch', '--show-current')).toBe('main')
-    expect(git('rev-parse', 'HEAD')).toBe(mainSha)
-    const remove = () => invoke('git:deleteOrphan', { path: workspace.path })
-    await expect(remove()).rejects.toThrow('already managed')
-    expect(existsSync(workspace.path)).toBe(true)
-    expect(mocks.state.agents).toHaveLength(1)
-    await invoke('terminal:kill', { agentId: mocks.state.agents[0].id })
-    const listener = vi.fn()
-    registerClient('viewer', listener)
-    const deleting = remove()
-    await expect(invoke('terminal:spawn', { kindId: 'shell', workspaceId: workspace.id })).rejects.toThrow('operation in progress')
-    await expect(invoke('workspace:adopt', { projectId: project.id, kindId: 'shell', path: workspace.path })).rejects.toThrow('operation in progress')
-    try {
-      await deleting
-      expect(listener).toHaveBeenCalledWith('state:changed', null)
-      expect(mocks.state.workspaces).toHaveLength(1)
+  it.runIf(process.platform !== 'win32')(
+    'waits for setup before launch and preserves the workspace when teardown fails',
+    async () => {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'vide@example.test')
+      git('config', 'user.name', 'Vide Test')
+      git('commit', '--allow-empty', '-m', 'base')
+      const { project } = await invoke('project:add', { path: root })
+      mkdirSync(join(root, '.vide'))
+      const config = join(root, '.vide/config.json')
+      writeFileSync(
+        config,
+        JSON.stringify({
+          scripts: {
+            setup: 'if [ ! -e ready ]; then echo prepared > ready; exit 1; fi',
+            teardown: 'echo teardown-error >&2; exit 2'
+          }
+        })
+      )
+      const answers: (string | false)[] = [false, 'run', 'retry', 'run', false, 'run']
+      const prompts: string[] = []
+      registerClient(DESKTOP, (channel, event: any) => {
+        if (channel !== 'script:prompt' || !event.card || event.card.script === 'running') return
+        prompts.push(event.card.text)
+        void invoke('script:decide', { id: event.id, value: answers.shift() })
+      })
+      const create = () => invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'test' })
+      const creating = create()
+      await expect(invoke('project:remove', { projectId: project.id })).rejects.toThrow('workspace creation')
+      await expect(creating).rejects.toThrow('declined')
+      expect(existsSync(join(root, '.vide/worktrees/test'))).toBe(false)
+      let prepared = ''
+      vi.mocked(spawnPty).mockImplementationOnce(async (_client, _id, _shell, _cmd, cwd) => {
+        prepared = readFileSync(join(cwd, 'ready'), 'utf8').trim()
+      })
+      const { workspace } = await create()
+      expect(prepared).toBe('prepared')
+      expect(workspace.name).toBe('test')
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, force: true, deleteBranch: false })
+      await expect(remove()).rejects.toThrow('teardown failed')
+      expect(prompts.at(-1)).toContain('teardown-error')
+      expect(existsSync(workspace.path)).toBe(true)
+      expect(mocks.state.agents).toHaveLength(1)
+      writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo done > "$VIDE_ROOT_PATH/removed"' } }))
+      await remove()
+      expect(existsSync(join(root, 'removed'))).toBe(true)
       expect(existsSync(workspace.path)).toBe(false)
-    } finally { unregisterClient('viewer') }
-  })
+      expect(answers).toHaveLength(0)
+    }
+  )
 
-  it.runIf(process.platform !== 'win32')('requires explicit discard approval for local files, including changes made by teardown', async () => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
-    git('init', '-b', 'main')
-    git('config', 'user.email', 'vide@example.test')
-    git('config', 'user.name', 'Vide Test')
-    git('commit', '--allow-empty', '-m', 'base')
-    const path = join(root, '.vide/worktrees/task')
-    git('worktree', 'add', '-b', 'vide/task', path)
-    const file = join(path, 'local')
-    const config = join(root, '.vide/config.json')
-    writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo keep > local' } }))
-    const remove = () => invoke('git:deleteOrphan', { path })
-    const prompts: string[] = []
-    let approve = false
-    registerClient(DESKTOP, (channel, event: any) => {
-      if (channel !== 'script:prompt' || !event.card || event.card.script === 'running') return
-      prompts.push(event.card.script)
-      const value = event.card.script === 'approve' ? 'run' : approve && 'discard'
-      void invoke('script:decide', { id: event.id, value })
-    })
-    await expect(remove()).rejects.toThrow('cancelled')
-    expect(prompts).toEqual(['approve', 'discard'])
-    expect(readFileSync(file, 'utf8').trim()).toBe('keep')
-    writeFileSync(config, '{}')
-    git('config', 'status.showUntrackedFiles', 'no')
-    await expect(remove()).rejects.toThrow('cancelled')
-    expect(existsSync(file)).toBe(true)
-    approve = true
-    await remove()
-    expect(prompts).toEqual(['approve', 'discard', 'discard', 'discard'])
-    expect(existsSync(path)).toBe(false)
-    git('show-ref', '--verify', 'refs/heads/vide/task')
-  })
+  it.each(['feature/base', 'refs/remotes/origin/base'])(
+    'creates from %s and preserves the current checkout',
+    async (baseBranch) => {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'vide@example.test')
+      git('config', 'user.name', 'Vide Test')
+      git('commit', '--allow-empty', '-m', 'initial')
+      const mainSha = git('rev-parse', 'HEAD')
+      git('checkout', '-b', 'feature/base')
+      git('commit', '--allow-empty', '-m', 'base branch commit')
+      const baseSha = git('rev-parse', 'HEAD')
+      git('update-ref', 'refs/remotes/origin/base', baseSha)
+      git('checkout', 'main')
+      git('tag', 'feature/base') // A same-named tag must not override the chosen branch.
+      const { project } = await invoke('project:add', { path: root })
+      const references = [{ provider: 'tasks', id: 'APP-8', title: 'Track work', url: 'https://example.test/APP-8' }]
+      const { workspace } = await invoke('workspace:create', {
+        projectId: project.id,
+        name: 'feature',
+        kindId: 'shell',
+        baseBranch,
+        references
+      })
+      expect(mocks.state.workspaces.find((w) => w.id === workspace.id)?.references).toEqual(references)
+      expect(workspace.baseSha).toBe(baseSha)
+      expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace.path, encoding: 'utf8' }).trim()).toBe(baseSha)
+      expect(git('branch', '--show-current')).toBe('main')
+      expect(git('rev-parse', 'HEAD')).toBe(mainSha)
+      const remove = () => invoke('git:deleteOrphan', { path: workspace.path })
+      await expect(remove()).rejects.toThrow('already managed')
+      expect(existsSync(workspace.path)).toBe(true)
+      expect(mocks.state.agents).toHaveLength(1)
+      await invoke('terminal:kill', { agentId: mocks.state.agents[0].id })
+      const listener = vi.fn()
+      registerClient('viewer', listener)
+      const deleting = remove()
+      await expect(invoke('terminal:spawn', { kindId: 'shell', workspaceId: workspace.id })).rejects.toThrow(
+        'operation in progress'
+      )
+      await expect(
+        invoke('workspace:adopt', { projectId: project.id, kindId: 'shell', path: workspace.path })
+      ).rejects.toThrow('operation in progress')
+      try {
+        await deleting
+        expect(listener).toHaveBeenCalledWith('state:changed', null)
+        expect(mocks.state.workspaces).toHaveLength(1)
+        expect(existsSync(workspace.path)).toBe(false)
+      } finally {
+        unregisterClient('viewer')
+      }
+    }
+  )
+
+  it.runIf(process.platform !== 'win32')(
+    'requires explicit discard approval for local files, including changes made by teardown',
+    async () => {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+      git('init', '-b', 'main')
+      git('config', 'user.email', 'vide@example.test')
+      git('config', 'user.name', 'Vide Test')
+      git('commit', '--allow-empty', '-m', 'base')
+      const path = join(root, '.vide/worktrees/task')
+      git('worktree', 'add', '-b', 'vide/task', path)
+      const file = join(path, 'local')
+      const config = join(root, '.vide/config.json')
+      writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo keep > local' } }))
+      const remove = () => invoke('git:deleteOrphan', { path })
+      const prompts: string[] = []
+      let approve = false
+      registerClient(DESKTOP, (channel, event: any) => {
+        if (channel !== 'script:prompt' || !event.card || event.card.script === 'running') return
+        prompts.push(event.card.script)
+        const value = event.card.script === 'approve' ? 'run' : approve && 'discard'
+        void invoke('script:decide', { id: event.id, value })
+      })
+      await expect(remove()).rejects.toThrow('cancelled')
+      expect(prompts).toEqual(['approve', 'discard'])
+      expect(readFileSync(file, 'utf8').trim()).toBe('keep')
+      writeFileSync(config, '{}')
+      git('config', 'status.showUntrackedFiles', 'no')
+      await expect(remove()).rejects.toThrow('cancelled')
+      expect(existsSync(file)).toBe(true)
+      approve = true
+      await remove()
+      expect(prompts).toEqual(['approve', 'discard', 'discard', 'discard'])
+      expect(existsSync(path)).toBe(false)
+      git('show-ref', '--verify', 'refs/heads/vide/task')
+    }
+  )
 
   it('opens a non-Git folder, reuses Main, and launches a terminal', async () => {
     const added = await invoke('project:add', { path: root })
@@ -232,8 +275,12 @@ describe('folder projects', () => {
   it('rejects worktree operations for a non-Git folder without adding workspaces', async () => {
     const { project } = await invoke('project:add', { path: root })
     expect(await invoke('git:repoRoot', { cwd: root })).toBeNull()
-    await expect(invoke('workspace:create', { projectId: project.id, name: 'feature', kindId: 'shell' })).rejects.toThrow('Worktrees require a Git repository')
-    await expect(invoke('workspace:adopt', { projectId: project.id, path: root, kindId: 'shell' })).rejects.toThrow('Worktrees require a Git repository')
+    await expect(
+      invoke('workspace:create', { projectId: project.id, name: 'feature', kindId: 'shell' })
+    ).rejects.toThrow('Worktrees require a Git repository')
+    await expect(invoke('workspace:adopt', { projectId: project.id, path: root, kindId: 'shell' })).rejects.toThrow(
+      'Worktrees require a Git repository'
+    )
     expect(mocks.state.workspaces).toHaveLength(1)
     expect(spawnPty).not.toHaveBeenCalled()
   })
@@ -257,4 +304,16 @@ it('limits enrollment settings to the desktop', () => {
   const config = { agentKinds: [], relayUrl: 'https://relay.example' }
   expect(configFor(config, DESKTOP).relayUrl).toBe(config.relayUrl)
   expect(configFor(config, 'web-1').relayUrl).toBeUndefined()
+})
+
+it('rejects invalid IPC payloads before dispatch or notification', async () => {
+  const listener = vi.fn()
+  registerClient('viewer', listener)
+  try {
+    await expect(invoke('workspace:delete', { workspaceId: 'w', force: 'false', deleteBranch: true })).rejects.toThrow()
+    await expect(invoke('git:deleteOrphan', { path: root, force: true })).rejects.toThrow()
+    expect(listener).not.toHaveBeenCalled()
+  } finally {
+    unregisterClient('viewer')
+  }
 })

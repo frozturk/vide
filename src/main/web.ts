@@ -1,3 +1,4 @@
+import { remoteEvents } from '../shared/channels'
 import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { join } from 'path'
@@ -22,7 +23,9 @@ let dispatch: Dispatch
 let alerts: ChatPush | undefined
 let devices: PushDevices | undefined
 
-export function configureRemote(d: Dispatch) { dispatch = d }
+export function configureRemote(d: Dispatch) {
+  dispatch = d
+}
 
 export function allowPush(ids: string[]) {
   devices ??= new PushDevices(join(app.getPath('userData'), runtimeStateFile('subscriptions')))
@@ -39,7 +42,9 @@ export function notifyChat({ scope, alert }: ChatUpdate): void {
 export function openRemoteClient(write: PeerWrite, deviceId?: string) {
   const clientId = (deviceId ? 'web-' : DESKTOP_PEER_PREFIX) + randomUUID()
   let closed = false
-  const reply: PeerWrite = (body) => { if (!closed) write(body) }
+  const reply: PeerWrite = (body) => {
+    if (!closed) write(body)
+  }
   const output = new Map<string, Buffer[]>()
   let flushTimer: NodeJS.Timeout | null = null
   const flush = (): void => {
@@ -47,7 +52,8 @@ export function openRemoteClient(write: PeerWrite, deviceId?: string) {
     flushTimer = null
     for (const [agentId, parts] of output) {
       const data = Buffer.concat(parts)
-      for (let i = 0; i < data.length; i += FRAME_BYTES) reply(encodePtyFrame(agentId, data.subarray(i, i + FRAME_BYTES)))
+      for (let i = 0; i < data.length; i += FRAME_BYTES)
+        reply(encodePtyFrame(agentId, data.subarray(i, i + FRAME_BYTES)))
     }
     output.clear()
   }
@@ -57,7 +63,7 @@ export function openRemoteClient(write: PeerWrite, deviceId?: string) {
       flush()
       return reply({ t: 'event', ch, payload })
     }
-    const { agentId, data } = payload as { agentId: string; data: string }
+    const { agentId, data } = remoteEvents['pty:data'].parse(payload)
     const parts = output.get(agentId)
     if (parts) parts.push(Buffer.from(data))
     else output.set(agentId, [Buffer.from(data)])
@@ -66,13 +72,17 @@ export function openRemoteClient(write: PeerWrite, deviceId?: string) {
   const receive = async (msg: Packet): Promise<void> => {
     if (closed || !dispatch || typeof msg.ch !== 'string') return
     if (msg.t === 'send') return dispatch.send(msg.ch, msg.arg, clientId)
-    if (msg.t !== 'invoke') return
-    if (dispatch.blocked.has(msg.ch)) return reply({ t: 'result', id: msg.id, ok: false, error: `${msg.ch} is only available in the desktop app` })
+    if (msg.t !== 'invoke' || typeof msg.id !== 'number' || !Number.isSafeInteger(msg.id)) return
+    if (dispatch.blocked.has(msg.ch))
+      return reply({ t: 'result', id: msg.id, ok: false, error: `${msg.ch} is only available in the desktop app` })
     try {
       // Only an enrolled viewer may manage its own subscription.
-      const value = deviceId && msg.ch === 'chat:pushInfo' ? alerts!.info(deviceId)
-        : deviceId && msg.ch === 'chat:pushSet' ? alerts!.set(deviceId, msg.arg)
-        : await dispatch.invoke(msg.ch, msg.arg, clientId)
+      const value =
+        deviceId && msg.ch === 'chat:pushInfo'
+          ? alerts!.info(deviceId)
+          : deviceId && msg.ch === 'chat:pushSet'
+            ? alerts!.set(deviceId, msg.arg)
+            : await dispatch.invoke(msg.ch, msg.arg, clientId)
       reply({ t: 'result', id: msg.id, ok: true, value })
     } catch (err) {
       reply({ t: 'result', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) })
@@ -81,11 +91,14 @@ export function openRemoteClient(write: PeerWrite, deviceId?: string) {
       if (closed) detachClient(clientId)
     }
   }
-  return { receive, close() {
-    closed = true
-    if (flushTimer) clearTimeout(flushTimer)
-    cancelScripts(clientId)
-    unregisterClient(clientId)
-    detachClient(clientId)
-  } }
+  return {
+    receive,
+    close() {
+      closed = true
+      if (flushTimer) clearTimeout(flushTimer)
+      cancelScripts(clientId)
+      unregisterClient(clientId)
+      detachClient(clientId)
+    }
+  }
 }

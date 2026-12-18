@@ -1,16 +1,27 @@
 import { WebSocket } from 'ws'
 import { PROTOCOL } from '../shared/protocol'
-import type { Packet } from '../shared/pairing'
+import { parsePacket, type Packet } from '../shared/pairing'
 import { peerConnections, type RelayGroup } from './peers'
 
 export type { PairAction, Peer, PeerWrite, RelayGroup } from './peers'
 export type { Packet }
-export interface RelayIdentity { base: string; id: string; secret: string; key: string; privateKey: string }
+export interface RelayIdentity {
+  base: string
+  id: string
+  secret: string
+  key: string
+  privateKey: string
+}
 
 let desktops: RelayGroup | undefined
-export function setRelayGroup(group: RelayGroup | undefined): void { desktops = group }
+export function setRelayGroup(group: RelayGroup | undefined): void {
+  desktops = group
+}
 
-export function connectRelay(identity: RelayIdentity, status: (state: 'online' | 'connecting' | 'revoked' | 'incompatible') => void) {
+export function connectRelay(
+  identity: RelayIdentity,
+  status: (state: 'online' | 'connecting' | 'revoked' | 'incompatible') => void
+) {
   const { base, id, secret } = identity
   const group = desktops
   if (!group) throw new Error('Machine group is unavailable')
@@ -23,10 +34,16 @@ export function connectRelay(identity: RelayIdentity, status: (state: 'online' |
   const send = (packet: Packet) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(packet))
   }
-  const { handle, leave } = peerConnections(identity, group, send, () => socket?.terminate(), () => {
-    attempts = 0
-    status('online')
-  })
+  const { handle, leave } = peerConnections(
+    identity,
+    group,
+    send,
+    () => socket?.terminate(),
+    () => {
+      attempts = 0
+      status('online')
+    }
+  )
 
   const heartbeat = setInterval(() => {
     if (socket?.readyState !== WebSocket.OPEN) return
@@ -38,7 +55,8 @@ export function connectRelay(identity: RelayIdentity, status: (state: 'online' |
   const connect = () => {
     status('connecting')
     const ws = new WebSocket(base.replace(/^https:/, 'wss:') + '/host?v=' + PROTOCOL, {
-      headers: { authorization: 'Bearer ' + id + '.' + secret }, handshakeTimeout: 15000
+      headers: { authorization: 'Bearer ' + id + '.' + secret },
+      handshakeTimeout: 15000
     })
     socket = ws
     let revoked = false
@@ -49,14 +67,23 @@ export function connectRelay(identity: RelayIdentity, status: (state: 'online' |
       res.destroy()
       ws.terminate()
     })
-    ws.on('open', () => { alive = true })
+    ws.on('open', () => {
+      alive = true
+    })
     ws.on('message', (data: Buffer, isBinary) => {
       if (stopped || socket !== ws) return
       if (isBinary) return
       const raw = data.toString()
-      if (raw === 'pong') { alive = true; return }
+      if (raw === 'pong') {
+        alive = true
+        return
+      }
       let msg
-      try { msg = JSON.parse(raw) } catch { return }
+      try {
+        msg = parsePacket(JSON.parse(raw))
+      } catch {
+        return
+      }
       if (msg) handle(msg)
     })
     ws.on('error', () => {})

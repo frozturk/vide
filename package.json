@@ -11,7 +11,8 @@
     "build:litemux": "cargo build --release --locked --manifest-path litemux/Cargo.toml && cargo build --release --locked --manifest-path session-hook/Cargo.toml",
     "test:litemux": "cargo test --release --locked --manifest-path litemux/Cargo.toml",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:rtc": "npm run build && esbuild scripts/viewer-smoke.ts --platform=browser --bundle --jsx=automatic --outfile=out/main/viewer-smoke.js && esbuild scripts/rtc-smoke.ts --platform=node --packages=external --bundle --outfile=out/main/rtc-smoke.cjs && electron out/main/rtc-smoke.cjs"
   },
   "build": {
     "appId": "com.vide.app",
@@ -68,7 +69,8 @@
   "dependencies": {
     "seti-icons": "^0.0.4",
     "web-push": "^4.0.0",
-    "ws": "^8.22.0"
+    "ws": "^8.22.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@git-diff-view/react": "^0.1.6",
@@ -88,6 +90,7 @@
     "electron": "^43.1.0",
     "electron-builder": "^25.1.8",
     "electron-vite": "^5.0.0",
+    "prettier": "3.9.9",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",

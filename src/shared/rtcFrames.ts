@@ -1,4 +1,4 @@
-import type { Body } from './pairing'
+import { parsePacket, type Body } from './pairing'
 
 const MAX_MESSAGE = 64 * 1024 * 1024
 const MAX_BUFFER = 128 * 1024
@@ -13,13 +13,22 @@ export class Frames {
   private queued = 0
   private pace?: ReturnType<typeof setTimeout>
   private partial?: { bytes: Uint8Array; binary: boolean; offset: number }
-  constructor(private channel: { readonly bufferedAmount: number; send(data: ArrayBuffer): void }, private limit: number, private failed: () => void) {
+  constructor(
+    private channel: { readonly bufferedAmount: number; send(data: ArrayBuffer): void },
+    private limit: number,
+    private failed: () => void
+  ) {
     if (!Number.isInteger(limit) || limit <= HEADER || limit > 16384) throw new Error('Invalid frame size')
   }
   write(body: Body) {
     const binary = body instanceof Uint8Array
     const bytes = binary ? body : encoder.encode(JSON.stringify(body))
-    if (!bytes.length || bytes.length > MAX_MESSAGE || this.queued + bytes.length > MAX_MESSAGE || this.queue.length >= 4096) {
+    if (
+      !bytes.length ||
+      bytes.length > MAX_MESSAGE ||
+      this.queued + bytes.length > MAX_MESSAGE ||
+      this.queue.length >= 4096
+    ) {
       throw new Error('Data channel queue full')
     }
     this.queued += bytes.length
@@ -55,14 +64,19 @@ export class Frames {
       if (budget <= 0 && this.queue.length) {
         this.pace = setTimeout(() => {
           this.pace = undefined
-          try { this.flush() } catch { this.failed() }
+          try {
+            this.flush()
+          } catch {
+            this.failed()
+          }
         }, 4)
         return
       }
     }
   }
   read(chunk: ArrayBuffer, authenticated: boolean): Body | undefined {
-    if (!(chunk instanceof ArrayBuffer) || !chunk.byteLength || chunk.byteLength > 16384) throw new Error('Invalid chunk')
+    if (!(chunk instanceof ArrayBuffer) || !chunk.byteLength || chunk.byteLength > 16384)
+      throw new Error('Invalid chunk')
     let data = new Uint8Array(chunk)
     if (!this.partial) {
       const length = new DataView(chunk).getUint32(1)
@@ -78,8 +92,6 @@ export class Frames {
     if (message.offset < message.bytes.length) return
     this.partial = undefined
     if (message.binary) return message.bytes
-    const parsed = JSON.parse(decoder.decode(message.bytes))
-    if (!parsed || typeof parsed.t !== 'string') throw new Error('Invalid packet')
-    return parsed
+    return parsePacket(JSON.parse(decoder.decode(message.bytes)))
   }
 }
