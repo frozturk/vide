@@ -1,3 +1,4 @@
+import { runtime } from '../runtime'
 import { useEffect, useState } from 'react'
 import { PairDevice } from './PairDevice'
 import { useStore } from '../store'
@@ -11,10 +12,10 @@ export function SettingsOverlay(): React.JSX.Element | null {
 
 function SettingsInner(): React.JSX.Element {
   const config = useStore((s) => s.config)
-  const isWeb = useStore((s) => s.isWeb)
-  const remoteName = useStore((s) => s.machines.find((m) => m.id !== 'local' && m.id === window.machines?.current)?.name)
-  const [draft, setDraft] = useState<Config | null>(config ? JSON.parse(JSON.stringify(config)) : null)
+  const remoteName = useStore((s) => s.machines.find((m) => m.id !== 'local' && m.id === runtime.machine)?.name)
+  const [draft, setDraft] = useState<Config | null>(config)
   const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
   const [saved, setSaved] = useState(false)
 
   function close(): void {
@@ -24,39 +25,18 @@ function SettingsInner(): React.JSX.Element {
   async function save(): Promise<void> {
     if (!draft) return
     setBusy(true)
+    setFailure('')
     try {
       const updated = await window.vide.configSave(draft)
       useStore.setState({ config: updated })
-      setDraft(JSON.parse(JSON.stringify(updated)))
+      setDraft(updated)
       setSaved(true)
       setTimeout(() => setSaved(false), 1500)
+    } catch (error) {
+      setFailure(String(error))
     } finally {
       setBusy(false)
     }
-  }
-
-  function updateKind(idx: number, patch: Partial<AgentKind>): void {
-    if (!draft) return
-    const kinds = [...draft.agentKinds]
-    kinds[idx] = { ...kinds[idx], ...patch }
-    setDraft({ ...draft, agentKinds: kinds })
-  }
-
-  function addKind(): void {
-    if (!draft) return
-    setDraft({
-      ...draft,
-      agentKinds: [
-        ...draft.agentKinds,
-        { id: `custom-${Date.now()}`, name: 'New Agent', command: '', color: '#8b8b8b' }
-      ]
-    })
-  }
-
-  function removeKind(idx: number): void {
-    if (!draft) return
-    const kinds = draft.agentKinds.filter((_, i) => i !== idx)
-    setDraft({ ...draft, agentKinds: kinds })
   }
 
   function setField<K extends keyof Config>(key: K, value: Config[K]): void {
@@ -104,81 +84,14 @@ function SettingsInner(): React.JSX.Element {
             </div>
           </div>
 
-          {!isWeb && <RemoteAccess />}
+          {runtime.canManageDevices && <RemoteAccess />}
 
-          <div>
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">Agent Providers</span>
-              <button
-                onClick={addKind}
-                className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200"
-              >
-                + Add
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              {draft.agentKinds.map((k, i) => (
-                <div key={k.id ?? i} className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
-                  <div className="mb-3 flex items-center gap-2">
-                    <span
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
-                      style={{ background: `${k.color}22`, color: k.color }}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                        <circle cx="8" cy="8" r="6" opacity="0.3" />
-                        <circle cx="8" cy="8" r="3" />
-                      </svg>
-                    </span>
-                    <input
-                      type="color"
-                      value={k.color}
-                      onChange={(e) => updateKind(i, { color: e.target.value })}
-                      className="h-7 w-7 cursor-pointer rounded border border-zinc-700 bg-transparent"
-                    />
-                    <input
-                      type="text"
-                      value={k.name}
-                      onChange={(e) => updateKind(i, { name: e.target.value })}
-                      placeholder="Name"
-                      className={`${inputCls} flex-1`}
-                    />
-                    <button
-                      onClick={() => removeKind(i)}
-                      className="rounded-lg p-1.5 text-zinc-600 transition hover:bg-red-950/50 hover:text-red-400"
-                    >
-                      <svg className="h-4 w-4" viewBox="0 0 16 16" fill="currentColor">
-                        <path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75zM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 0 1 1.492-.15z" />
-                      </svg>
-                    </button>
-                  </div>
-                  <div className="flex flex-col gap-3">
-                    <Field label="ID" hint="Unique identifier (e.g. claude, codex)">
-                      <input
-                        type="text"
-                        value={k.id}
-                        onChange={(e) => updateKind(i, { id: e.target.value })}
-                        className={inputCls}
-                      />
-                    </Field>
-                    <Field label="Command" hint="Shell command. Use {prompt} for prompt substitution">
-                      <input
-                        type="text"
-                        value={k.command}
-                        onChange={(e) => updateKind(i, { command: e.target.value })}
-                        placeholder="e.g. claude {prompt}"
-                        className={inputCls}
-                      />
-                    </Field>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <AgentProviders kinds={draft.agentKinds} change={kinds => setField('agentKinds', kinds)} />
         </div>
 
         <div className="flex items-center justify-between border-t border-zinc-800 px-6 py-4">
           <span className="text-xs text-zinc-600">
-            {saved ? <span className="text-emerald-400">Saved!</span> : 'Changes apply to new agents'}
+            {failure ? <span role="alert" className="text-red-400">{failure}</span> : saved ? <span className="text-emerald-400">Saved!</span> : 'Changes apply to new agents'}
           </span>
           <div className="flex gap-2">
             <button
@@ -196,6 +109,91 @@ function SettingsInner(): React.JSX.Element {
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  )
+}
+
+function AgentProviders({ kinds, change }: { kinds: AgentKind[]; change(kinds: AgentKind[]): void }) {
+  function updateKind(index: number, patch: Partial<AgentKind>) {
+    change(kinds.map((kind, i) => i === index ? { ...kind, ...patch } : kind))
+  }
+
+  function addKind() {
+    change([...kinds, { id: 'custom-' + Date.now(), name: 'New Agent', command: '', color: '#8b8b8b' }])
+  }
+
+  function removeKind(index: number) {
+    change(kinds.filter((_, i) => i !== index))
+  }
+
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between">
+        <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">Agent Providers</span>
+        <button
+          onClick={addKind}
+          className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200"
+        >
+          + Add
+        </button>
+      </div>
+      <div className="flex flex-col gap-3">
+        {kinds.map((k, i) => (
+          <div key={k.id ?? i} className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <span
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                style={{ background: `${k.color}22`, color: k.color }}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                  <circle cx="8" cy="8" r="6" opacity="0.3" />
+                  <circle cx="8" cy="8" r="3" />
+                </svg>
+              </span>
+              <input
+                type="color"
+                value={k.color}
+                onChange={(e) => updateKind(i, { color: e.target.value })}
+                className="h-7 w-7 cursor-pointer rounded border border-zinc-700 bg-transparent"
+              />
+              <input
+                type="text"
+                value={k.name}
+                onChange={(e) => updateKind(i, { name: e.target.value })}
+                placeholder="Name"
+                className={`${inputCls} flex-1`}
+              />
+              <button
+                onClick={() => removeKind(i)}
+                className="rounded-lg p-1.5 text-zinc-600 transition hover:bg-red-950/50 hover:text-red-400"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75zM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 0 1 1.492-.15z" />
+                </svg>
+              </button>
+            </div>
+            <div className="flex flex-col gap-3">
+              <Field label="ID" hint="Unique identifier (e.g. claude, codex)">
+                <input
+                  type="text"
+                  value={k.id}
+                  onChange={(e) => updateKind(i, { id: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Command" hint="Shell command. Use {prompt} for prompt substitution">
+                <input
+                  type="text"
+                  value={k.command}
+                  onChange={(e) => updateKind(i, { command: e.target.value })}
+                  placeholder="e.g. claude {prompt}"
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   )

@@ -56,13 +56,9 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
 
   const api: VideApi = {
     ...createApi(invoke, send, on),
-    configOpen: async () => {},
-    openInIde: async () => {},
-    openFileInIde: async () => {},
     openExternal: async (target) => {
       window.open(target, '_blank', 'noopener,noreferrer')
     },
-    pickDirectory: async () => null,
     clipboardReadText: async () => navigator.clipboard?.readText?.().catch(() => '') ?? ''
   }
 

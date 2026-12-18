@@ -39,11 +39,5 @@ if (!remote) {
   })
 }
 
-if (remote) {
-  api.pickDirectory = async () => null
-  api.clipboardReadText = async () => ''
-  api.openFileInIde = async () => {}
-  api.openInIde = async () => {}
-  api.configOpen = async () => {}
-}
+if (remote) api.clipboardReadText = async () => ''
 contextBridge.exposeInMainWorld('vide', api)

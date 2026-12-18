@@ -1,8 +1,10 @@
+import { runtime } from '../runtime'
+import { useCommits, useDiff } from '../useDiff'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { DiffModeEnum, DiffView, highlighter } from '@git-diff-view/react'
 import '@git-diff-view/react/styles/diff-view.css'
-import type { DiffFile, DiffResult, GitCommit } from '../../../shared/types'
-import { selectedProject, selectedWorkspace, useStore } from '../store'
+import type { DiffFile, GitCommit } from '../../../shared/types'
+import { selectedWorkspace, useStore } from '../store'
 import { closeOverlay, setDiffFullFile } from '../actions'
 import { basename, dirname } from '../util'
 import { DEFAULT_PANE_FRACTION } from '../../../shared/layout'
@@ -254,29 +256,22 @@ function GitTree({
   )
 }
 
-const COMMIT_PAGE = 10
-
 export function DiffOverlay(): React.JSX.Element | null {
   const overlay = useStore((s) => s.overlay)
   const workspace = useStore(selectedWorkspace)
-  const project = useStore(selectedProject)
   if (overlay !== 'diff') return null
   return (
     <DiffOverlayInner
       key={workspace?.path ?? 'none'}
       cwd={workspace?.path ?? null}
-      root={project?.rootPath ?? null}
     />
   )
 }
 
-function DiffOverlayInner({ cwd, root }: { cwd: string | null; root: string | null }): React.JSX.Element {
+function DiffOverlayInner({ cwd }: { cwd: string | null }): React.JSX.Element {
   const compact = useStore((s) => s.compact)
   const rootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const [result, setResult] = useState<DiffResult | null>(null)
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
-  const [commits, setCommits] = useState<GitCommit[]>([])
   const [selectedRef, setSelectedRef] = useState<string | null>(null)
   const [treeExpanded, setTreeExpanded] = useState(
     () => localStorage.getItem('diffTreeExpanded') === '1'
@@ -284,81 +279,16 @@ function DiffOverlayInner({ cwd, root }: { cwd: string | null; root: string | nu
   const [showNums, setShowNums] = useState(() => localStorage.getItem('diffShowNums') === '1')
   const fullFile = useStore((s) => s.diffFullFile)
   const [allChanges, setAllChanges] = useState(() => localStorage.getItem('diffAllChanges') === '1')
-  const [hasMore, setHasMore] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const { commits, hasMore, loadMore } = useCommits(cwd)
+  const { result, selected, selectedPath, setSelectedPath, loading, move, refresh } = useDiff(cwd, selectedRef, fullFile, allChanges)
   const [frac, setFrac] = useHSplit('diffSplit', DEFAULT_PANE_FRACTION, 0.2, 0.85)
   const [sidebarFrac, setSidebarFrac] = useHSplit('diffSidebarSplit', 0.25, 0.12, 0.6)
-  const lastHash = useRef('')
 
-  const refresh = useCallback(async (quiet = false): Promise<void> => {
-    if (!cwd) return
-    if (!quiet) setLoading(true)
-    try {
-      const res = await window.vide.diffGet(cwd, selectedRef ?? undefined, fullFile, allChanges)
-      setResult(res)
-      if (res.kind === 'ok') {
-        setSelectedPath((prev) =>
-          prev && res.files.some((f) => f.path === prev) ? prev : (res.files[0]?.path ?? null)
-        )
-      }
-      if (!selectedRef) lastHash.current = await window.vide.diffStatusHash(cwd)
-    } catch (err) {
-      setResult({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
-    } finally {
-      if (!quiet) setLoading(false)
-    }
-  }, [cwd, selectedRef, fullFile, allChanges])
+  useEffect(() => { rootRef.current?.focus() }, [])
 
-  useEffect(() => {
-    rootRef.current?.focus()
-  }, [])
-
-  useEffect(() => {
-    if (!cwd) return
-    void window.vide.gitLog(cwd).then((cs) => {
-      setCommits(cs)
-      setHasMore(cs.length === COMMIT_PAGE)
-    })
-  }, [cwd])
-
-  const loadMore = useCallback(async (): Promise<void> => {
-    if (!cwd) return
-    const cs = await window.vide.gitLog(cwd, commits.length)
-    setCommits((prev) => [...prev, ...cs])
-    setHasMore(cs.length === COMMIT_PAGE)
-  }, [cwd, commits.length])
-
-  const openFile = useCallback(
-    (path: string | null): void => {
-      if (root && path) void window.vide.openInIde(`${root}/${path}`)
-    },
-    [root]
-  )
-
-  useEffect(() => {
-    if (!cwd) {
-      setResult({ kind: 'no-repo' })
-      return
-    }
-    lastHash.current = ''
-    void refresh()
-    if (selectedRef) return
-    const timer = setInterval(async () => {
-      try {
-        const h = await window.vide.diffStatusHash(cwd)
-        if (h !== lastHash.current) void refresh(true)
-      } catch {
-        /* transient git failure; next tick retries */
-      }
-    }, 2000)
-    return () => clearInterval(timer)
-  }, [cwd, refresh, selectedRef])
-
-  function move(delta: number): void {
-    if (result?.kind !== 'ok' || result.files.length === 0) return
-    const idx = result.files.findIndex((f) => f.path === selectedPath)
-    const next = result.files[Math.min(result.files.length - 1, Math.max(0, idx + delta))]
-    setSelectedPath(next.path)
+  function openFile(path: string | null) {
+    if (!runtime.canOpenIde || !cwd || !path) return
+    void window.vide.openInIde(cwd + '/' + path).catch(error => alert(String(error)))
   }
 
   function toggleAllChanges(): void {
@@ -370,7 +300,6 @@ function DiffOverlayInner({ cwd, root }: { cwd: string | null; root: string | nu
     })
   }
 
-  const selected = result?.kind === 'ok' ? (result.files.find((f) => f.path === selectedPath) ?? null) : null
   const selectedCommit = selectedRef ? commits.find((c) => c.sha === selectedRef) : null
 
   return (
@@ -399,7 +328,7 @@ function DiffOverlayInner({ cwd, root }: { cwd: string | null; root: string | nu
         } else if (e.key === 'a') {
           e.preventDefault()
           toggleAllChanges()
-        } else if (e.key === 'o') {
+        } else if (e.key === 'o' && selected?.status !== 'deleted') {
           e.preventDefault()
           openFile(selectedPath)
         }
@@ -489,7 +418,7 @@ function DiffOverlayInner({ cwd, root }: { cwd: string | null; root: string | nu
                         <span className="ml-1.5 text-zinc-600">{dirname(f.path)}</span>
                       )}
                     </span>
-                    {f.status !== 'deleted' && (
+                    {runtime.canOpenIde && f.status !== 'deleted' && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation()

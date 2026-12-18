@@ -1,3 +1,4 @@
+import { runtime } from './runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Project, Workspace } from '../../shared/types'
 import { applyAgentState, confirmDeleteWorkspace, createWorkspace, dropAgent, requestClose, restoreAgent, selectSibling, selectWorkspace } from './actions'
@@ -52,14 +53,16 @@ it('only lists computers this device can open, regardless of reverse access', ()
 it('lists remote sessions without attaching terminals or changing the selected workspace', async () => {
   const previous = window
   const terminalAttach = vi.fn()
-  vi.stubGlobal('window', { machines: { current: 'studio' }, vide: { terminalAttach } })
+  vi.stubGlobal('window', { vide: { terminalAttach } })
+  const remote = runtime.remoteDesktop
+  runtime.remoteDesktop = true
   try {
     await restoreAgent({ id: 'remote', workspaceId: 'b-main', kindId: 'shell', cwd: '/b', title: 'Build' })
     expect(useStore.getState().agents.find((a) => a.id === 'remote')?.title).toBe('Build')
     expect(useStore.getState().selectedId).toBe('a-terminal')
     expect(terminalAttach).not.toHaveBeenCalled()
     expect(createTerminal).not.toHaveBeenCalled()
-  } finally { vi.stubGlobal('window', previous) }
+  } finally { runtime.remoteDesktop = remote; vi.stubGlobal('window', previous) }
 })
 
 it.each(['click', 'keyboard'] as const)('clears only the opened terminal on workspace selection via %s', (via) => {

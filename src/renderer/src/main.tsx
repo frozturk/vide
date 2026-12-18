@@ -1,10 +1,11 @@
+import { runtime } from './runtime'
 import './styles.css'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { useStore } from './store'
-import { activateVisual, createTerminal, feedData, focusTerminal, terminals, refit } from './terminals'
+import { feedData, focusTerminal, terminals, refit } from './terminals'
 import { terminalSnapshot } from './terminalSnapshot'
-import type { Machine } from '../../shared/machines'
+import { installMachines, reportView, resetView, forgetView } from './machineViews'
 import { dispatch, installKeyboard } from './shortcuts'
 import * as actions from './actions'
 import { createWebApi } from './webApi'
@@ -40,108 +41,18 @@ function syncViewport(): void {
 }
 
 const scope = location.pathname.match(/^\/i\/[\w-]+\//)?.[0] ?? ''
-const current = window.machines?.current ?? 'local'
-const remote = current !== 'local'
-const attached = new Set<string>()
-
-let viewed: string | null | undefined
-
-function reportView(): void {
-  const s = useStore.getState()
-  // Electron can still report a newly selected WebContentsView as hidden.
-  const visible = s.machineActive && (remote || document.visibilityState === 'visible')
-  const id = visible && s.connection === 'online' && !s.chatScope ? s.selectedId : null
-  if (id === viewed) return
-  viewed = id
-  // A new renderer can share a still-live relay client. Its xterm has no
-  // screen yet, even if the host has not seen any output since the last view.
-  const needsScreen = remote && !!id && !(attached.has(id) && terminals.has(id))
-  window.vide.ptyView(id, needsScreen)
-  if (!id || !needsScreen) return
-  const agent = s.agents.find((a) => a.id === id)
-  if (!agent) return
-  attached.add(id)
-  createTerminal(id, agent.kindId)
-  void window.vide.terminalAttach({ id })
-    .then((result) => {
-      if (!result) { attached.delete(id); actions.dropAgent(id); return }
-      if (result.resumeFailed) actions.showInterrupted(id)
-      else if (viewed === id) { refit(id); activateVisual(id) }
-    }).catch(() => {
-      attached.delete(id)
-      if (viewed === id) feedData(id, '\r\nCould not attach to this machine. Reopen the session to retry.\r\n')
-    })
-}
-
-function installMachines(): void {
-  const api = window.machines
-  if (!api) return
-  const update = (machines: Machine[]) => {
-    const s = useStore.getState()
-    const machine = machines.find((item) => item.id === current)
-    if (!remote) { useStore.setState({ machines }); return }
-    const online = machine?.status === 'online'
-    if (!online) attached.clear()
-    const statuses = { ...s.statuses }
-    for (const agent of machine?.overview?.agents ?? []) {
-      if (agent.status && !attached.has(agent.id)) statuses[agent.id] = agent.status
-    }
-    const reconnected = online && s.connection !== 'online'
-    if (reconnected) {
-      viewed = undefined
-      for (const entry of terminals.values()) entry.term.reset()
-    }
-    useStore.setState({ machines, statuses, connection: online ? 'online' : 'reconnecting' })
-    if (reconnected) {
-      void actions.syncState()
-      void actions.reloadConfigFromServer().catch(() => {})
-      void refreshChatPending()
-    }
-  }
-  let received = false
-  api.onList((items) => { received = true; update(items) })
-  void api.list().then((items) => { if (!received) update(items) })
-  api.onSelect((target) => {
-    const active = target.machine === current
-    // The local view remains underneath a remote one. Release its focused
-    // button and prevent Space or a delayed focus call from activating it.
-    document.body.inert = !active
-    useStore.setState({ machineActive: false, panel: 'closed', drawerOpen: false })
-    if (!active) return
-    if (target.chat) actions.openChat(target.chat)
-    else if (target.agent) actions.selectAgent(target.agent, 'click')
-    else if (target.workspace) actions.selectWorkspace(target.workspace, 'click')
-    const state = useStore.getState()
-    if (remote && !state.chatScope && !state.selectedWorkspaceId && state.workspaces[0]) {
-      actions.selectWorkspace(state.workspaces[0].id, 'click')
-    }
-    if (target.sidebar) {
-      const { panelPinned, panelWidth, expandedMachines } = target.sidebar
-      useStore.setState({ panelPinned, panelWidth, expandedMachines })
-      if (!remote) {
-        localStorage.setItem('panelPinned', panelPinned ? '1' : '0')
-        localStorage.setItem('panelWidth', String(panelWidth))
-      }
-    }
-    useStore.setState({ machineActive: true, compact: window.innerWidth <= 768 })
-    const id = useStore.getState().selectedId
-    if (id) activateVisual(id)
-  })
-  api.ready()
-}
+const remote = runtime.remoteDesktop
 
 async function connectWeb(): Promise<void> {
-  if (window.vide) return
+  if (!runtime.viewer) return
   const { api, connection, ready } = createWebApi()
   window.vide = api
-  useStore.setState({ isWeb: true })
   document.documentElement.classList.add('web')
   if ('serviceWorker' in navigator && !import.meta.env.DEV) void navigator.serviceWorker.register('sw.js').catch(() => {})
   connection.onClose(() => useStore.setState({ connection: 'reconnecting' }))
   connection.onOpen((reconnected) => {
     useStore.setState({ connection: 'online' })
-    viewed = undefined
-    reportView()
+    resetView()
     if (reconnected) {
       void actions.reattachAll()
       void refreshChatPending()
@@ -170,7 +81,6 @@ async function refreshChatPending(): Promise<void> {
 async function bootstrap(): Promise<void> {
   syncViewport()
   await connectWeb()
-  if (remote) useStore.setState({ isWeb: true })
   const [config, recentDirs, persisted] = await Promise.all([window.vide.configGet(), window.vide.recentDirsLoad(), window.vide.stateLoad()])
   useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })
 
@@ -184,7 +94,7 @@ async function bootstrap(): Promise<void> {
   })
 
   window.vide.onPtyExit(({ agentId, resumable }) => {
-    attached.delete(agentId)
+    forgetView(agentId)
     const s = useStore.getState()
     const agent = s.agents.find((a) => a.id === agentId)
     if (!agent) return
@@ -193,7 +103,7 @@ async function bootstrap(): Promise<void> {
       useStore.setState({ statuses: { ...s.statuses, [agentId]: 'exited' } })
       return
     }
-    if (!s.isWeb) void window.vide.terminalKill(agentId)
+    if (runtime.local) void window.vide.terminalKill(agentId)
     actions.dropAgent(agentId)
   })
 
@@ -221,11 +131,11 @@ async function bootstrap(): Promise<void> {
   }
   window.addEventListener('focus', () => {
     reassertSize()
-    if (!window.machines) return
+    if (!runtime.nativeWindow) return
     // Let Electron finish restoring the previously focused element first.
     requestAnimationFrame(() => {
       const s = useStore.getState()
-      if (!document.hasFocus() || !s.machineActive || !s.selectedId || (s.compact && s.isWeb) || s.chatScope ||
+      if (!document.hasFocus() || !s.machineActive || !s.selectedId || (s.compact && !runtime.local) || s.chatScope ||
         s.dialog || s.paletteOpen || s.settingsOpen || s.searchOpen || s.overlay !== 'none' ||
         document.querySelector('dialog[open]') ||
         document.activeElement?.closest('input, textarea, select, [contenteditable], [data-browser-pane]')) return
@@ -266,12 +176,12 @@ async function bootstrap(): Promise<void> {
     actions.selectWorkspace(persisted.workspaces[0].id, 'click')
   }
   const requested = location.hash.match(/^#chat=([\w-]+)$/)?.[1]
-  if (!remote && useStore.getState().isWeb && 'serviceWorker' in navigator) {
+  if (runtime.viewer && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', ({ data }) => {
       if (data?.type === 'open-chat' && (data.scope === 'all' || useStore.getState().projects.some((p) => p.id === data.scope))) actions.openChat(data.scope)
     })
   }
-  if (!remote && useStore.getState().isWeb && (requested || useStore.getState().compact)) {
+  if (runtime.viewer && (requested || useStore.getState().compact)) {
     await chatReady
     const pending = useStore.getState().chatPending
     const previous = localStorage.getItem(scope + 'chatScope')
@@ -282,7 +192,7 @@ async function bootstrap(): Promise<void> {
   }
   requestAnimationFrame(() => useStore.setState({ booting: false }))
   await restoring
-  installMachines()
+  installMachines(refreshChatPending)
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)
   useStore.subscribe((state, prev) => {
     if (state.chatScope && state.chatScope !== prev.chatScope) localStorage.setItem(scope + 'chatScope', state.chatScope)

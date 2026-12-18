@@ -140,6 +140,42 @@ export function readCodexHistory(cwd: string, threadId: string, cursor: string |
 
 const initialize = { id: 1, method: 'initialize', params: { clientInfo: { name: 'vide', title: 'Vide', version: '1' }, capabilities: { experimentalApi: true } } }
 
+// Provider prompts are scoped to one live request. The caller cancels
+// the controller on server resolution, completion or shutdown.
+function answerPrompt(turn: ChatTurn, method: string, params: Record<string, any>,
+  controller: AbortController, respond: (result: object) => void): void {
+  if (method === 'mcpServer/elicitation/request') {
+    const meta = params._meta
+    const decide = (ok: boolean) => respond({ action: ok ? 'accept' : 'decline', content: ok ? {} : null, _meta: null })
+    // Only the Codex one-call confirmation has this shape. Don't
+    // accept arbitrary forms, URL flows or session-wide grants.
+    if (!turn.mcp || !turn.approve || params.mode !== 'form' || meta?.codex_approval_kind !== 'mcp_tool_call' ||
+        typeof meta.tool_name !== 'string' || typeof params.serverName !== 'string' ||
+        !params.requestedSchema?.properties || Object.keys(params.requestedSchema.properties).length) {
+      decide(false)
+      return
+    }
+    const title = 'Allow ' + params.serverName + ' · ' + meta.tool_name + ' once?'
+    const detail = JSON.stringify(meta.tool_params ?? {}, null, 2)
+    void turn.approve(title, detail, controller.signal).then(decide, () => decide(false))
+  } else if (method === 'item/tool/requestUserInput') {
+    void (async () => {
+      const answers: Record<string, { answers: string[] }> = Object.create(null)
+      for (const q of params.questions) {
+        if (!turn.ask || q.isSecret || controller.signal.aborted) break
+        const answer = await turn.ask({ question: q.question, options: q.options ?? [] }, controller.signal)
+        if (answer) answers[q.id] = { answers: [answer] }
+      }
+      respond({ answers })
+    })().catch(() => respond({ answers: {} }))
+  } else if (turn.worker && turn.approve && params.command && !params.additionalPermissions && !params.networkApprovalContext &&
+             (!params.availableDecisions || params.availableDecisions.includes('accept'))) {
+    const detail = [params.reason, params.cwd, params.command].filter(Boolean).join('\n')
+    void turn.approve('Allow this command once?', detail, controller.signal)
+      .then((ok) => respond({ decision: ok ? 'accept' : 'decline' }), () => respond({ decision: 'decline' }))
+  } else respond({ decision: 'decline' })
+}
+
 // One stdio server per active turn. Codex owns the conversation and restores
 // its dynamic tools on resume. Idle chats don't need a background process.
 export function runCodex(turn: ChatTurn): Promise<void> {
@@ -255,36 +291,7 @@ export function runCodex(turn: ChatTurn): Promise<void> {
             const respond = (result: object) => {
               if (requests.delete(id) && !controller.signal.aborted) send({ id, result })
             }
-            if (method === 'mcpServer/elicitation/request') {
-              const meta = params._meta
-              const decide = (ok: boolean) => respond({ action: ok ? 'accept' : 'decline', content: ok ? {} : null, _meta: null })
-              // Only the Codex one-call confirmation has this shape. Don't
-              // accept arbitrary forms, URL flows or session-wide grants.
-              if (!turn.mcp || !turn.approve || params.mode !== 'form' || meta?.codex_approval_kind !== 'mcp_tool_call' ||
-                  typeof meta.tool_name !== 'string' || typeof params.serverName !== 'string' ||
-                  !params.requestedSchema?.properties || Object.keys(params.requestedSchema.properties).length) {
-                decide(false)
-                return
-              }
-              const title = 'Allow ' + params.serverName + ' · ' + meta.tool_name + ' once?'
-              const detail = JSON.stringify(meta.tool_params ?? {}, null, 2)
-              void turn.approve(title, detail, controller.signal).then(decide, () => decide(false))
-            } else if (method === 'item/tool/requestUserInput') {
-              void (async () => {
-                const answers: Record<string, { answers: string[] }> = Object.create(null)
-                for (const q of params.questions) {
-                  if (!turn.ask || q.isSecret || controller.signal.aborted) break
-                  const answer = await turn.ask({ question: q.question, options: q.options ?? [] }, controller.signal)
-                  if (answer) answers[q.id] = { answers: [answer] }
-                }
-                respond({ answers })
-              })().catch(() => respond({ answers: {} }))
-            } else if (turn.worker && turn.approve && params.command && !params.additionalPermissions && !params.networkApprovalContext &&
-                       (!params.availableDecisions || params.availableDecisions.includes('accept'))) {
-              const detail = [params.reason, params.cwd, params.command].filter(Boolean).join('\n')
-              void turn.approve('Allow this command once?', detail, controller.signal)
-                .then((ok) => respond({ decision: ok ? 'accept' : 'decline' }), () => respond({ decision: 'decline' }))
-            } else respond({ decision: 'decline' })
+            answerPrompt(turn, method, params, controller, respond)
             return
           }
           if (method !== 'item/tool/call' || !threadId || !turnId || params.threadId !== threadId || turnId !== params.turnId) {

@@ -1,3 +1,4 @@
+import { runtime } from '../runtime'
 import { createContext, memo, useContext, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -162,7 +163,6 @@ export function JobCard({ job, notice, stop, draft, scope, disabled }: { job: Jo
 export function Options({ settings, change, provider, mcpIssues = [] }: {
   settings: ChatSettings; change: (s: ChatSettings) => void; provider: string; mcpIssues?: McpIssue[]
 }): React.JSX.Element {
-  const isWeb = useStore((s) => s.isWeb)
   const [show, setShow] = useState(false)
   const [models, setModels] = useState<ChatModel[]>()
   const [error, setError] = useState('')
@@ -203,7 +203,7 @@ export function Options({ settings, change, provider, mcpIssues = [] }: {
         </ul>
         <p className="mt-1 text-xs text-zinc-400">Vide retries on your next message.</p>
       </section>}
-      {isWeb && !window.machines && <ChatAlerts />}
+      {runtime.viewer && <ChatAlerts />}
     </div>}
   </>
 }

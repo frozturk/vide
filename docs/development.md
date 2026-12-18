@@ -34,7 +34,16 @@ cannot allocate a runner, use **Re-run failed jobs** to request `macos-latest`.
 Vide starts litemux on demand and connects over `127.0.0.1` using a token from
 the litemux connection file in Electron’s user data directory. Each terminal
 has a session name of the form `vide-<kind>-<dir>-<shortid>`. Vide reaps
-orphaned sessions on startup.
+orphaned sessions only after loading a valid workspace file. If the file is
+missing, Vide starts empty and skips cleanup. Invalid or unreadable files stop
+startup before any sessions are reaped. Preserve the file and repair it or
+restore a valid backup before relaunching.
+
+The main process owns workspace state. Services commit changes against the
+latest snapshot through `updateState` in [state.ts](../src/main/state.ts).
+Register IPC contracts, local access and change notifications in
+[channels.ts](../src/shared/channels.ts) and implement handlers under
+[src/main/ipc](../src/main/ipc).
 
 | Resource | `npm run dev` | Production |
 | --- | --- | --- |

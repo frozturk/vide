@@ -1,3 +1,4 @@
+import { runtime } from './runtime'
 import { lazy, Suspense } from 'react'
 import { useStore } from './store'
 import { Chat, ChatBar } from './components/Chat'
@@ -24,8 +25,8 @@ export default function App(): React.JSX.Element {
   const pinned = useStore((s) => s.panelPinned)
   const panelWidth = useStore((s) => s.panelWidth)
   const compact = useStore((s) => s.compact)
-  const mobileWelcome = useStore((s) => s.isWeb && s.compact && !s.agents.length && s.chatScope === 'all')
-  const dock = useStore((s) => (s.compact && s.isWeb ? s.selectedId : null))
+  const mobileWelcome = useStore((s) => !runtime.local && s.compact && !s.agents.length && s.chatScope === 'all')
+  const dock = useStore((s) => (s.compact && !runtime.local ? s.selectedId : null))
   const reconnecting = useStore((s) => s.connection === 'reconnecting')
 
   return (
