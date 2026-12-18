@@ -46,11 +46,16 @@ export function removeProject(projectId: string, busy: (id: string) => boolean, 
   if (owned.some((w) => busy(w.id))) throw new Error('Stop the chat worker before removing its project')
   if (owned.some((w) => inUse(w.path) || agents.some((a) => a.workspaceId === w.id)))
     throw new Error('Close project terminals first')
-  updateState((s) => ({
-    ...s,
-    projects: s.projects.filter((p) => p.id !== projectId),
-    workspaces: s.workspaces.filter((w) => w.projectId !== projectId)
-  }))
+  updateState((s) => {
+    const lastHandoffs = { ...s.lastHandoffs }
+    delete lastHandoffs[projectId]
+    return {
+      ...s,
+      lastHandoffs,
+      projects: s.projects.filter((p) => p.id !== projectId),
+      workspaces: s.workspaces.filter((w) => w.projectId !== projectId)
+    }
+  })
   stop()
   for (const workspace of owned) removeBrowserWorkspace(workspace.id)
 }

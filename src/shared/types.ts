@@ -73,7 +73,6 @@ export interface WorkspaceAdoptRequest {
 
 export interface WorkspaceDeleteRequest {
   workspaceId: string
-  force: boolean
   deleteBranch: boolean
 }
 

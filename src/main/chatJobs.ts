@@ -255,7 +255,7 @@ export class ChatJobs {
         job.replyAt = info.replyAt
       } else if (info?.state === 'busy' || info?.state === 'waiting') job.status = info.state
       else if (!agent || (info?.state === 'offline' && now - job.started > 30_000)) job.status = 'failed'
-      else if (info?.state === 'idle' && before === 'busy') job.status = 'unconfirmed'
+      else if (info?.state === 'idle' && (before === 'busy' || before === 'waiting')) job.status = 'unconfirmed'
       else if (before === 'starting' && now - job.started > 120_000) job.status = 'unconfirmed'
       if (before !== job.status) {
         dirty = true

@@ -10,15 +10,7 @@ import type {
 } from '../../shared/types'
 import { removeBrowserWorkspace } from '../browser'
 import { getConfig } from '../config'
-import {
-  createWorktree,
-  hasLocalFiles,
-  orphanWorktrees,
-  projectRootOf,
-  removeWorktree,
-  repoRoot,
-  worktreeStatus
-} from '../git'
+import { createWorktree, hasLocalFiles, orphanWorktrees, projectRootOf, removeWorktree, repoRoot } from '../git'
 import { confirmDiscard, prepareScript, type ScriptChat } from '../lifecycle'
 import { defaultShell } from '../platform'
 import { killPty } from '../pty'
@@ -192,23 +184,15 @@ export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: strin
   if (!workspace) throw new Error('Workspace not found')
   if (workspace.kind === 'main') throw new Error('The Main workspace cannot be deleted')
   return withWorkspace(workspace.path, async () => {
-    const check = async () => {
-      const info = await worktreeStatus(workspace.path, workspace.baseSha)
-      if (!loadState().workspaces.includes(workspace)) throw new Error('Workspace changed during teardown')
-      if (busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
-      if ((info.dirty || info.hasOwnCommits) && !req.force)
-        throw new Error('Workspace has changes or commits. Review before deleting.')
-      return info
-    }
-    await check()
+    if (busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
     await teardown(workspace.path, client)
-    const after = await check()
+    if (!loadState().workspaces.includes(workspace)) throw new Error('Workspace changed during teardown')
     for (const agent of loadState().agents.filter((a) => a.workspaceId === workspace.id)) await killPty(agent)
     const result = await removeWorktree({
       path: workspace.path,
       branch: workspace.branch,
-      cleanupBase: after.hasOwnCommits ? undefined : workspace.baseSha,
-      force: after.dirty,
+      cleanupBase: workspace.baseSha,
+      force: true,
       deleteBranch: req.deleteBranch
     })
     forget(workspace)

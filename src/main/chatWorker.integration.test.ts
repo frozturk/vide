@@ -115,6 +115,8 @@ exec /bin/cat
         await resumeConversations(loadState().agents, kinds, '/bin/sh')
         await request(info, { op: 'state', name, value: 'idle' })
         await service.switchMode('p', agent.id, 'chat')
+        const chatCommit = loadState().lastHandoffs?.p
+        expect(chatCommit).toEqual(expect.any(String))
         expect(loadState().agents).toEqual([])
         expect(conversationId(info, agent.id)).toBeNull()
         await vi.waitFor(() => expect(existsSync(info)).toBe(false))
@@ -124,7 +126,9 @@ exec /bin/cat
         expect(loadState().agents).toEqual([])
         expect(service.workerTabs().map((t) => t.agentId)).toEqual([agent.id])
         rmSync(stateTemp, { recursive: true })
+        expect(loadState().lastHandoffs?.p).toBe(chatCommit)
         await service.switchMode('p', agent.id, 'terminal')
+        expect(loadState().lastHandoffs?.p).not.toBe(chatCommit)
         expect(loadState().agents.map((a) => a.id)).toEqual([agent.id])
         expect(conversationId(info, agent.id)).toBe(threadId)
         expect(service.workerTabs()).toEqual([])

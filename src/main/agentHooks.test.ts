@@ -48,6 +48,29 @@ describe('agent hooks', () => {
     expect(merged.hooks!.Notification[0].matcher).toBe('permission_prompt')
   })
 
+  it.each(['codex', 'claude'] as const)(
+    'preserves personal commands and matcher metadata in a mixed %s group',
+    (agent) => {
+      const old = mergeHooks({}, CODEX_EVENTS, "/Fr's Vide/litemux", agent, "/Fr's Vide/vide-session-hook")
+      const personal = [
+        { command: 'say ready' },
+        { command: 'my-litemux', args: ['hook', 'idle'] },
+        { command: "echo '/path/litemux' hook reply" }
+      ]
+      const group = old.hooks!.SessionStart[0]
+      group.hooks!.push(...personal)
+      const mixed = { ...group, custom: 'keep' }
+      old.hooks!.SessionStart = [mixed]
+      const refresh = (config: typeof old) =>
+        mergeHooks(config, CODEX_EVENTS, '/new/litemux', agent, '/new/vide-session-hook')
+      const result = refresh(old)
+      expect(result.hooks!.SessionStart).toHaveLength(2)
+      expect(result.hooks!.SessionStart[0]).toEqual({ ...mixed, hooks: personal })
+      expect(JSON.stringify(result)).not.toContain("Fr's Vide")
+      expect(refresh(result)).toEqual(result)
+    }
+  )
+
   it('replaces its own previous entries instead of duplicating them', () => {
     const once = mergeHooks({}, events, '/old/litemux', 'codex')
     const twice = mergeHooks(once, events, '/new/litemux', 'codex')

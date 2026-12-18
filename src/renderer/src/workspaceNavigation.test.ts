@@ -435,7 +435,7 @@ it('preserves a newer selection and dialog while a workspace deletion is pending
       dialog: { kind: 'delete-workspace', workspaceId: 'a-main', dirty: false, hasOwnCommits: false },
       replies: { 'a-terminal': { text: 'done', at: 1 } }
     })
-    const pending = confirmDeleteWorkspace(false, false)
+    const pending = confirmDeleteWorkspace(false)
     useStore.setState({ dialog: { kind: 'spawn' }, selectedWorkspaceId: 'b-main', selectedId: 'b-terminal' })
     finish()
     await pending

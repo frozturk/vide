@@ -109,29 +109,25 @@ async function checkDeletionDialogs() {
     workspaces()[0].click()
     await waitFor(() => !!panel(), 'workspace confirmation')
     const checkbox = panel()?.querySelector<HTMLInputElement>('input[type=checkbox]')
-    const input = panel()?.querySelector<HTMLInputElement>('input:not([type])')
-    if (!checkbox || !input || checkbox.checked || input.value || !button('Delete Workspace')?.disabled)
-      throw new Error('Deletion dialog retained a previous decision')
-    return { checkbox, input }
-  }
-  async function confirmName(input: HTMLInputElement, name = 'first') {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-    setter?.call(input, name)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    await waitFor(() => button('Delete Workspace')?.disabled === false, 'delete button to enable')
+    if (
+      !checkbox ||
+      checkbox.checked ||
+      button('Delete Workspace')?.disabled ||
+      !panel()?.textContent?.includes('teardown')
+    )
+      throw new Error('Expected a single deletion confirmation with branch deletion off')
+    return checkbox
   }
   const first = await open()
-  first.checkbox.click()
-  await confirmName(first.input)
+  first.click()
   button('Cancel')!.click()
   await waitFor(() => !panel(), 'dialog cancellation')
-  await confirmName((await open()).input)
+  await open()
   button('Delete Workspace')!.click()
   await waitFor(() => !panel() && workspaces().length === 1, 'workspace removal')
   workspaces()[0].click()
   await waitFor(() => !!panel(), 'dirty workspace confirmation')
   if (panel()?.querySelector('input[type=checkbox]')) throw new Error('Unexpected branch deletion option')
-  await confirmName(panel()!.querySelector<HTMLInputElement>('input:not([type])')!, 'second')
   button('Delete Workspace')!.click()
   await waitFor(() => !panel() && !workspaces().length, 'dirty workspace removal')
 }

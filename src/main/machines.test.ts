@@ -70,6 +70,30 @@ afterEach(() => {
   rmSync(fixture.dir, { recursive: true, force: true })
 })
 
+it('forwards only metadata requests from a guest before activation and while hidden', async () => {
+  const write = vi.fn()
+  const group = start('A')
+  group.roster([peer], write)
+  group.receive(peer.session, { t: 'overview', value: { projects: [], agents: [], workspaces: [], pending: {} } })
+  const select = fixture.handlers.get('machines:select')!
+  const send = fixture.listeners.get('machines:send')!
+  const guest = { sender: fixture.guest }
+  const check = () => {
+    write.mockClear()
+    send(guest, 'pty:input', { agentId: 'a', data: 'x' })
+    send(guest, 'pty:resize', { agentId: 'a', cols: 80, rows: 24 })
+    send(guest, 'pty:view', { agentId: 'a' })
+    send({ sender: {} }, 'pty:sync', null)
+    send(guest, 'pty:sync', null)
+    expect(write).toHaveBeenCalledExactlyOnceWith(peer.session, { t: 'send', ch: 'pty:sync', arg: null })
+  }
+  await select({ sender }, { machine: peer.id })
+  check()
+  fixture.listeners.get('machines:ready')!(guest)
+  await select(guest, { machine: 'local' })
+  check()
+})
+
 it('keeps focus and selection on the visible machine when a hidden button fires again', async () => {
   const group = start('A')
   group.roster([peer], vi.fn())

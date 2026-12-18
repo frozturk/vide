@@ -49,6 +49,7 @@ function buildMenu(): Menu {
   return Menu.buildFromTemplate(template)
 }
 
+let mainWindow: BrowserWindow | undefined
 let confirmedQuit = false
 
 function prepareToQuit(): void {
@@ -86,6 +87,7 @@ async function createWindow(): Promise<void> {
       backgroundThrottling: false
     }
   })
+  mainWindow = win
   registerClient(DESKTOP, (channel, payload) => {
     if (!win.webContents.isDestroyed()) win.webContents.send(channel, payload)
   })
@@ -94,6 +96,7 @@ async function createWindow(): Promise<void> {
   await browser.restore()
   const stopBrowserControl = await startBrowserControl(browser)
   win.once('closed', () => {
+    mainWindow = undefined
     stopBrowserControl()
     browser.stop()
   })
@@ -136,7 +139,7 @@ async function createWindow(): Promise<void> {
   }
 }
 
-app.whenReady().then(async () => {
+async function start() {
   if (process.platform === 'win32') app.setAppUserModelId('com.vide.app')
   const iconPath = join(app.getAppPath(), 'build/icon.png')
   if (!app.isPackaged && app.dock && existsSync(iconPath)) app.dock.setIcon(iconPath)
@@ -165,10 +168,22 @@ app.whenReady().then(async () => {
   const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id, s.kindId, s.cwd)))
   if (canReapSessions()) await reapOrphanSessions(keep)
   await createWindow()
-})
+}
 
-app.on('will-quit', () => {
-  stopRelay()
-  prepareToQuit()
-})
-app.on('window-all-closed', () => app.quit())
+// The workspace inventory, terminal server and chat histories have one writer.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  })
+  void app.whenReady().then(start)
+  app.on('will-quit', () => {
+    stopRelay()
+    prepareToQuit()
+  })
+  app.on('window-all-closed', () => app.quit())
+}

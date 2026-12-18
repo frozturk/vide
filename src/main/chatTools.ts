@@ -91,7 +91,7 @@ interface TransferPreview {
   task?: string
   reply?: string
 }
-type CommitTransfer = (preview: TransferPreview, commitInventory: () => void) => void
+type CommitTransfer = (preview: TransferPreview, commitInventory: (handoffId: string) => void) => void
 
 export interface Workers {
   readTarget(agent: SessionAgent): { native: boolean; threadId?: string; reply?: string }

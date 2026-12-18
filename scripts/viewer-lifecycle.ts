@@ -126,7 +126,7 @@ export async function viewerLifecycle() {
       }
       if (channel === 'recent:load' || channel === 'chat:workers' || channel === 'ports:list') return []
       if (channel === 'git:summary') return { dirty: 'malformed' }
-      if (channel === 'git:worktreeStatus') return { dirty: true, hasOwnCommits: !deletions.length }
+      if (channel === 'git:worktreeStatus') return { dirty: !!deletions.length, hasOwnCommits: !deletions.length }
       if (channel === 'workspace:delete') {
         assert(arg && typeof arg === 'object' && 'workspaceId' in arg)
         deletions.push(arg)
@@ -244,8 +244,8 @@ export async function viewerLifecycle() {
     assert(attachments.every((id) => id === 'shell-0'))
     await evaluate('checkDeletionDialogs()')
     assert.deepEqual(deletions, [
-      { workspaceId: 'first', force: true, deleteBranch: false },
-      { workspaceId: 'second', force: true, deleteBranch: false }
+      { workspaceId: 'first', deleteBranch: false },
+      { workspaceId: 'second', deleteBranch: false }
     ])
     assert(permit)
     permit([])
