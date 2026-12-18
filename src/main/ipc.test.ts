@@ -184,6 +184,40 @@ describe('folder projects', () => {
     } finally { unregisterClient('viewer') }
   })
 
+  it.runIf(process.platform !== 'win32')('requires explicit discard approval for local files, including changes made by teardown', async () => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'vide@example.test')
+    git('config', 'user.name', 'Vide Test')
+    git('commit', '--allow-empty', '-m', 'base')
+    const path = join(root, '.vide/worktrees/task')
+    git('worktree', 'add', '-b', 'vide/task', path)
+    const file = join(path, 'local')
+    const config = join(root, '.vide/config.json')
+    writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo keep > local' } }))
+    const remove = () => invoke('git:deleteOrphan', { path })
+    const prompts: string[] = []
+    let approve = false
+    registerClient(DESKTOP, (channel, event: any) => {
+      if (channel !== 'script:prompt' || !event.card || event.card.script === 'running') return
+      prompts.push(event.card.script)
+      const value = event.card.script === 'approve' ? 'run' : approve && 'discard'
+      void invoke('script:decide', { id: event.id, value })
+    })
+    await expect(remove()).rejects.toThrow('cancelled')
+    expect(prompts).toEqual(['approve', 'discard'])
+    expect(readFileSync(file, 'utf8').trim()).toBe('keep')
+    writeFileSync(config, '{}')
+    git('config', 'status.showUntrackedFiles', 'no')
+    await expect(remove()).rejects.toThrow('cancelled')
+    expect(existsSync(file)).toBe(true)
+    approve = true
+    await remove()
+    expect(prompts).toEqual(['approve', 'discard', 'discard', 'discard'])
+    expect(existsSync(path)).toBe(false)
+    git('show-ref', '--verify', 'refs/heads/vide/task')
+  })
+
   it('opens a non-Git folder, reuses Main, and launches a terminal', async () => {
     const added = await invoke('project:add', { path: root })
     expect(added.workspace).toMatchObject({ kind: 'main', path: root })

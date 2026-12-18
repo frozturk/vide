@@ -4,8 +4,8 @@ import type { Workers } from '../chatTools'
 import type { VideApi, Workspace, WorkspaceAdoptRequest, WorkspaceCreateRequest, WorkspaceDeleteRequest } from '../../shared/types'
 import { removeBrowserWorkspace } from '../browser'
 import { getConfig } from '../config'
-import { createWorktree, orphanWorktrees, projectRootOf, removeWorktree, repoRoot, worktreeStatus } from '../git'
-import { prepareScript, type ScriptChat } from '../lifecycle'
+import { createWorktree, hasLocalFiles, orphanWorktrees, projectRootOf, removeWorktree, repoRoot, worktreeStatus } from '../git'
+import { confirmDiscard, prepareScript, type ScriptChat } from '../lifecycle'
 import { defaultShell } from '../platform'
 import { killPty } from '../pty'
 import { loadState, updateState } from '../state'
@@ -110,12 +110,24 @@ export function deleteOrphan(path: string, client: string, busy: Busy) {
   return withWorkspace(path, async () => {
     const root = await projectRootOf(path)
     const before = await checkOrphan(root, path)
-    if (before.existing && busy(before.existing.id)) throw new Error('Stop the chat worker first')
-    await teardown(path, client)
-    const { existing, candidate } = await checkOrphan(root, path)
-    if (before.existing !== existing || before.candidate.branch !== candidate.branch ||
-      (existing && busy(existing.id))) throw new Error('Workspace changed during teardown')
-    await removeWorktree({ path: candidate.path, force: true, deleteBranch: false })
+    const unchanged = async () => {
+      const { existing, candidate } = await checkOrphan(root, path)
+      if (before.existing !== existing || before.candidate.branch !== candidate.branch)
+        throw new Error('Workspace changed during deletion')
+      if (existing && busy(existing.id)) throw new Error('Stop the chat worker first')
+    }
+    const { candidate, existing } = before
+    if (existing && busy(existing.id)) throw new Error('Stop the chat worker first')
+    const dirty = await hasLocalFiles(candidate.path)
+    if (dirty) {
+      await confirmDiscard(client, candidate.path)
+      await unchanged()
+    }
+    await teardown(candidate.path, client)
+    const after = await hasLocalFiles(candidate.path)
+    if (!dirty && after) await confirmDiscard(client, candidate.path)
+    await unchanged()
+    await removeWorktree({ path: candidate.path, force: after, deleteBranch: false })
     if (existing) forget(existing)
   })
 }

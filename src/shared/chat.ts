@@ -15,7 +15,7 @@ export interface ChatMessage {
 export interface ChatApproval {
   id: string
   title: string
-  script?: 'approve' | 'retry' | 'running'
+  script?: 'approve' | 'retry' | 'running' | 'discard'
   command?: string
   question?: ChatQuestion
   agentId?: string
@@ -24,7 +24,7 @@ export interface ChatApproval {
 
 // A generic approval cannot authorize running a workspace script.
 export function scriptDecision(script: ChatApproval['script'], value: unknown): boolean {
-  return value === false || (script === 'approve' && (value === 'run' || value === 'trust')) ||
+  return value === false || (script === 'discard' && value === 'discard') || (script === 'approve' && (value === 'run' || value === 'trust')) ||
     (script === 'retry' && value === 'retry')
 }
 
