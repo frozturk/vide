@@ -10,12 +10,17 @@ function connection(offerer: boolean) {
     identity: { key: 'local', pin: vi.fn(), sign: vi.fn(), remember: vi.fn() },
     local: { id: 'one', session: 'local' },
     remote: { id: 'two', session: 'remote' },
-    command, state, receive, signal: vi.fn()
+    command,
+    state,
+    receive,
+    signal: vi.fn()
   })
   direct.start(offerer)
   return { direct, command, state, receive }
 }
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 it('bounds retries on a blocked network and allows a manual restart', () => {
   const { direct, command, state } = connection(true)

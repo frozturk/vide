@@ -28,7 +28,13 @@ const PAGE_CHARS = 24000
 export class ChatReads {
   private pending = new Map<string, Pending>()
 
-  async page(tool: 'vide_read' | 'vide_terminal', agent: SessionAgent, args: unknown, workers: Workers, signal: AbortSignal) {
+  async page(
+    tool: 'vide_read' | 'vide_terminal',
+    agent: SessionAgent,
+    args: unknown,
+    workers: Workers,
+    signal: AbortSignal
+  ) {
     const terminal = tool === 'vide_terminal'
     const { before, limit = terminal ? 80 : 16 } = args as { before?: string; limit?: number }
     if (!Number.isInteger(limit) || limit < 1 || limit > (terminal ? 240 : 50)) throw new Error('Invalid read limit')
@@ -36,12 +42,21 @@ export class ChatReads {
     if (!workspaceId) throw new Error('Missing workspace')
     const target = workers.readTarget(agent)
     if (terminal && target.native) throw new Error('Chat workers have no terminal. Use vide_read.')
-    if (!terminal && agent.kindId !== 'codex' && agent.kindId !== 'claude') throw new Error('Use vide_terminal for this agent.')
+    if (!terminal && agent.kindId !== 'codex' && agent.kindId !== 'claude')
+      throw new Error('Use vide_terminal for this agent.')
     const source = terminal ? 'terminal' : agent.kindId
     const threadId = terminal ? undefined : target.threadId
     const saved = before === undefined ? undefined : this.pending.get(before)
-    if (before !== undefined && (!saved || saved.tool !== tool || saved.source !== source || saved.agentId !== agentId ||
-        saved.workspaceId !== workspaceId || saved.threadId !== threadId)) throw new Error('Invalid or expired page. Start again without before.')
+    if (
+      before !== undefined &&
+      (!saved ||
+        saved.tool !== tool ||
+        saved.source !== source ||
+        saved.agentId !== agentId ||
+        saved.workspaceId !== workspaceId ||
+        saved.threadId !== threadId)
+    )
+      throw new Error('Invalid or expired page. Start again without before.')
     if (before) this.pending.delete(before)
     const page: Pending = saved ?? { tool, agentId, workspaceId, threadId, source, events: [] }
     if (!saved && terminal) {
@@ -66,7 +81,8 @@ export class ChatReads {
     }
     signal.throwIfAborted()
     const current = workers.readTarget(agent)
-    if (current.native !== target.native || (!terminal && current.threadId !== threadId)) throw new Error('Worker changed during read')
+    if (current.native !== target.native || (!terminal && current.threadId !== threadId))
+      throw new Error('Worker changed during read')
     const events: HistoryEvent[] = []
     let remaining = PAGE_CHARS
     while (page.events.length && events.length < limit && remaining > 0) {
@@ -88,7 +104,9 @@ export class ChatReads {
       this.pending.set(nextBefore, page)
     }
     return {
-      source: page.source, nextBefore, clipped: page.clipped,
+      source: page.source,
+      nextBefore,
+      clipped: page.clipped,
       ...(terminal ? { text: events.map((e) => e.text).join('\n') } : { events })
     }
   }

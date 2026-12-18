@@ -11,6 +11,8 @@
     "build:litemux": "cargo build --release --locked --manifest-path litemux/Cargo.toml && cargo build --release --locked --manifest-path session-hook/Cargo.toml",
     "test:litemux": "cargo test --release --locked --manifest-path litemux/Cargo.toml",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.json",
+    "format": "prettier --write \"*.ts\" \"src/**/*.{ts,tsx,js,css}\" \"scripts/**/*.{ts,js,mjs}\" \"relay/{src,test}/**/*.{ts,js,mjs}\" \"relay/public/*.{js,css}\"",
+    "format:check": "prettier --check \"*.ts\" \"src/**/*.{ts,tsx,js,css}\" \"scripts/**/*.{ts,js,mjs}\" \"relay/{src,test}/**/*.{ts,js,mjs}\" \"relay/public/*.{js,css}\"",
     "test": "vitest run",
     "test:rtc": "npm run build && esbuild scripts/viewer-smoke.ts --platform=browser --bundle --jsx=automatic --outfile=out/main/viewer-smoke.js && esbuild scripts/rtc-smoke.ts --platform=node --packages=external --bundle --outfile=out/main/rtc-smoke.cjs && electron out/main/rtc-smoke.cjs"
   },

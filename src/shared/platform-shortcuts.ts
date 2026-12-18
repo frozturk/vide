@@ -11,7 +11,14 @@ export function shortcutLabel(key: string, shift = false, platform = globalThis.
   return isMacPlatform(platform) ? `⌘${shift ? '⇧' : ''}${key}` : `Ctrl+Shift+${key}`
 }
 
-export function keyInput(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): KeyInput {
+export function keyInput(e: {
+  key: string
+  code: string
+  metaKey: boolean
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+}): KeyInput {
   return { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey }
 }
 

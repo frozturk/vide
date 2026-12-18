@@ -2,10 +2,17 @@ import { Frames } from './rtcFrames'
 import type { Body } from './pairing'
 import type { Signal } from './protocol'
 
-export type RtcCommand = { t: 'start'; offerer: boolean } | { t: 'signal'; signal: Signal } |
-  { t: 'send'; body: Body; token: string } | { t: 'authenticated'; token: string } | { t: 'close' | 'retry' }
-export type RtcEvent = { t: 'signal'; signal: Signal } | { t: 'data'; body: Body } |
-  { t: 'open'; token: string; local: string; remote: string } | { t: 'reset' | 'failed' | 'recovering' | 'recovered' }
+export type RtcCommand =
+  | { t: 'start'; offerer: boolean }
+  | { t: 'signal'; signal: Signal }
+  | { t: 'send'; body: Body; token: string }
+  | { t: 'authenticated'; token: string }
+  | { t: 'close' | 'retry' }
+export type RtcEvent =
+  | { t: 'signal'; signal: Signal }
+  | { t: 'data'; body: Body }
+  | { t: 'open'; token: string; local: string; remote: string }
+  | { t: 'reset' | 'failed' | 'recovering' | 'recovered' }
 
 function fingerprint(description: RTCSessionDescription | null): string {
   const values = description?.sdp.match(/^a=fingerprint:.*$/gm)
@@ -30,26 +37,39 @@ export class RtcLink {
   private pending: Signal[] = []
   private described = false
 
-  constructor(private offerer: boolean, private emit: (event: RtcEvent) => void) {}
+  constructor(
+    private offerer: boolean,
+    private emit: (event: RtcEvent) => void
+  ) {}
 
   run(cmd: RtcCommand) {
     if (this.closed) return
-    if (cmd.t === 'close') { this.closed = true; this.clear(); return }
+    if (cmd.t === 'close') {
+      this.closed = true
+      this.clear()
+      return
+    }
     // Never carry delayed main-process writes into a replacement channel.
     if ('token' in cmd && cmd.token !== this.token) return
     if (cmd.t === 'send') {
-      try { this.frames?.write(cmd.body) } catch { this.failed() }
+      try {
+        this.frames?.write(cmd.body)
+      } catch {
+        this.failed()
+      }
       return
     }
     if (cmd.t === 'authenticated') {
       this.authenticated = true
       return
     }
-    this.work = this.work.then(async () => {
-      if (this.closed) return
-      if (cmd.t === 'signal') return this.signal(cmd.signal)
-      if (cmd.t === 'start' || cmd.t === 'retry') await this.start(cmd.t === 'retry')
-    }).catch(() => this.failed())
+    this.work = this.work
+      .then(async () => {
+        if (this.closed) return
+        if (cmd.t === 'signal') return this.signal(cmd.signal)
+        if (cmd.t === 'start' || cmd.t === 'retry') await this.start(cmd.t === 'retry')
+      })
+      .catch(() => this.failed())
   }
 
   private clear() {
@@ -127,10 +147,15 @@ export class RtcLink {
     for (const signal of this.pending.splice(0)) this.emit({ t: 'signal', signal })
   }
   private create() {
-    const pc = this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] })
+    const pc = (this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }))
     pc.onicecandidate = ({ candidate }) => {
       if (pc !== this.pc || !candidate?.candidate || candidate.sdpMid === null) return
-      const signal: Signal = { kind: 'ice', attempt: this.attempt, candidate: candidate.candidate, mid: candidate.sdpMid }
+      const signal: Signal = {
+        kind: 'ice',
+        attempt: this.attempt,
+        candidate: candidate.candidate,
+        mid: candidate.sdpMid
+      }
       if (!this.described) this.pending.push(signal)
       else this.emit({ t: 'signal', signal })
     }
@@ -149,9 +174,11 @@ export class RtcLink {
         this.emit({ t: 'recovering' })
         this.timer = setTimeout(() => this.failed(), 15000)
         if (this.offerer) {
-          this.work = this.work.then(async () => {
-            if (pc === this.pc) await this.describe(pc, await pc.createOffer({ iceRestart: true }))
-          }).catch(() => this.failed())
+          this.work = this.work
+            .then(async () => {
+              if (pc === this.pc) await this.describe(pc, await pc.createOffer({ iceRestart: true }))
+            })
+            .catch(() => this.failed())
         }
       }
     }
@@ -162,22 +189,36 @@ export class RtcLink {
     dc.bufferedAmountLowThreshold = 32 * 1024
     const guard = (fn: () => void) => {
       if (pc !== this.pc) return
-      try { fn() } catch { this.failed() }
+      try {
+        fn()
+      } catch {
+        this.failed()
+      }
     }
-    const open = () => guard(() => {
-      if (this.frames || !dc.ordered || dc.maxRetransmits != null || dc.maxPacketLifeTime != null) throw new Error('Invalid channel')
-      clearTimeout(this.timer)
-      this.frames = new Frames(dc, Math.min(16384, pc.sctp?.maxMessageSize || 16384), () => guard(() => this.failed()))
-      this.token = crypto.randomUUID()
-      this.emit({ t: 'open', token: this.token, local: fingerprint(pc.localDescription), remote: fingerprint(pc.remoteDescription) })
-    })
+    const open = () =>
+      guard(() => {
+        if (this.frames || !dc.ordered || dc.maxRetransmits != null || dc.maxPacketLifeTime != null)
+          throw new Error('Invalid channel')
+        clearTimeout(this.timer)
+        this.frames = new Frames(dc, Math.min(16384, pc.sctp?.maxMessageSize || 16384), () =>
+          guard(() => this.failed())
+        )
+        this.token = crypto.randomUUID()
+        this.emit({
+          t: 'open',
+          token: this.token,
+          local: fingerprint(pc.localDescription),
+          remote: fingerprint(pc.remoteDescription)
+        })
+      })
     if (dc.readyState === 'open') open()
     else dc.onopen = open
     dc.onbufferedamountlow = () => guard(() => this.frames?.flush())
-    dc.onmessage = event => guard(() => {
-      const body = this.frames!.read(event.data, this.authenticated)
-      if (body) this.emit({ t: 'data', body })
-    })
+    dc.onmessage = (event) =>
+      guard(() => {
+        const body = this.frames!.read(event.data, this.authenticated)
+        if (body) this.emit({ t: 'data', body })
+      })
     dc.onclose = dc.onerror = () => guard(() => this.failed())
   }
 }

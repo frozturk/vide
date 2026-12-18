@@ -14,14 +14,17 @@ const mock = vi.hoisted(() => ({ dir: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => mock.dir, getAppPath: () => process.cwd(), isPackaged: false } }))
 
 it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))(
-  'answers terminal queries during a remote launch before either desktop has opened the tab', async () => {
-    const cwd = mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-remote-')))
+  'answers terminal queries during a remote launch before either desktop has opened the tab',
+  async () => {
+    const cwd = (mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-remote-'))))
     const info = runtimeStateFile(join(cwd, 'litemux'))
     const id = randomUUID()
     const shell = join(cwd, 'test-agent')
     // Ask for the cursor position after spawn completes. The agent cannot
     // draw its first screen until it receives the six-byte ESC[1;1R reply.
-    writeFileSync(shell, `#!/bin/sh
+    writeFileSync(
+      shell,
+      `#!/bin/sh
 stty raw -echo
 while [ ! -f start ]; do sleep 0.01; done
 printf '\\033[6n'
@@ -29,16 +32,18 @@ dd bs=1 count=6 of=reply 2>/dev/null
 printf 'ready'
 touch drawn
 exec /bin/cat
-`, { mode: 0o755 })
-    let local = '', remote = ''
+`,
+      { mode: 0o755 }
+    )
+    let local = '',
+      remote = ''
     registerClient(DESKTOP, (ch, payload) => {
       if (ch === 'pty:data') local += (payload as { data: string }).data
     })
     configureRemote({
       blocked: new Set(),
-      invoke: (ch, _, client) => ch === 'terminal:spawn'
-        ? spawnPty(client, id, shell, '', cwd, 'shell')
-        : attachPty(client, id, 'shell', cwd),
+      invoke: (ch, _, client) =>
+        ch === 'terminal:spawn' ? spawnPty(client, id, shell, '', cwd, 'shell') : attachPty(client, id, 'shell', cwd),
       send: (_, __, client) => viewPty(client, id, true)
     })
     const peer = openRemoteClient((msg) => {
@@ -63,4 +68,6 @@ exec /bin/cat
       await vi.waitFor(() => expect(existsSync(info)).toBe(false))
       rmSync(cwd, { recursive: true, force: true })
     }
-  }, 20000)
+  },
+  20000
+)

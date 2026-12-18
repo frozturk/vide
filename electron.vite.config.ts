@@ -4,6 +4,13 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   main: { plugins: [externalizeDepsPlugin()] },
-  preload: { plugins: [externalizeDepsPlugin()], build: { rollupOptions: { input: { rtc: 'src/preload/rtc.ts', index: 'src/preload/index.ts', 'browser-tab': 'src/preload/browser-tab.ts' } } } },
+  preload: {
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        input: { rtc: 'src/preload/rtc.ts', index: 'src/preload/index.ts', 'browser-tab': 'src/preload/browser-tab.ts' }
+      }
+    }
+  },
   renderer: { base: './', plugins: [react(), tailwindcss()] }
 })

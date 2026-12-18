@@ -74,9 +74,14 @@ function hideInputBox(agentId: string): void {
   const top = compact ? `${-INPUT_RESERVE_ROWS * rowHeight}px` : ''
   if (e.container.style.top !== top) e.container.style.top = top
   const buf = e.term.buffer.active
-  const lines = Array.from({ length: e.term.rows }, (_, i) => buf.getLine(buf.viewportY + i)?.translateToString(true) ?? '')
+  const lines = Array.from(
+    { length: e.term.rows },
+    (_, i) => buf.getLine(buf.viewportY + i)?.translateToString(true) ?? ''
+  )
   const box = compact && buf.viewportY === buf.baseY ? inputBoxRows(lines) : null
-  rows.forEach((row, i) => { row.style.display = box && i >= box[0] && i <= box[1] ? 'none' : '' })
+  rows.forEach((row, i) => {
+    row.style.display = box && i >= box[0] && i <= box[1] ? 'none' : ''
+  })
   rowsEl.style.paddingTop = box ? `${(box[1] - box[0] + 1) * rowHeight}px` : ''
 }
 
@@ -102,17 +107,39 @@ export function createTerminal(agentId: string, kindId?: string): void {
   term.loadAddon(new Unicode11Addon())
   term.unicode.activeVersion = '11'
   term.loadAddon(new WebLinksAddon((event, uri) => openLink(agentId, uri, event)))
-  if (runtime.canOpenIde) term.registerLinkProvider({
-    provideLinks: (y, callback) => {
-      const cwd = useStore.getState().agents.find((a) => a.id === agentId)?.cwd
-      const candidates = cwd ? fileLinkCandidates(term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '') : []
-      if (!cwd || !candidates.length) return callback(undefined)
-      window.vide.fileUrls(cwd, candidates.map((c) => c.path)).then((urls) => callback(candidates.flatMap((c, i) => {
-        const url = urls[i]
-        return url ? [{ text: c.text, range: { start: { x: c.start + 1, y }, end: { x: c.start + c.text.length, y } }, activate: (event: MouseEvent) => openFileLink(agentId, url, c.suffix, event) }] : []
-      })), () => callback(undefined))
-    }
-  })
+  if (runtime.canOpenIde)
+    term.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        const cwd = useStore.getState().agents.find((a) => a.id === agentId)?.cwd
+        const candidates = cwd
+          ? fileLinkCandidates(term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '')
+          : []
+        if (!cwd || !candidates.length) return callback(undefined)
+        window.vide
+          .fileUrls(
+            cwd,
+            candidates.map((c) => c.path)
+          )
+          .then(
+            (urls) =>
+              callback(
+                candidates.flatMap((c, i) => {
+                  const url = urls[i]
+                  return url
+                    ? [
+                        {
+                          text: c.text,
+                          range: { start: { x: c.start + 1, y }, end: { x: c.start + c.text.length, y } },
+                          activate: (event: MouseEvent) => openFileLink(agentId, url, c.suffix, event)
+                        }
+                      ]
+                    : []
+                })
+              ),
+            () => callback(undefined)
+          )
+      }
+    })
   const fit = new FitAddon()
   term.loadAddon(fit)
   const search = new SearchAddon()
@@ -201,7 +228,12 @@ export function attachTerminal(agentId: string, container: HTMLElement): void {
     // xterm activates links on the screen, then reports clicks to the PTY
     // from its parent. A mouse-aware CLI may open the same link externally.
     screen.addEventListener('mousedown', (event) => {
-      if (event.button !== 0 || e.term.modes.mouseTrackingMode === 'none' || !screen.classList.contains('xterm-cursor-pointer')) return
+      if (
+        event.button !== 0 ||
+        e.term.modes.mouseTrackingMode === 'none' ||
+        !screen.classList.contains('xterm-cursor-pointer')
+      )
+        return
       if (isMacPlatform(navigator.platform) ? event.altKey : event.shiftKey) return
       event.stopPropagation()
       event.preventDefault()
@@ -265,42 +297,54 @@ function installTouch(agentId: string, container: HTMLElement): void {
       window.vide.ptyInput(agentId, `\x1b[<${up ? 64 : 65};${col};${row}M`)
     }
   }
-  container.addEventListener('touchstart', (ev) => {
-    cancelAnimationFrame(raf)
-    const t = ev.touches[0]
-    startX = t.clientX
-    startY = lastY = t.clientY
-    lastT = performance.now()
-    acc = 0
-    velocity = 0
-    moved = false
-  }, { passive: true, capture: true })
-  container.addEventListener('touchmove', (ev) => {
-    const t = ev.touches[0]
-    const dy = t.clientY - lastY
-    if (!moved && Math.abs(t.clientY - startY) < 8) return
-    moved = true
-    ev.preventDefault()
-    ev.stopPropagation()
-    const now = performance.now()
-    velocity = dy / Math.max(1, now - lastT)
-    lastT = now
-    lastY = t.clientY
-    wheel(dy)
-  }, { passive: false, capture: true })
-  container.addEventListener('touchend', (ev) => {
-    if (!moved) return
-    ev.preventDefault()
-    ev.stopPropagation()
-    let v = velocity * 16
-    const glide = (): void => {
-      if (Math.abs(v) < 0.6) return
-      wheel(v)
-      v *= 0.92
+  container.addEventListener(
+    'touchstart',
+    (ev) => {
+      cancelAnimationFrame(raf)
+      const t = ev.touches[0]
+      startX = t.clientX
+      startY = lastY = t.clientY
+      lastT = performance.now()
+      acc = 0
+      velocity = 0
+      moved = false
+    },
+    { passive: true, capture: true }
+  )
+  container.addEventListener(
+    'touchmove',
+    (ev) => {
+      const t = ev.touches[0]
+      const dy = t.clientY - lastY
+      if (!moved && Math.abs(t.clientY - startY) < 8) return
+      moved = true
+      ev.preventDefault()
+      ev.stopPropagation()
+      const now = performance.now()
+      velocity = dy / Math.max(1, now - lastT)
+      lastT = now
+      lastY = t.clientY
+      wheel(dy)
+    },
+    { passive: false, capture: true }
+  )
+  container.addEventListener(
+    'touchend',
+    (ev) => {
+      if (!moved) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      let v = velocity * 16
+      const glide = (): void => {
+        if (Math.abs(v) < 0.6) return
+        wheel(v)
+        v *= 0.92
+        raf = requestAnimationFrame(glide)
+      }
       raf = requestAnimationFrame(glide)
-    }
-    raf = requestAnimationFrame(glide)
-  }, { passive: false, capture: true })
+    },
+    { passive: false, capture: true }
+  )
 }
 
 export function refit(agentId: string): void {
@@ -325,7 +369,9 @@ function dropWebgl(e: TermEntry): void {
   if (!e.webgl) return
   const gl = e.webgl
   e.webgl = null
-  e.term.element?.querySelectorAll('canvas').forEach((c) => c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext())
+  e.term.element
+    ?.querySelectorAll('canvas')
+    .forEach((c) => c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext())
   gl.dispose()
 }
 
@@ -411,17 +457,27 @@ export function disposeTerminal(agentId: string): void {
 
 function openFileLink(agentId: string, url: string, suffix: string, event: MouseEvent): void {
   if (opensInBrowser(url) || (event.metaKey && event.shiftKey)) openLink(agentId, url, event)
-  else void window.vide.openFileInIde(url, suffix).catch((error) => alert(`Could not open VS Code: ${error instanceof Error ? error.message : String(error)}`))
+  else
+    void window.vide
+      .openFileInIde(url, suffix)
+      .catch((error) => alert(`Could not open VS Code: ${error instanceof Error ? error.message : String(error)}`))
 }
 
 function openLink(agentId: string, uri: string, event: MouseEvent): void {
   const s = useStore.getState()
   const workspaceId = s.agents.find((a) => a.id === agentId)?.workspaceId
-  if (!runtime.canBrowseWorkspace || !workspaceId || (event.metaKey && event.shiftKey) || !/^(https?|file):\/\//i.test(uri)) {
+  if (
+    !runtime.canBrowseWorkspace ||
+    !workspaceId ||
+    (event.metaKey && event.shiftKey) ||
+    !/^(https?|file):\/\//i.test(uri)
+  ) {
     void window.vide.openExternal(uri)
     return
   }
   const existing = s.browserTabs.find((t) => t.workspaceId === workspaceId && t.url === new URL(uri).href)
-  const opened = existing ? window.vide.browserSelect(workspaceId, existing.id) : window.vide.browserOpen(workspaceId, uri)
+  const opened = existing
+    ? window.vide.browserSelect(workspaceId, existing.id)
+    : window.vide.browserOpen(workspaceId, uri)
   void opened.then(() => useStore.setState({ browserOpen: true }))
 }

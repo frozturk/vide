@@ -74,34 +74,103 @@ function CommandPaletteInner(): React.JSX.Element {
   const items = useMemo<PaletteItem[]>(() => {
     const all: PaletteItem[] = workspaces.map((w) => {
       const project = projects.find((p) => p.id === w.projectId)
-      return { id: `workspace:${w.id}`, label: `${project?.name ?? 'Project'} / ${w.kind === 'main' ? 'Main' : w.name}`, hint: w.branch ?? w.path, action: () => selectWorkspace(w.id, 'click') }
+      return {
+        id: `workspace:${w.id}`,
+        label: `${project?.name ?? 'Project'} / ${w.kind === 'main' ? 'Main' : w.name}`,
+        hint: w.branch ?? w.path,
+        action: () => selectWorkspace(w.id, 'click')
+      }
     })
     all.unshift({ id: 'chat', label: 'Vide Chat', hint: 'All projects', action: () => openChat() })
-    for (const project of projects) all.push({ id: 'chat:' + project.id, label: 'Chat · ' + project.name, hint: project.rootPath, action: () => openChat(project.id) })
-    all.push(...agents.map((a) => {
-      const kind = config?.agentKinds.find((k) => k.id === a.kindId)
-      return {
-        id: `agent:${a.id}`,
-        label: titles[a.id] ?? a.sessionName,
-        hint: `${workspaces.find((w) => w.id === a.workspaceId)?.name ?? basename(a.projectRoot)} · ${statuses[a.id] ?? 'idle'}`,
-        kindId: a.kindId,
-        kindColor: kind?.color,
-        status: statuses[a.id] ?? 'idle',
-        action: () => selectAgent(a.id, 'click')
-      }
-    }))
+    for (const project of projects)
+      all.push({
+        id: 'chat:' + project.id,
+        label: 'Chat · ' + project.name,
+        hint: project.rootPath,
+        action: () => openChat(project.id)
+      })
     all.push(
-      { id: 'cmd:workspace', label: 'New Workspace', hint: 'command', kbd: shortcutLabel('N'), action: openNewWorkspaceDialog },
-      { id: 'cmd:spawn', label: 'New Agent', hint: 'choose directory or worktree', kbd: shortcutLabel('T'), action: openSpawnDialog },
-      { id: 'cmd:add-terminal', label: 'Add Terminal to Current Workspace', hint: 'command', action: openAddTerminalDialog },
-      { id: 'cmd:delete-workspace', label: 'Delete Current Workspace', hint: 'command', action: () => void requestDeleteWorkspace() },
-      { id: 'cmd:remove-project', label: 'Remove Current Project', hint: 'files stay on disk', action: () => void removeCurrentProject() },
-      { id: 'cmd:diff', label: 'Toggle Diff', hint: 'command', kbd: shortcutLabel('D'), action: () => toggleOverlay('diff') },
+      ...agents.map((a) => {
+        const kind = config?.agentKinds.find((k) => k.id === a.kindId)
+        return {
+          id: `agent:${a.id}`,
+          label: titles[a.id] ?? a.sessionName,
+          hint: `${workspaces.find((w) => w.id === a.workspaceId)?.name ?? basename(a.projectRoot)} · ${statuses[a.id] ?? 'idle'}`,
+          kindId: a.kindId,
+          kindColor: kind?.color,
+          status: statuses[a.id] ?? 'idle',
+          action: () => selectAgent(a.id, 'click')
+        }
+      })
+    )
+    all.push(
+      {
+        id: 'cmd:workspace',
+        label: 'New Workspace',
+        hint: 'command',
+        kbd: shortcutLabel('N'),
+        action: openNewWorkspaceDialog
+      },
+      {
+        id: 'cmd:spawn',
+        label: 'New Agent',
+        hint: 'choose directory or worktree',
+        kbd: shortcutLabel('T'),
+        action: openSpawnDialog
+      },
+      {
+        id: 'cmd:add-terminal',
+        label: 'Add Terminal to Current Workspace',
+        hint: 'command',
+        action: openAddTerminalDialog
+      },
+      {
+        id: 'cmd:delete-workspace',
+        label: 'Delete Current Workspace',
+        hint: 'command',
+        action: () => void requestDeleteWorkspace()
+      },
+      {
+        id: 'cmd:remove-project',
+        label: 'Remove Current Project',
+        hint: 'files stay on disk',
+        action: () => void removeCurrentProject()
+      },
+      {
+        id: 'cmd:diff',
+        label: 'Toggle Diff',
+        hint: 'command',
+        kbd: shortcutLabel('D'),
+        action: () => toggleOverlay('diff')
+      },
       { id: 'cmd:find', label: 'Find in Terminal', hint: 'command', kbd: shortcutLabel('F'), action: openSearch },
-      { id: 'cmd:next-terminal', label: 'Next Terminal Tab', hint: 'current workspace', kbd: shortcutLabel('S'), action: () => selectTerminalSibling(1) },
-      { id: 'cmd:next-attention', label: 'Next Terminal in Queue', hint: 'most recently updated first, then loops', kbd: shortcutLabel('E'), action: selectNextAttentionTerminal },
-      { id: 'cmd:settings', label: 'Settings', hint: 'command', action: () => useStore.setState({ settingsOpen: true }) },
-      { id: 'cmd:reload', label: 'Reload Config', hint: 'command', kbd: shortcutLabel('R', true), action: () => void reloadConfig() }
+      {
+        id: 'cmd:next-terminal',
+        label: 'Next Terminal Tab',
+        hint: 'current workspace',
+        kbd: shortcutLabel('S'),
+        action: () => selectTerminalSibling(1)
+      },
+      {
+        id: 'cmd:next-attention',
+        label: 'Next Terminal in Queue',
+        hint: 'most recently updated first, then loops',
+        kbd: shortcutLabel('E'),
+        action: selectNextAttentionTerminal
+      },
+      {
+        id: 'cmd:settings',
+        label: 'Settings',
+        hint: 'command',
+        action: () => useStore.setState({ settingsOpen: true })
+      },
+      {
+        id: 'cmd:reload',
+        label: 'Reload Config',
+        hint: 'command',
+        kbd: shortcutLabel('R', true),
+        action: () => void reloadConfig()
+      }
     )
     for (const d of recentDirs) {
       all.push({
@@ -112,7 +181,14 @@ function CommandPaletteInner(): React.JSX.Element {
       })
     }
     if (chatting) {
-      const terminalActions = new Set(['cmd:add-terminal', 'cmd:delete-workspace', 'cmd:remove-project', 'cmd:diff', 'cmd:find', 'cmd:next-terminal'])
+      const terminalActions = new Set([
+        'cmd:add-terminal',
+        'cmd:delete-workspace',
+        'cmd:remove-project',
+        'cmd:diff',
+        'cmd:find',
+        'cmd:next-terminal'
+      ])
       return all.filter((item) => !terminalActions.has(item.id))
     }
     return all
@@ -191,7 +267,9 @@ function CommandPaletteInner(): React.JSX.Element {
               <span className="min-w-0 flex-1 truncate">
                 {item.label}
                 {item.id === `agent:${selectedId}` && <span className="ml-1.5 text-zinc-600">current</span>}
-                {item.id === `workspace:${selectedWorkspaceId}` && <span className="ml-1.5 text-zinc-600">current</span>}
+                {item.id === `workspace:${selectedWorkspaceId}` && (
+                  <span className="ml-1.5 text-zinc-600">current</span>
+                )}
               </span>
               {item.status && <StatusMark status={item.status} size={9} />}
               <span className="max-w-40 shrink-0 truncate text-xs text-zinc-600">{item.hint}</span>
@@ -202,9 +280,7 @@ function CommandPaletteInner(): React.JSX.Element {
               )}
             </button>
           ))}
-          {filtered.length === 0 && (
-            <div className="px-4 py-6 text-center text-sm text-zinc-600">no matches</div>
-          )}
+          {filtered.length === 0 && <div className="px-4 py-6 text-center text-sm text-zinc-600">no matches</div>}
         </div>
         <div className="flex items-center gap-3 border-t border-zinc-800 px-4 py-2 text-[11px] text-zinc-600">
           <span>

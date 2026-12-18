@@ -18,16 +18,26 @@ function statePath(): string {
 function validState(value: unknown): value is PersistedState {
   if (!value || typeof value !== 'object') return false
   const s = value as PersistedState
-  if (s.version !== 2 || !Array.isArray(s.projects) || !Array.isArray(s.workspaces) || !Array.isArray(s.agents)) return false
+  if (s.version !== 2 || !Array.isArray(s.projects) || !Array.isArray(s.workspaces) || !Array.isArray(s.agents))
+    return false
   const id = (v: unknown) => typeof v === 'string' && v.length > 0
-  const projects = new Set(s.projects.map(p => p?.id))
-  const workspaces = new Set(s.workspaces.map(w => w?.id))
-  return projects.size === s.projects.length && workspaces.size === s.workspaces.length &&
-    new Set(s.agents.map(a => a?.id)).size === s.agents.length &&
-    s.projects.every(p => id(p?.id) && id(p.rootPath) && id(p.name)) &&
-    s.workspaces.every(w => id(w?.id) && projects.has(w.projectId) && id(w.path) && id(w.name) &&
-      (w.kind === 'main' || w.kind === 'worktree')) &&
-    s.agents.every(a => id(a?.id) && id(a.kindId) && id(a.cwd) && !!a.workspaceId && workspaces.has(a.workspaceId))
+  const projects = new Set(s.projects.map((p) => p?.id))
+  const workspaces = new Set(s.workspaces.map((w) => w?.id))
+  return (
+    projects.size === s.projects.length &&
+    workspaces.size === s.workspaces.length &&
+    new Set(s.agents.map((a) => a?.id)).size === s.agents.length &&
+    s.projects.every((p) => id(p?.id) && id(p.rootPath) && id(p.name)) &&
+    s.workspaces.every(
+      (w) =>
+        id(w?.id) &&
+        projects.has(w.projectId) &&
+        id(w.path) &&
+        id(w.name) &&
+        (w.kind === 'main' || w.kind === 'worktree')
+    ) &&
+    s.agents.every((a) => id(a?.id) && id(a.kindId) && id(a.cwd) && !!a.workspaceId && workspaces.has(a.workspaceId))
+  )
 }
 
 // Startup uses these IDs to decide which litemux sessions to keep. Only a
@@ -44,7 +54,11 @@ export function loadState(): PersistedState {
     return current
   }
   let parsed: unknown
-  try { parsed = JSON.parse(raw) } catch { throw new Error('Invalid JSON in ' + path) }
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('Invalid JSON in ' + path)
+  }
   if (!validState(parsed)) throw new Error('Invalid or unsupported workspace state in ' + path)
   loadedFromDisk = true
   current = parsed
@@ -65,16 +79,16 @@ export function updateState(change: (latest: PersistedState) => PersistedState):
 }
 
 export function saveWorkspaceReferences(expected: Workspace, references: TaskReference[]): void {
-  updateState(state => {
+  updateState((state) => {
     if (!state.workspaces.includes(expected)) throw new Error('Workspace changed. Check its current links first.')
-    return { ...state, workspaces: state.workspaces.map(w => w === expected ? { ...w, references } : w) }
+    return { ...state, workspaces: state.workspaces.map((w) => (w === expected ? { ...w, references } : w)) }
   })
 }
 
 export function updateTitles(titles: ReadonlyMap<string, string>): void {
-  updateState(state => {
+  updateState((state) => {
     let changed = false
-    const agents = state.agents.map(agent => {
+    const agents = state.agents.map((agent) => {
       const title = titles.get(agent.id)
       if (!title || title === agent.title) return agent
       changed = true

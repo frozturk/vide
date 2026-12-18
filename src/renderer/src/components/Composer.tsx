@@ -72,7 +72,15 @@ export function Composer({ agentId }: { agentId: string }): React.JSX.Element {
           onClick={send}
           className={`mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 active:scale-90 ${text ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-500'}`}
         >
-          <svg className="h-[15px] w-[15px]" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            className="h-[15px] w-[15px]"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             {text ? <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /> : <path d="M13 3v5.5a2 2 0 0 1-2 2H3M6 7.5 3 10.5l3 3" />}
           </svg>
         </button>

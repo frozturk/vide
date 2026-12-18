@@ -24,8 +24,12 @@ export interface ChatApproval {
 
 // A generic approval cannot authorize running a workspace script.
 export function scriptDecision(script: ChatApproval['script'], value: unknown): boolean {
-  return value === false || (script === 'discard' && value === 'discard') || (script === 'approve' && (value === 'run' || value === 'trust')) ||
+  return (
+    value === false ||
+    (script === 'discard' && value === 'discard') ||
+    (script === 'approve' && (value === 'run' || value === 'trust')) ||
     (script === 'retry' && value === 'retry')
+  )
 }
 
 export interface McpIssue {

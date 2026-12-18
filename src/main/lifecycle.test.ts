@@ -7,7 +7,8 @@ import { registerClient, unregisterClient } from './clients'
 import { cancelScripts, decideScript, prepareScript, type ScriptChat } from './lifecycle'
 
 let root: string, cwd: string, config: string
-const configure = (setup: string, teardown?: string) => writeFileSync(config, JSON.stringify({ scripts: { setup, teardown } }))
+const configure = (setup: string, teardown?: string) =>
+  writeFileSync(config, JSON.stringify({ scripts: { setup, teardown } }))
 const ask = vi.fn<ScriptChat['ask']>()
 const controller = new AbortController()
 const chat = { ask, signal: controller.signal, progress: vi.fn() }
@@ -29,7 +30,9 @@ afterEach(() => {
 })
 
 it('leaves unconfigured workspaces alone and rejects invalid commands before creating a checkout', async () => {
-  await (await setup())(cwd)
+  await (
+    await setup()
+  )(cwd)
   writeFileSync(config, '{')
   await expect(setup()).rejects.toThrow('Invalid JSON')
   writeFileSync(config, '{"scripts":{"setup":["not a command"]}}')
@@ -63,21 +66,34 @@ it('requires explicit trust and scopes it by project, phase, shell and exact com
   await expect(setup()).rejects.toThrow('declined')
 })
 
-it.runIf(process.platform !== 'win32')('keeps failure output bounded and reapproves changed scripts before retrying in place', async () => {
-  configure('printf "%07000d" 1; echo failure-detail >&2; exit 7')
-  const fixed = 'printf "%s" "$VIDE_ROOT_PATH|$VIDE_WORKSPACE_PATH|$PWD" > result'
-  ask.mockResolvedValueOnce('run').mockImplementationOnce(async () => { configure(fixed); return 'retry' }).mockResolvedValueOnce('run')
-  await (await setup())(cwd)
-  expect(ask.mock.calls[1][0]).toMatchObject({ script: 'retry', text: expect.stringContaining('failure-detail') })
-  expect(ask.mock.calls[1][0].text.length).toBeLessThan(6500)
-  expect(ask.mock.calls[2][0]).toMatchObject({ script: 'approve', command: fixed })
-  expect(readFileSync(join(cwd, 'result'), 'utf8')).toBe([root, cwd, cwd].join('|'))
-  expect(JSON.stringify(chat.progress.mock.calls)).not.toContain('failure-detail')
-})
+it.runIf(process.platform !== 'win32')(
+  'keeps failure output bounded and reapproves changed scripts before retrying in place',
+  async () => {
+    configure('printf "%07000d" 1; echo failure-detail >&2; exit 7')
+    const fixed = 'printf "%s" "$VIDE_ROOT_PATH|$VIDE_WORKSPACE_PATH|$PWD" > result'
+    ask
+      .mockResolvedValueOnce('run')
+      .mockImplementationOnce(async () => {
+        configure(fixed)
+        return 'retry'
+      })
+      .mockResolvedValueOnce('run')
+    await (
+      await setup()
+    )(cwd)
+    expect(ask.mock.calls[1][0]).toMatchObject({ script: 'retry', text: expect.stringContaining('failure-detail') })
+    expect(ask.mock.calls[1][0].text.length).toBeLessThan(6500)
+    expect(ask.mock.calls[2][0]).toMatchObject({ script: 'approve', command: fixed })
+    expect(readFileSync(join(cwd, 'result'), 'utf8')).toBe([root, cwd, cwd].join('|'))
+    expect(JSON.stringify(chat.progress.mock.calls)).not.toContain('failure-detail')
+  }
+)
 
 it('only lets the initiating manual client answer approvals and cancels on disconnect', async () => {
   const cards: ChatApproval[] = []
-  registerClient('phone', (_, event: any) => { if (event.card) cards.push(event.card) })
+  registerClient('phone', (_, event: any) => {
+    if (event.card) cards.push(event.card)
+  })
   configure('echo example')
   const pending = prepareScript('setup', root, 'feature', '/bin/sh', 'phone')
   await vi.waitFor(() => expect(cards).toHaveLength(1))

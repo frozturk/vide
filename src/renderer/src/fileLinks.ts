@@ -13,7 +13,11 @@ export function fileLinkCandidates(line: string): FileLinkCandidate[] {
     const suffix = /(?::\d+){1,2}$/.exec(text)?.[0] ?? ''
     let path = text.slice(0, text.length - suffix.length)
     if (/^file:\/\//i.test(path)) {
-      try { path = decodeURIComponent(new URL(path).pathname) } catch { continue }
+      try {
+        path = decodeURIComponent(new URL(path).pathname)
+      } catch {
+        continue
+      }
     }
     if (!path.includes('/') && !/\w\.[a-z][\w-]*$/i.test(path)) continue
     candidates.push({ text, start: match.index, path, suffix })

@@ -23,14 +23,42 @@ type AXNode = {
 
 type Entry = { depth: number; role: string; name: string; node?: number; frame?: string; detail?: string }
 
-const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'treeitem'])
+const INTERACTIVE = new Set([
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'checkbox',
+  'radio',
+  'switch',
+  'slider',
+  'spinbutton',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'tab',
+  'option',
+  'treeitem'
+])
 const LANDMARKS = new Set(['banner', 'navigation', 'main', 'complementary', 'contentinfo', 'form', 'search', 'dialog'])
 const MAX_LINES = 600
 
 const KEYS: Record<string, [code: string, keyCode: number, text?: string]> = {
-  Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Delete: ['Delete', 46],
-  ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
-  Home: ['Home', 36], End: ['End', 35], PageUp: ['PageUp', 33], PageDown: ['PageDown', 34], Space: ['Space', 32, ' ']
+  Enter: ['Enter', 13, '\r'],
+  Tab: ['Tab', 9],
+  Escape: ['Escape', 27],
+  Backspace: ['Backspace', 8],
+  Delete: ['Delete', 46],
+  ArrowUp: ['ArrowUp', 38],
+  ArrowDown: ['ArrowDown', 40],
+  ArrowLeft: ['ArrowLeft', 37],
+  ArrowRight: ['ArrowRight', 39],
+  Home: ['Home', 36],
+  End: ['End', 35],
+  PageUp: ['PageUp', 33],
+  PageDown: ['PageDown', 34],
+  Space: ['Space', 32, ' ']
 }
 const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Cmd: 4, Shift: 8 }
 
@@ -41,18 +69,39 @@ function property(node: AXNode, name: string): unknown {
 function walk(node: AXNode, byId: Map<string, AXNode>, depth: number, out: Entry[]): void {
   const role = node.role?.value ?? ''
   const name = accessibleName(node)
-  const children = (d: number): void => { for (const id of node.childIds ?? []) { const child = byId.get(id); if (child) walk(child, byId, d, out) } }
+  const children = (d: number): void => {
+    for (const id of node.childIds ?? []) {
+      const child = byId.get(id)
+      if (child) walk(child, byId, d, out)
+    }
+  }
   if (node.ignored || !role || role === 'none' || role === 'generic' || role === 'presentation') return children(depth)
   if (INTERACTIVE.has(role) && node.backendDOMNodeId) {
     const value = property(node, 'value')
     const checked = property(node, 'checked')
-    const detail = [typeof value === 'string' && value && role !== 'button' ? `value="${value.slice(0, 60)}"` : '', checked === 'true' || checked === true ? 'checked' : '', property(node, 'expanded') === true ? 'expanded' : '', property(node, 'disabled') === true ? 'disabled' : ''].filter(Boolean).join(' ')
+    const detail = [
+      typeof value === 'string' && value && role !== 'button' ? `value="${value.slice(0, 60)}"` : '',
+      checked === 'true' || checked === true ? 'checked' : '',
+      property(node, 'expanded') === true ? 'expanded' : '',
+      property(node, 'disabled') === true ? 'disabled' : ''
+    ]
+      .filter(Boolean)
+      .join(' ')
     out.push({ depth, role, name, node: node.backendDOMNodeId, detail })
     return
   }
-  if (role === 'heading' && name) { out.push({ depth, role: `heading${property(node, 'level') ? ` ${property(node, 'level')}` : ''}`, name }); return }
-  if (LANDMARKS.has(role)) { out.push({ depth, role, name }); return children(depth + 1) }
-  if ((role === 'StaticText' || role === 'staticText') && name) { out.push({ depth, role: 'text', name }); return }
+  if (role === 'heading' && name) {
+    out.push({ depth, role: `heading${property(node, 'level') ? ` ${property(node, 'level')}` : ''}`, name })
+    return
+  }
+  if (LANDMARKS.has(role)) {
+    out.push({ depth, role, name })
+    return children(depth + 1)
+  }
+  if ((role === 'StaticText' || role === 'staticText') && name) {
+    out.push({ depth, role: 'text', name })
+    return
+  }
   children(depth)
 }
 
@@ -60,7 +109,8 @@ function accessibleName(node: AXNode): string {
   return (node.name?.value ?? '').replace(/\s+/g, ' ').trim()
 }
 
-const labelFunction = 'function () { return this.isConnected ? (this.getAttribute("aria-label") || this.textContent || "").replace(/\\s+/g, " ").trim() : null }'
+const labelFunction =
+  'function () { return this.isConnected ? (this.getAttribute("aria-label") || this.textContent || "").replace(/\\s+/g, " ").trim() : null }'
 
 async function clickables(send: CdpSend, known: Set<number>): Promise<Entry[]> {
   const objectGroup = 'vide-clickables'
@@ -85,14 +135,22 @@ async function clickables(send: CdpSend, known: Set<number>): Promise<Entry[]> {
   if (!result?.objectId) return []
   try {
     const { result: items } = await send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true })
-    const entries = await Promise.all(items.map(async (item: { name: string; value?: { objectId?: string } }): Promise<Entry[]> => {
-      const objectId = item.value?.objectId
-      if (!/^\d+$/.test(item.name) || !objectId) return []
-      const { node } = await send('DOM.describeNode', { objectId })
-      if (known.has(node.backendNodeId)) return []
-      const label = await send('Runtime.callFunctionOn', { objectId, functionDeclaration: labelFunction, returnByValue: true })
-      return label.result.value ? [{ depth: 0, role: 'clickable', name: label.result.value, node: node.backendNodeId }] : []
-    }))
+    const entries = await Promise.all(
+      items.map(async (item: { name: string; value?: { objectId?: string } }): Promise<Entry[]> => {
+        const objectId = item.value?.objectId
+        if (!/^\d+$/.test(item.name) || !objectId) return []
+        const { node } = await send('DOM.describeNode', { objectId })
+        if (known.has(node.backendNodeId)) return []
+        const label = await send('Runtime.callFunctionOn', {
+          objectId,
+          functionDeclaration: labelFunction,
+          returnByValue: true
+        })
+        return label.result.value
+          ? [{ depth: 0, role: 'clickable', name: label.result.value, node: node.backendNodeId }]
+          : []
+      })
+    )
     return entries.flat()
   } finally {
     await send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => {})
@@ -101,7 +159,7 @@ async function clickables(send: CdpSend, known: Set<number>): Promise<Entry[]> {
 
 async function tree(send: CdpSend, session: string | undefined, depth: number): Promise<Entry[]> {
   await send('Accessibility.enable', {}, session)
-  const { nodes } = await send('Accessibility.getFullAXTree', {}, session) as { nodes: AXNode[] }
+  const { nodes } = (await send('Accessibility.getFullAXTree', {}, session)) as { nodes: AXNode[] }
   const byId = new Map(nodes.map((n) => [n.nodeId, n]))
   const entries: Entry[] = []
   if (nodes[0]) walk(nodes[0], byId, depth, entries)
@@ -110,7 +168,9 @@ async function tree(send: CdpSend, session: string | undefined, depth: number): 
 
 export async function snapshot(cdp: Cdp): Promise<PageOutline> {
   const entries = await tree(cdp.send, undefined, 0)
-  entries.push(...await clickables(cdp.send, new Set(entries.flatMap((e) => e.node ? [e.node] : []))).catch(() => []))
+  entries.push(
+    ...(await clickables(cdp.send, new Set(entries.flatMap((e) => (e.node ? [e.node] : [])))).catch(() => []))
+  )
   for (const [frame, { session, url }] of await cdp.frames()) {
     const inner = await tree(cdp.send, session, 1).catch(() => [])
     if (inner.length) entries.push({ depth: 0, role: 'iframe', name: url }, ...inner.map((e) => ({ ...e, frame })))
@@ -140,8 +200,11 @@ export function isRef(value: string): boolean {
 }
 
 async function stale<T>(run: Promise<T>): Promise<T> {
-  try { return await run } catch (error) {
-    if (/No node|Could not compute box model|Node is detached|Frame .* not found|No frame/i.test(String(error))) throw new Error('Element is gone or hidden; run snapshot again for fresh refs')
+  try {
+    return await run
+  } catch (error) {
+    if (/No node|Could not compute box model|Node is detached|Frame .* not found|No frame/i.test(String(error)))
+      throw new Error('Element is gone or hidden; run snapshot again for fresh refs')
     throw error
   }
 }
@@ -156,13 +219,19 @@ async function checkedSession(cdp: Cdp, ref: Ref): Promise<string | undefined> {
     const { object } = await stale(cdp.send('DOM.resolveNode', { backendNodeId }, target))
     const objectId = object.objectId
     try {
-      const { result } = await cdp.send('Runtime.callFunctionOn', { objectId, functionDeclaration: labelFunction, returnByValue: true }, target)
+      const { result } = await cdp.send(
+        'Runtime.callFunctionOn',
+        { objectId, functionDeclaration: labelFunction, returnByValue: true },
+        target
+      )
       if (result.value === ref.name) return target
     } finally {
       await cdp.send('Runtime.releaseObject', { objectId }, target).catch(() => {})
     }
   } else {
-    const { nodes } = await stale(cdp.send('Accessibility.getPartialAXTree', { backendNodeId, fetchRelatives: false }, target))
+    const { nodes } = await stale(
+      cdp.send('Accessibility.getPartialAXTree', { backendNodeId, fetchRelatives: false }, target)
+    )
     const node = (nodes as AXNode[]).find((n) => n.backendDOMNodeId === backendNodeId)
     if (node && !node.ignored && node.role?.value === ref.role && accessibleName(node) === ref.name) return target
   }
@@ -202,14 +271,23 @@ export async function hover(cdp: Cdp, ref: Ref): Promise<{ x: number; y: number 
 
 export async function scroll(cdp: Cdp, direction: string, amount: number): Promise<void> {
   const delta = { up: [0, -amount], down: [0, amount], left: [-amount, 0], right: [amount, 0] }[direction]
-  if (!Array.isArray(delta) || !Number.isFinite(amount) || !(amount > 0)) throw new Error('Use scroll up|down|left|right [PIXELS] or scroll REF')
+  if (!Array.isArray(delta) || !Number.isFinite(amount) || !(amount > 0))
+    throw new Error('Use scroll up|down|left|right [PIXELS] or scroll REF')
   const { cssLayoutViewport: view } = await cdp.send('Page.getLayoutMetrics')
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: view.clientWidth / 2, y: view.clientHeight / 2, deltaX: delta[0], deltaY: delta[1] })
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: view.clientWidth / 2,
+    y: view.clientHeight / 2,
+    deltaX: delta[0],
+    deltaY: delta[1]
+  })
   // Give the compositor a paint before reading the page. A hidden tab may
   // not receive animation frames.
   await cdp.send('Runtime.evaluate', {
-    expression: 'new Promise(done => { setTimeout(done, 150); requestAnimationFrame(() => requestAnimationFrame(() => done())) })',
-    awaitPromise: true, returnByValue: true
+    expression:
+      'new Promise(done => { setTimeout(done, 150); requestAnimationFrame(() => requestAnimationFrame(() => done())) })',
+    awaitPromise: true,
+    returnByValue: true
   })
 }
 
@@ -221,11 +299,14 @@ export async function scrollTo(cdp: Cdp, ref: Ref): Promise<{ x: number; y: numb
 export async function fill(cdp: Cdp, ref: Ref, value: string): Promise<void> {
   const target = await checkedSession(cdp, ref)
   const { object } = await stale(cdp.send('DOM.resolveNode', { backendNodeId: ref.node }, target))
-  const { result } = await cdp.send('Runtime.callFunctionOn', {
-    objectId: object.objectId,
-    returnByValue: true,
-    arguments: [{ value }],
-    functionDeclaration: `function (value) {
+  const { result } = await cdp
+    .send(
+      'Runtime.callFunctionOn',
+      {
+        objectId: object.objectId,
+        returnByValue: true,
+        arguments: [{ value }],
+        functionDeclaration: `function (value) {
       this.scrollIntoView({ block: 'center' })
       if (this.tagName === 'SELECT') {
         const option = [...this.options].find((o) => o.value === value || o.label.trim() === value)
@@ -240,7 +321,10 @@ export async function fill(cdp: Cdp, ref: Ref, value: string): Promise<void> {
       else { const range = document.createRange(); range.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(range) }
       return 'focused'
     }`
-  }, target).finally(() => cdp.send('Runtime.releaseObject', { objectId: object.objectId }, target).catch(() => {}))
+      },
+      target
+    )
+    .finally(() => cdp.send('Runtime.releaseObject', { objectId: object.objectId }, target).catch(() => {}))
   if (!result) throw new Error('Field is no longer available; run snapshot again')
   if (result.value === 'selected') return
   if (result.value !== 'focused') throw new Error(result.value)
@@ -265,12 +349,18 @@ async function chooser(cdp: Cdp, ref: Ref, target?: string): Promise<number> {
   let timer: NodeJS.Timeout | undefined
   let off = (): void => {}
   const opened = new Promise<number>((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('Element is not a file input and clicking it opened no file chooser')), 5000)
+    timer = setTimeout(
+      () => reject(new Error('Element is not a file input and clicking it opened no file chooser')),
+      5000
+    )
     off = cdp.on((method, params, session) => {
       // Electron reports the main page's session as an empty string.
       if (method !== 'Page.fileChooserOpened' || (session || undefined) !== target) return
       if (params.backendNodeId) resolve(params.backendNodeId)
-      else reject(new Error('The page opened a file picker without a file input (showOpenFilePicker); it cannot be filled'))
+      else
+        reject(
+          new Error('The page opened a file picker without a file input (showOpenFilePicker); it cannot be filled')
+        )
     })
   })
   opened.catch(() => {})
@@ -296,7 +386,11 @@ export function keyEvent(combo: string) {
   }, 0)
   const named = KEYS[key]
   if (!named && key.length !== 1) throw new Error(`Unknown key ${key}`)
-  const [code, keyCode, text] = named ?? [/^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : '', key.toUpperCase().charCodeAt(0), key]
+  const [code, keyCode, text] = named ?? [
+    /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : '',
+    key.toUpperCase().charCodeAt(0),
+    key
+  ]
   const name = named ? (key === 'Space' ? ' ' : key) : key
   const typed = modifiers & ~8 ? undefined : text
   return { name, code, keyCode, modifiers, typed }
@@ -304,8 +398,23 @@ export function keyEvent(combo: string) {
 
 export async function press(send: CdpSend, combo: string, session?: string): Promise<void> {
   const { name, code, keyCode, modifiers, typed } = keyEvent(combo)
-  await send('Input.dispatchKeyEvent', { type: typed ? 'keyDown' : 'rawKeyDown', key: name, code, windowsVirtualKeyCode: keyCode, modifiers, ...(typed ? { text: typed, unmodifiedText: typed } : {}) }, session)
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers }, session)
+  await send(
+    'Input.dispatchKeyEvent',
+    {
+      type: typed ? 'keyDown' : 'rawKeyDown',
+      key: name,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      modifiers,
+      ...(typed ? { text: typed, unmodifiedText: typed } : {})
+    },
+    session
+  )
+  await send(
+    'Input.dispatchKeyEvent',
+    { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers },
+    session
+  )
 }
 
 export function parseViewport(value: string | undefined): { width: number; height: number } | null {

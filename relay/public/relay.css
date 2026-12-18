@@ -1,39 +1,245 @@
-*{box-sizing:border-box} [hidden]{display:none!important}
-body{margin:0;background:#09090b;color:#f4f4f5;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
-main{max-width:468px;margin:auto;padding:calc(env(safe-area-inset-top) + clamp(36px,12vh,130px)) 24px 40px}
-header{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;margin-bottom:36px}
-header span{font-size:13px;font-weight:400;border-left:1px solid #3f3f46;padding-left:12px;margin-left:4px;color:#a1a1aa}
-h1{font-size:26px;letter-spacing:-.7px;font-weight:600;margin:0}
-p{margin:6px 0 22px;color:#a1a1aa;font-size:14px;overflow-wrap:anywhere}
-form,label,ul{display:flex;flex-direction:column;gap:16px;margin:0;padding:0}
-label{font-size:13px;color:#d4d4d8;gap:6px}
-input,button,li{border-radius:11px;padding:13px 15px;border:1px solid #303036;background:#18181b;color:inherit;font:inherit}
-input{font-size:16px;width:100%} input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #7dd3fc}
-button{cursor:pointer;background:#fafafa;color:#09090b;font-weight:600;border:0}
-button:disabled{opacity:.55} ul{gap:9px} li{display:flex;align-items:center;justify-content:space-between;gap:10px}
-li span{min-width:0;overflow-wrap:anywhere;font-weight:500} small{display:block;color:#a1a1aa;font-size:12px;font-weight:400}
-a{color:inherit;text-decoration:none} li a{display:flex;flex:1;align-items:center;justify-content:space-between;gap:10px}
-li:has(a):hover{background:#242429} em{color:#7dd3fc;font-style:normal;font-size:14px}
-#error{margin:14px 0;color:#fda4af} footer{display:flex;align-items:center;justify-content:space-between;margin-top:30px;font-size:13px;color:#a1a1aa}
-.link{padding:5px 0;background:none;color:inherit;font-weight:500;font-size:13px} .danger{color:#fda4af}
-.admin{max-width:560px;padding-top:calc(env(safe-area-inset-top) + clamp(24px,7vh,80px))}
-.admin h1{overflow-wrap:anywhere;min-width:0}
-.admin h2{font-size:17px;margin:0}
-.admin #lock{margin-left:auto}
-.admin #back{margin-bottom:10px}
-.admin .link{color:#7dd3fc}
-.admin .danger{color:#fda4af}
-.admin .line,.inline{display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:12px}
-.admin input{min-width:0}
-.admin button{flex-shrink:0;font-size:14px}
-.admin ul{gap:7px}
-.admin .inline{margin-top:12px}
-.admin #detail>h2,.admin #issue+.line,.admin #delete{margin-top:28px}
-.admin #reveal{margin-top:18px;border:1px solid #285168;border-radius:12px;background:#0d1d28;padding:16px}
-.admin #reveal p{margin-bottom:12px}
-.admin code{display:block;overflow-wrap:anywhere;user-select:all;margin-bottom:8px;font-size:14px}
-.admin .network{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:0}
-.admin .network span{color:#fafafa;font-size:15px}
-.admin .network em{padding-left:12px}
-.admin .empty{color:#a1a1aa;font-size:14px}
-@media(max-width:390px){.admin .inline{flex-direction:column;align-items:stretch}}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: #09090b;
+  color: #f4f4f5;
+  font:
+    15px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif;
+}
+main {
+  max-width: 468px;
+  margin: auto;
+  padding: calc(env(safe-area-inset-top) + clamp(36px, 12vh, 130px)) 24px 40px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 18px;
+  margin-bottom: 36px;
+}
+header span {
+  font-size: 13px;
+  font-weight: 400;
+  border-left: 1px solid #3f3f46;
+  padding-left: 12px;
+  margin-left: 4px;
+  color: #a1a1aa;
+}
+h1 {
+  font-size: 26px;
+  letter-spacing: -0.7px;
+  font-weight: 600;
+  margin: 0;
+}
+p {
+  margin: 6px 0 22px;
+  color: #a1a1aa;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+form,
+label,
+ul {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+}
+label {
+  font-size: 13px;
+  color: #d4d4d8;
+  gap: 6px;
+}
+input,
+button,
+li {
+  border-radius: 11px;
+  padding: 13px 15px;
+  border: 1px solid #303036;
+  background: #18181b;
+  color: inherit;
+  font: inherit;
+}
+input {
+  font-size: 16px;
+  width: 100%;
+}
+input:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #7dd3fc;
+}
+button {
+  cursor: pointer;
+  background: #fafafa;
+  color: #09090b;
+  font-weight: 600;
+  border: 0;
+}
+button:disabled {
+  opacity: 0.55;
+}
+ul {
+  gap: 9px;
+}
+li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+small {
+  display: block;
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 400;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+li a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+li:has(a):hover {
+  background: #242429;
+}
+em {
+  color: #7dd3fc;
+  font-style: normal;
+  font-size: 14px;
+}
+#error {
+  margin: 14px 0;
+  color: #fda4af;
+}
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 30px;
+  font-size: 13px;
+  color: #a1a1aa;
+}
+.link {
+  padding: 5px 0;
+  background: none;
+  color: inherit;
+  font-weight: 500;
+  font-size: 13px;
+}
+.danger {
+  color: #fda4af;
+}
+.admin {
+  max-width: 560px;
+  padding-top: calc(env(safe-area-inset-top) + clamp(24px, 7vh, 80px));
+}
+.admin h1 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.admin h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.admin #lock {
+  margin-left: auto;
+}
+.admin #back {
+  margin-bottom: 10px;
+}
+.admin .link {
+  color: #7dd3fc;
+}
+.admin .danger {
+  color: #fda4af;
+}
+.admin .line,
+.inline {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.admin input {
+  min-width: 0;
+}
+.admin button {
+  flex-shrink: 0;
+  font-size: 14px;
+}
+.admin ul {
+  gap: 7px;
+}
+.admin .inline {
+  margin-top: 12px;
+}
+.admin #detail > h2,
+.admin #issue + .line,
+.admin #delete {
+  margin-top: 28px;
+}
+.admin #reveal {
+  margin-top: 18px;
+  border: 1px solid #285168;
+  border-radius: 12px;
+  background: #0d1d28;
+  padding: 16px;
+}
+.admin #reveal p {
+  margin-bottom: 12px;
+}
+.admin code {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: all;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.admin .network {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 0;
+}
+.admin .network span {
+  color: #fafafa;
+  font-size: 15px;
+}
+.admin .network em {
+  padding-left: 12px;
+}
+.admin .empty {
+  color: #a1a1aa;
+  font-size: 14px;
+}
+@media (max-width: 390px) {
+  .admin .inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

@@ -75,10 +75,7 @@ export async function listBranches(cwd: string): Promise<string[]> {
   }
 }
 
-export async function checkoutBranch(
-  cwd: string,
-  branch: string
-): Promise<{ ok: boolean; error?: string }> {
+export async function checkoutBranch(cwd: string, branch: string): Promise<{ ok: boolean; error?: string }> {
   try {
     await git(cwd, ['checkout', branch])
     return { ok: true }
@@ -90,13 +87,19 @@ export async function checkoutBranch(
 
 export async function listWorktreeBranches(cwd: string): Promise<WorktreeBranch[]> {
   const out = await git(cwd, [
-    'for-each-ref', '--format=%(refname)%00%(symref)',
-    '--sort=refname', '--sort=-committerdate', 'refs/heads/', 'refs/remotes/origin/'
+    'for-each-ref',
+    '--format=%(refname)%00%(symref)',
+    '--sort=refname',
+    '--sort=-committerdate',
+    'refs/heads/',
+    'refs/remotes/origin/'
   ])
   return out.split('\n').flatMap((line) => {
     const [ref, symbolicTarget] = line.split('\0')
     if (!ref || symbolicTarget || ref === 'refs/remotes/origin/HEAD') return []
-    return [{ ref, name: ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref.slice('refs/remotes/'.length) }]
+    return [
+      { ref, name: ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref.slice('refs/remotes/'.length) }
+    ]
   })
 }
 
@@ -108,12 +111,16 @@ export async function createWorktree(
 ): Promise<{ path: string; branch: string; baseSha: string; name: string }> {
   const root = await mainRepoRoot(agentCwd)
   // Pickers send full refs to distinguish local origin/foo from remote origin/foo.
-  const baseRef = baseBranch?.startsWith('refs/heads/') || baseBranch?.startsWith('refs/remotes/origin/')
-    ? baseBranch : `refs/heads/${baseBranch}`
+  const baseRef =
+    baseBranch?.startsWith('refs/heads/') || baseBranch?.startsWith('refs/remotes/origin/')
+      ? baseBranch
+      : `refs/heads/${baseBranch}`
   const sha = baseBranch
     ? await git(root, ['show-ref', '--verify', '--hash', baseRef])
-      .then((out) => out.trim())
-      .catch(() => { throw new Error(`Base branch no longer exists: ${baseBranch}`) })
+        .then((out) => out.trim())
+        .catch(() => {
+          throw new Error(`Base branch no longer exists: ${baseBranch}`)
+        })
     : await headSha(agentCwd)
   if (!sha) throw new Error('repository has no commits')
   const now = new Date()
@@ -124,7 +131,12 @@ export async function createWorktree(
   ].join('')
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join('')
   const suffix = `${kindId}-${stamp}-${time}`
-  const requested = customName ? customName.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) : suffix
+  const requested = customName
+    ? customName
+        .replace(/[^a-zA-Z0-9_-]/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40)
+    : suffix
   if (!requested) throw new Error('Workspace name must contain a letter or number')
   await ensureGitignore(root, '.vide/worktrees/')
   await git(root, ['worktree', 'prune']).catch(() => '')
@@ -142,7 +154,9 @@ export async function createWorktree(
       created = true
       break
     } catch (err) {
-      const exists = await git(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true).catch(() => false)
+      const exists = await git(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])
+        .then(() => true)
+        .catch(() => false)
       if (!exists) throw err
     }
   }
@@ -153,7 +167,14 @@ export async function createWorktree(
 // Git can silently remove ignored files even without --force. Include them
 // and override any local status.showUntrackedFiles setting for this decision.
 export async function hasLocalFiles(path: string): Promise<boolean> {
-  const status = await git(path, ['--no-optional-locks', 'status', '--porcelain=v2', '--untracked-files=normal', '--ignored=matching', '--ignore-submodules=none'])
+  const status = await git(path, [
+    '--no-optional-locks',
+    'status',
+    '--porcelain=v2',
+    '--untracked-files=normal',
+    '--ignored=matching',
+    '--ignore-submodules=none'
+  ])
   return status.length > 0
 }
 
@@ -262,9 +283,9 @@ export function getDiff(
   const existing = inflight.get(key)
   if (existing) return existing
   const context = full ? FULL_CONTEXT : CONTEXT
-  const p = (
-    ref ? computeCommitDiff(cwd, ref, context) : computeDiff(cwd, context, allChanges, baseSha)
-  ).finally(() => inflight.delete(key))
+  const p = (ref ? computeCommitDiff(cwd, ref, context) : computeDiff(cwd, context, allChanges, baseSha)).finally(() =>
+    inflight.delete(key)
+  )
   inflight.set(key, p)
   return p
 }
@@ -360,7 +381,7 @@ async function computeDiff(cwd: string, context: number, allChanges: boolean, ba
   const root = await repoRoot(cwd)
   if (!root) return { kind: 'no-repo' }
   const savedBase = baseSha && /^[a-f0-9]{40,64}$/.test(baseSha) ? baseSha : undefined
-  const fork = allChanges ? savedBase ?? await forkPoint(root) : null
+  const fork = allChanges ? (savedBase ?? (await forkPoint(root))) : null
   const base = fork ?? ((await headSha(root)) ? 'HEAD' : EMPTY_TREE)
   const statusOut = await git(root, [
     '-c',
@@ -373,16 +394,7 @@ async function computeDiff(cwd: string, context: number, allChanges: boolean, ba
   ])
   const { statusByPath, untracked } = parseStatus(statusOut)
   const statuses = fork
-    ? parseNameStatus(
-        await git(root, [
-          '-c',
-          'core.quotePath=false',
-          'diff',
-          '--name-status',
-          '--find-renames',
-          base
-        ])
-      )
+    ? parseNameStatus(await git(root, ['-c', 'core.quotePath=false', 'diff', '--name-status', '--find-renames', base]))
     : statusByPath
   const diffOut = await git(root, [
     '-c',
@@ -453,8 +465,7 @@ function unquoteGitPath(s: string): string {
 }
 
 function chunkPath(text: string): string | undefined {
-  const quoted =
-    text.match(/^\+\+\+ "b\/((?:\\.|[^"\\])*)"$/m) ?? text.match(/^--- "a\/((?:\\.|[^"\\])*)"$/m)
+  const quoted = text.match(/^\+\+\+ "b\/((?:\\.|[^"\\])*)"$/m) ?? text.match(/^--- "a\/((?:\\.|[^"\\])*)"$/m)
   if (quoted) return unquoteGitPath(quoted[1])
   const plus = text.match(/^\+\+\+ b\/(.+?)\t?$/m)?.[1]
   const minus = text.match(/^--- a\/(.+?)\t?$/m)?.[1]
@@ -500,7 +511,14 @@ async function untrackedDiff(root: string, path: string): Promise<DiffFile> {
 
 // One local read per checkout. A missing repository or failed status is unknown.
 export async function checkoutStatus(cwd: string) {
-  const status = await git(cwd, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--ahead-behind', '--untracked-files=normal']).catch(() => null)
+  const status = await git(cwd, [
+    '--no-optional-locks',
+    'status',
+    '--porcelain=v2',
+    '--branch',
+    '--ahead-behind',
+    '--untracked-files=normal'
+  ]).catch(() => null)
   if (status === null) return null
   let branch: string | null = null
   let head: string | null = null
@@ -533,15 +551,29 @@ export async function checkoutStatus(cwd: string) {
       untracked++
     }
   }
-  return { branch, head, upstream, ahead, behind, dirty: modified + staged + untracked > 0, modified, staged, untracked }
+  return {
+    branch,
+    head,
+    upstream,
+    ahead,
+    behind,
+    dirty: modified + staged + untracked > 0,
+    modified,
+    staged,
+    untracked
+  }
 }
 
 export async function gitSummary(cwd: string): Promise<GitSummary> {
   const status = await checkoutStatus(cwd)
   return {
-    branch: status?.branch ?? (status?.head ? 'HEAD' : null), dirty: status?.dirty ?? false,
-    ahead: status?.ahead ?? 0, behind: status?.behind ?? 0,
-    modified: status?.modified ?? 0, staged: status?.staged ?? 0, untracked: status?.untracked ?? 0
+    branch: status?.branch ?? (status?.head ? 'HEAD' : null),
+    dirty: status?.dirty ?? false,
+    ahead: status?.ahead ?? 0,
+    behind: status?.behind ?? 0,
+    modified: status?.modified ?? 0,
+    staged: status?.staged ?? 0,
+    untracked: status?.untracked ?? 0
   }
 }
 

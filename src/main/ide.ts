@@ -9,10 +9,13 @@ function windowsCode(): string {
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code'),
     process.env.ProgramFiles && join(process.env.ProgramFiles, 'Microsoft VS Code'),
     process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)']!, 'Microsoft VS Code'),
-    ...(process.env.PATH ?? '').split(delimiter).filter(Boolean).flatMap((entry) => {
-      const directory = entry.replace(/^"|"$/g, '')
-      return [directory, resolve(directory, '..')]
-    })
+    ...(process.env.PATH ?? '')
+      .split(delimiter)
+      .filter(Boolean)
+      .flatMap((entry) => {
+        const directory = entry.replace(/^"|"$/g, '')
+        return [directory, resolve(directory, '..')]
+      })
   ]
   for (const root of roots) {
     if (root && existsSync(join(root, 'Code.exe'))) return join(root, 'Code.exe')
@@ -29,7 +32,10 @@ function macCode(): string {
 }
 
 export function openFileInIde(fileUrl: string, location = ''): Promise<void> {
-  return launch(process.platform === 'darwin' ? macCode() : process.platform === 'win32' ? windowsCode() : 'code', ['--goto', `${fileURLToPath(fileUrl)}${location}`])
+  return launch(process.platform === 'darwin' ? macCode() : process.platform === 'win32' ? windowsCode() : 'code', [
+    '--goto',
+    `${fileURLToPath(fileUrl)}${location}`
+  ])
 }
 
 export function openInIde(path: string): Promise<void> {
@@ -49,6 +55,9 @@ function launch(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { env, detached: true, stdio: 'ignore' })
     child.once('error', reject)
-    child.once('spawn', () => { child.unref(); resolve() })
+    child.once('spawn', () => {
+      child.unref()
+      resolve()
+    })
   })
 }

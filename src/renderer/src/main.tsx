@@ -48,7 +48,8 @@ async function connectWeb(): Promise<void> {
   const { api, connection, ready } = createWebApi()
   window.vide = api
   document.documentElement.classList.add('web')
-  if ('serviceWorker' in navigator && !import.meta.env.DEV) void navigator.serviceWorker.register('sw.js').catch(() => {})
+  if ('serviceWorker' in navigator && !import.meta.env.DEV)
+    void navigator.serviceWorker.register('sw.js').catch(() => {})
   connection.onClose(() => useStore.setState({ connection: 'reconnecting' }))
   connection.onOpen((reconnected) => {
     useStore.setState({ connection: 'online' })
@@ -72,16 +73,20 @@ async function refreshChatPending(): Promise<void> {
   const saved = await tabs
   if (saved) {
     const changed = (scope: string) => previousUpdates.get(scope) !== workerUpdates.get(scope)
-    useStore.setState((s) => ({ workerTabs: [
-      ...saved.filter((w) => !changed(w.scope)), ...s.workerTabs.filter((w) => changed(w.scope))
-    ] }))
+    useStore.setState((s) => ({
+      workerTabs: [...saved.filter((w) => !changed(w.scope)), ...s.workerTabs.filter((w) => changed(w.scope))]
+    }))
   }
 }
 
 async function bootstrap(): Promise<void> {
   syncViewport()
   await connectWeb()
-  const [config, recentDirs, persisted] = await Promise.all([window.vide.configGet(), window.vide.recentDirsLoad(), window.vide.stateLoad()])
+  const [config, recentDirs, persisted] = await Promise.all([
+    window.vide.configGet(),
+    window.vide.recentDirsLoad(),
+    window.vide.stateLoad()
+  ])
   useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })
 
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
@@ -108,7 +113,9 @@ async function bootstrap(): Promise<void> {
   })
 
   window.vide.onPtyState(({ agentId, state, activity }) => actions.applyAgentState(agentId, state, activity))
-  window.vide.onPtyReply(({ agentId, text, at }) => useStore.setState((s) => ({ replies: { ...s.replies, [agentId]: { text, at } } })))
+  window.vide.onPtyReply(({ agentId, text, at }) =>
+    useStore.setState((s) => ({ replies: { ...s.replies, [agentId]: { text, at } } }))
+  )
 
   window.vide.onChatChanged(({ scope, pending, workers }) => {
     if (workers) {
@@ -116,7 +123,8 @@ async function bootstrap(): Promise<void> {
       useStore.setState((s) => ({ workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers] }))
     }
     const s = useStore.getState()
-    if ((s.chatPending[scope] ?? 0) !== pending) useStore.setState({ chatPending: { ...s.chatPending, [scope]: pending } })
+    if ((s.chatPending[scope] ?? 0) !== pending)
+      useStore.setState({ chatPending: { ...s.chatPending, [scope]: pending } })
   })
   const chatReady = refreshChatPending()
   window.vide.onStateChanged(() => void actions.syncState())
@@ -135,10 +143,21 @@ async function bootstrap(): Promise<void> {
     // Let Electron finish restoring the previously focused element first.
     requestAnimationFrame(() => {
       const s = useStore.getState()
-      if (!document.hasFocus() || !s.machineActive || !s.selectedId || (s.compact && !runtime.local) || s.chatScope ||
-        s.dialog || s.paletteOpen || s.settingsOpen || s.searchOpen || s.overlay !== 'none' ||
+      if (
+        !document.hasFocus() ||
+        !s.machineActive ||
+        !s.selectedId ||
+        (s.compact && !runtime.local) ||
+        s.chatScope ||
+        s.dialog ||
+        s.paletteOpen ||
+        s.settingsOpen ||
+        s.searchOpen ||
+        s.overlay !== 'none' ||
         document.querySelector('dialog[open]') ||
-        document.activeElement?.closest('input, textarea, select, [contenteditable], [data-browser-pane]')) return
+        document.activeElement?.closest('input, textarea, select, [contenteditable], [data-browser-pane]')
+      )
+        return
       focusTerminal(s.selectedId)
     })
   })
@@ -178,7 +197,11 @@ async function bootstrap(): Promise<void> {
   const requested = location.hash.match(/^#chat=([\w-]+)$/)?.[1]
   if (runtime.viewer && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', ({ data }) => {
-      if (data?.type === 'open-chat' && (data.scope === 'all' || useStore.getState().projects.some((p) => p.id === data.scope))) actions.openChat(data.scope)
+      if (
+        data?.type === 'open-chat' &&
+        (data.scope === 'all' || useStore.getState().projects.some((p) => p.id === data.scope))
+      )
+        actions.openChat(data.scope)
     })
   }
   if (runtime.viewer && (requested || useStore.getState().compact)) {
@@ -195,15 +218,16 @@ async function bootstrap(): Promise<void> {
   installMachines(refreshChatPending)
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)
   useStore.subscribe((state, prev) => {
-    if (state.chatScope && state.chatScope !== prev.chatScope) localStorage.setItem(scope + 'chatScope', state.chatScope)
+    if (state.chatScope && state.chatScope !== prev.chatScope)
+      localStorage.setItem(scope + 'chatScope', state.chatScope)
     if (state.selectedId !== prev.selectedId && state.selectedId) {
       localStorage.setItem(`${scope}lastSelectedId`, state.selectedId)
     }
   })
   useStore.subscribe((state, prev) => {
-    if (state.selectedWorkspaceId !== prev.selectedWorkspaceId && state.selectedWorkspaceId) localStorage.setItem(`${scope}lastWorkspaceId`, state.selectedWorkspaceId)
+    if (state.selectedWorkspaceId !== prev.selectedWorkspaceId && state.selectedWorkspaceId)
+      localStorage.setItem(`${scope}lastWorkspaceId`, state.selectedWorkspaceId)
   })
-
 }
 
 void bootstrap().catch((err) => {

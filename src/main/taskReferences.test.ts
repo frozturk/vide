@@ -1,11 +1,18 @@
 import { expect, it } from 'vitest'
 import { matchReference, parseReferences } from './taskReferences'
 
-const issue = { provider: 'tasks', id: 'ENG-12', title: 'Fix sidebar scrolling', url: 'https://example.test/team/ENG-12' }
+const issue = {
+  provider: 'tasks',
+  id: 'ENG-12',
+  title: 'Fix sidebar scrolling',
+  url: 'https://example.test/team/ENG-12'
+}
 
 it('uses saved URLs for confirmed matches, with weaker evidence kept tentative', () => {
   expect(matchReference(issue, { name: 'code', references: [issue] })).toBe('linked')
-  expect(matchReference(issue, { name: 'code', references: [{ ...issue, url: 'https://other.test/team/ENG-12' }] })).toBe('possible')
+  expect(
+    matchReference(issue, { name: 'code', references: [{ ...issue, url: 'https://other.test/team/ENG-12' }] })
+  ).toBe('possible')
   expect(matchReference(issue, { name: 'code', branch: 'vide/eng-12-fix' })).toBe('possible')
   expect(matchReference(issue, { name: 'fix-sidebar-scrolling' })).toBe('possible')
   expect(matchReference(issue, { name: 'code', assignments: ['Work on ENG-12 now'] })).toBe('possible')

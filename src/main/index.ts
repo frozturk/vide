@@ -6,7 +6,16 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { getConfig } from './config'
 import { machineOverview, startChats, stopChats } from './chatRuntime'
 import { wireIpc } from './ipc'
-import { liveCount, detachAll, beginShutdown, startTitlePoller, reapOrphanSessions, sessionName, nativeBinary, resumeConversations } from './pty'
+import {
+  liveCount,
+  detachAll,
+  beginShutdown,
+  startTitlePoller,
+  reapOrphanSessions,
+  sessionName,
+  nativeBinary,
+  resumeConversations
+} from './pty'
 import { installAgentHooks } from './agentHooks'
 import { DESKTOP, registerClient } from './clients'
 import { cancelScripts } from './lifecycle'
@@ -54,18 +63,23 @@ async function createWindow(): Promise<void> {
   const cfg = getConfig()
   const shellPath = cfg.shell ?? defaultShell()
   await probePath(shellPath)
-  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath)
-    .catch((error) => console.error('[vide/resume] Could not reach litemux', error))
+  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath).catch((error) =>
+    console.error('[vide/resume] Could not reach litemux', error)
+  )
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
     backgroundColor: '#09090b',
     icon: join(app.getAppPath(), 'build', 'icon.png'),
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } } : {}),
-    ...(process.platform === 'win32' ? {
-      titleBarStyle: 'hidden' as const,
-      titleBarOverlay: { color: '#18181b', symbolColor: '#a1a1aa', height: TOOLBAR_HEIGHT }
-    } : {}),
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } }
+      : {}),
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: { color: '#18181b', symbolColor: '#a1a1aa', height: TOOLBAR_HEIGHT }
+        }
+      : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -79,7 +93,10 @@ async function createWindow(): Promise<void> {
   const browser = initBrowser(win)
   await browser.restore()
   const stopBrowserControl = await startBrowserControl(browser)
-  win.once('closed', () => { stopBrowserControl(); browser.stop() })
+  win.once('closed', () => {
+    stopBrowserControl()
+    browser.stop()
+  })
   configureRemote(wireIpc(win))
   startChats()
   startMachines(win, machineOverview)
@@ -127,14 +144,19 @@ app.whenReady().then(async () => {
   try {
     loadState()
   } catch (error) {
-    dialog.showErrorBox('Vide could not load your workspaces', String(error) + '\nYour state file and terminal sessions have been left untouched.')
+    dialog.showErrorBox(
+      'Vide could not load your workspaces',
+      String(error) + '\nYour state file and terminal sessions have been left untouched.'
+    )
     app.quit()
     return
   }
   startTitlePoller(updateTitles)
   powerMonitor.on('shutdown', prepareToQuit)
   installAgentHooks(nativeBinary('litemux'), nativeBinary('session-hook'))
-  try { installBrowserSkills(app.getAppPath()) } catch (error) {
+  try {
+    installBrowserSkills(app.getAppPath())
+  } catch (error) {
     console.error('[vide/browser] Could not load bundled skill:', error)
   }
   const saved = loadState().agents

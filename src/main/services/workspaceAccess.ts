@@ -21,8 +21,11 @@ export async function withWorkspace<T>(path: string, run: () => Promise<T>): Pro
   const id = key(path)
   if (reserved.has(id)) throw new Error('Workspace operation in progress. Try again when it finishes.')
   reserved.add(id)
-  try { return await run() }
-  finally { reserved.delete(id) }
+  try {
+    return await run()
+  } finally {
+    reserved.delete(id)
+  }
 }
 
 // Concurrent creations in a project are independent. Keep the parent around

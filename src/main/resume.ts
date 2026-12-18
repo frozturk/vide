@@ -24,8 +24,11 @@ function transcriptFile(info: string, agentId: string): string {
 
 export function claudeTranscriptHint(info: string, agentId: string): string | undefined {
   if (!UUID.test(agentId)) return
-  try { return readFileSync(transcriptFile(info, agentId), 'utf8') }
-  catch { return undefined }
+  try {
+    return readFileSync(transcriptFile(info, agentId), 'utf8')
+  } catch {
+    return undefined
+  }
 }
 
 export function resumeEnv(info: string, agentId: string, kindId: string, command: string): Record<string, string> {
@@ -57,7 +60,9 @@ export function resumeCommand(info: string, agentId: string, kind: Pick<AgentKin
 export function forgetConversation(info: string, agentId: string): void {
   if (!UUID.test(agentId)) return
   for (const path of [resumeFile(info, agentId), transcriptFile(info, agentId)]) {
-    try { unlinkSync(path) } catch (error) {
+    try {
+      unlinkSync(path)
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[vide/resume] Cleanup failed', error)
     }
   }

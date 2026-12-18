@@ -1,0 +1,10 @@
+node_modules/
+.vide/
+out/
+dist/
+build/
+litemux/
+session-hook/target/
+relay/.wrangler/
+relay/public/app/
+relay/public/jsqr.js

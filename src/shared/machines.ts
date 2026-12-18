@@ -41,8 +41,12 @@ export interface MachineApi {
 
 // Send only the sidebar data to other desktop views. Paths, prompts, diffs
 // and terminal contents belong to the owning machine's renderer.
-export function overview(state: PersistedState, pending: Record<string, number> = {},
-  describe?: (agent: SessionAgent) => { state: string }, browserWorkspaceIds: string[] = []): MachineOverview {
+export function overview(
+  state: PersistedState,
+  pending: Record<string, number> = {},
+  describe?: (agent: SessionAgent) => { state: string },
+  browserWorkspaceIds: string[] = []
+): MachineOverview {
   const listed = sidebarWorkspaces(state.projects, state.workspaces, state.agents, browserWorkspaceIds)
   const projectIds = new Set(listed.map((w) => w.projectId))
   const workspaceIds = new Set(listed.map((w) => w.id))
@@ -52,8 +56,15 @@ export function overview(state: PersistedState, pending: Record<string, number> 
     agents: state.agents.flatMap((agent) => {
       if (!agent.workspaceId || !workspaceIds.has(agent.workspaceId)) return []
       const status = describe?.(agent).state
-      return [{ id: agent.id, workspaceId: agent.workspaceId, title: agent.title || agent.kindId,
-        status: status === 'idle' || status === 'busy' || status === 'waiting' || status === 'exited' ? status : undefined }]
+      return [
+        {
+          id: agent.id,
+          workspaceId: agent.workspaceId,
+          title: agent.title || agent.kindId,
+          status:
+            status === 'idle' || status === 'busy' || status === 'waiting' || status === 'exited' ? status : undefined
+        }
+      ]
     }),
     pending
   }

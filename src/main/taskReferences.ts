@@ -15,7 +15,8 @@ export function parseReferences(value: unknown, limit = 8): TaskReference[] {
   for (const raw of value) {
     const provider = label(raw?.provider, 64).toLowerCase()
     const type = raw.type
-    if (type !== undefined && type !== 'issue' && type !== 'pr' && type !== 'other') throw new Error('Invalid task reference type')
+    if (type !== undefined && type !== 'issue' && type !== 'pr' && type !== 'other')
+      throw new Error('Invalid task reference type')
     const id = label(raw?.id, 160)
     const title = label(raw?.title, 300)
     const url = new URL(label(raw?.url, 2048))
@@ -30,7 +31,10 @@ export function parseReferences(value: unknown, limit = 8): TaskReference[] {
 }
 
 function tokens(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
 }
 
 interface Candidate extends Pick<Workspace, 'name' | 'branch' | 'references'> {

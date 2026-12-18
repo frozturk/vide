@@ -3,8 +3,19 @@ import { Frames } from './rtcFrames'
 
 function wire(limit = 16384) {
   const sent: ArrayBuffer[] = []
-  const channel = { bufferedAmount: 0, send(value: ArrayBuffer) { sent.push(value) } }
-  return { frames: new Frames(channel, limit, () => { throw new Error() }), channel, sent }
+  const channel = {
+    bufferedAmount: 0,
+    send(value: ArrayBuffer) {
+      sent.push(value)
+    }
+  }
+  return {
+    frames: new Frames(channel, limit, () => {
+      throw new Error()
+    }),
+    channel,
+    sent
+  }
 }
 
 it('resumes ordered JSON and binary messages after backpressure, including split Unicode', () => {
@@ -20,9 +31,11 @@ it('resumes ordered JSON and binary messages after backpressure, including split
   try {
     frames.flush()
     vi.runAllTimers()
-  } finally { vi.useRealTimers() }
-  expect(sent.every(part => part.byteLength <= 101)).toBe(true)
-  const output = sent.map(part => frames.read(part, true)).filter(Boolean)
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(sent.every((part) => part.byteLength <= 101)).toBe(true)
+  const output = sent.map((part) => frames.read(part, true)).filter(Boolean)
   expect(output[0]).toEqual(msg)
   expect(Buffer.from(output[1] as Uint8Array).equals(bytes)).toBe(true)
   expect(output).toHaveLength(2)

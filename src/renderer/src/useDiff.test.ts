@@ -3,13 +3,20 @@ import type { DiffResult } from '../../shared/types'
 import { watchDiff } from './useDiff'
 
 const query = { cwd: '/project/.vide/worktrees/task', ref: null, allChanges: true, fullFile: false }
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 it('ignores a late result when switching commits and stops polling after cleanup', async () => {
   vi.useFakeTimers()
   const publish = vi.fn()
   let finish!: (result: DiffResult) => void
-  const diffGet = vi.fn(() => new Promise<DiffResult>(resolve => { finish = resolve }))
+  const diffGet = vi.fn(
+    () =>
+      new Promise<DiffResult>((resolve) => {
+        finish = resolve
+      })
+  )
   const api = { diffGet, diffStatusHash: vi.fn(async () => 'hash') }
   const stop = watchDiff(api, query, publish)
   await vi.advanceTimersByTimeAsync(5000)

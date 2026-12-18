@@ -3,7 +3,14 @@ import { basename, isAbsolute, join } from 'path'
 import { app } from 'electron'
 import { defaultShell, shellArgv } from './platform'
 import type { AgentKind, SessionAgent } from '../shared/types'
-import { claudeTranscriptHint, conversationId, forgetConversation, rememberConversation, resumeCommand, resumeEnv } from './resume'
+import {
+  claudeTranscriptHint,
+  conversationId,
+  forgetConversation,
+  rememberConversation,
+  resumeCommand,
+  resumeEnv
+} from './resume'
 import { readClaudeHistory } from './chatClaude'
 import { attach, ensureServer, listSessions, request, type Attached, type LitemuxSession } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
@@ -40,7 +47,8 @@ export function readClaudeTerminal(agent: SessionAgent, id: string, cursor: stri
   return readClaudeHistory(agent.cwd, id, cursor, signal, claudeTranscriptHint(litemuxInfo(), agent.id))
 }
 
-const INHERITED_SESSION_VAR = /^(VIDE_RESUME_FILE|VIDE_AGENT_KIND|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_SESSION|SESSION_\w+|MESSAGING_\w+))$/
+const INHERITED_SESSION_VAR =
+  /^(VIDE_RESUME_FILE|VIDE_AGENT_KIND|TMUX|TMUX_PANE|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|CHILD_SESSION|SESSION_\w+|MESSAGING_\w+))$/
 
 function sessionEnv(env: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !INHERITED_SESSION_VAR.test(key)))
@@ -85,7 +93,14 @@ export function sessionName(agentId: string, kindId: string, cwd: string): strin
   return [sessionPrefix() + sanitize(kindId), sanitize(basename(cwd)), agentId.slice(0, 6)].join('-')
 }
 
-async function launch(name: string, cwd: string, shell: string, command: string, capture: Record<string, string>, prompt?: string): Promise<void> {
+async function launch(
+  name: string,
+  cwd: string,
+  shell: string,
+  command: string,
+  capture: Record<string, string>,
+  prompt?: string
+): Promise<void> {
   const env = { ...sessionEnv(buildEnv()), ...capture }
   let argv = shellArgv(shell, command)
   if (prompt) {
@@ -157,14 +172,30 @@ export async function spawnPty(
   if (!prompt && !clientId.startsWith(DESKTOP_PEER_PREFIX)) await attachInternal(clientId, agentId, name, kindId)
 }
 
-async function attachInternal(clientId: string, agentId: string, name: string, kindId: string, replacing?: Entry): Promise<void> {
+async function attachInternal(
+  clientId: string,
+  agentId: string,
+  name: string,
+  kindId: string,
+  replacing?: Entry
+): Promise<void> {
   const p = await attach(litemuxInfo(), name)
   // The client may have disconnected or completed another replay while we waited.
   if (replacing && entryOf(clientId, agentId) !== replacing) {
     p.kill()
     return
   }
-  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, exited: false, size: replacing?.size ?? null, stale: false }
+  const entry: Entry = {
+    p,
+    agentId,
+    kindId,
+    clientId,
+    sessionName: name,
+    alive: true,
+    exited: false,
+    size: replacing?.size ?? null,
+    stale: false
+  }
   const clients = ptys.get(agentId) ?? new Map<string, Entry>()
   clients.set(clientId, entry)
   ptys.set(agentId, clients)
@@ -195,11 +226,11 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
 export async function attachPty(clientId: string, agentId: string, kindId: string, cwd: string): Promise<boolean> {
   const name = sessionName(agentId, kindId, cwd)
   // A transient timeout must not be interpreted as a missing shell.
-  const sessions = await listSessions(litemuxInfo()).catch(error => {
+  const sessions = await listSessions(litemuxInfo()).catch((error) => {
     if (serverAbsent(error)) return []
     throw error
   })
-  if (!sessions.some(s => s.name === name)) return false
+  if (!sessions.some((s) => s.name === name)) return false
   const existing = entryOf(clientId, agentId)
   if (existing && !existing.exited) return true
   await attachInternal(clientId, agentId, name, kindId)
@@ -225,7 +256,8 @@ export function writePty(clientId: string, agentId: string, data: string): void 
   if (next) {
     lastStates.set(agentId, next)
     void request(litemuxInfo(), { op: 'state', name: e.sessionName, value: next }).catch(() => {})
-    for (const c of ptys.get(agentId)?.values() ?? []) post(c.clientId, 'pty:state', { agentId, ...parseState(next, e.kindId)! })
+    for (const c of ptys.get(agentId)?.values() ?? [])
+      post(c.clientId, 'pty:state', { agentId, ...parseState(next, e.kindId)! })
   }
 }
 
@@ -258,14 +290,16 @@ export function viewPty(clientId: string, agentId: string | null, replay = false
   const e = entryOf(clientId, agentId)
   if (e?.alive && !e.exited && (e.stale || replay)) {
     e.stale = false
-    void attachInternal(clientId, agentId, e.sessionName, e.kindId, e).catch(() => { e.stale = true })
+    void attachInternal(clientId, agentId, e.sessionName, e.kindId, e).catch(() => {
+      e.stale = true
+    })
   }
   applySize(agentId)
 }
 
 export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>): Promise<void> {
   const name = sessionName(agent.id, agent.kindId, agent.cwd)
-  await request(litemuxInfo(), { op: 'kill', name }).catch(error => {
+  await request(litemuxInfo(), { op: 'kill', name }).catch((error) => {
     if (!serverAbsent(error)) throw error
   })
   clearPty(agent.id)
@@ -284,7 +318,10 @@ function clearPty(agentId: string): void {
   }
 }
 
-export async function takeIdleCodex(agent: SessionAgent, inspect: (cwd: string, id: string) => Promise<{ task?: string; reply?: string }>) {
+export async function takeIdleCodex(
+  agent: SessionAgent,
+  inspect: (cwd: string, id: string) => Promise<{ task?: string; reply?: string }>
+) {
   const info = litemuxInfo()
   const threadId = conversationId(info, agent.id)
   const name = sessionName(agent.id, agent.kindId, agent.cwd)
@@ -293,17 +330,26 @@ export async function takeIdleCodex(agent: SessionAgent, inspect: (cwd: string, 
   transfers.set(agent.id, transfer)
   try {
     const current = (await listSessions(info)).find((s) => s.name === name)
-    if (agent.kindId !== 'codex' || !threadId || current?.state !== 'idle') throw new Error('Switching requires an idle Codex session with recovery hooks.')
+    if (agent.kindId !== 'codex' || !threadId || current?.state !== 'idle')
+      throw new Error('Switching requires an idle Codex session with recovery hooks.')
     const preview = await inspect(agent.cwd, threadId)
     // A user on another device can start work while Codex reads its history.
     const latest = (await listSessions(info)).find((s) => s.name === name)
-    if (transfer.edited || latest?.state !== 'idle' || latest.pid !== current.pid || latest.replyAt !== current.replyAt ||
-        conversationId(info, agent.id) !== threadId) throw new Error('Codex session changed or busy')
+    if (
+      transfer.edited ||
+      latest?.state !== 'idle' ||
+      latest.pid !== current.pid ||
+      latest.replyAt !== current.replyAt ||
+      conversationId(info, agent.id) !== threadId
+    )
+      throw new Error('Codex session changed or busy')
     transfer.closing = true
     await request(info, { op: 'kill', name })
     clearPty(agent.id)
     return { threadId, ...preview }
-  } finally { transfers.delete(agent.id) }
+  } finally {
+    transfers.delete(agent.id)
+  }
 }
 
 export async function resumeCodexPty(agent: SessionAgent, threadId: string, shell: string): Promise<void> {
@@ -311,11 +357,16 @@ export async function resumeCodexPty(agent: SessionAgent, threadId: string, shel
   const name = sessionName(agent.id, agent.kindId, agent.cwd)
   const kind = { id: 'codex', command: 'codex --no-daemon' }
   await ensureServer(nativeBinary('litemux'), info)
-  if (agent.kindId !== kind.id || (await listSessions(info)).some((s) => s.name === name)) throw new Error('Terminal unavailable or already open')
+  if (agent.kindId !== kind.id || (await listSessions(info)).some((s) => s.name === name))
+    throw new Error('Terminal unavailable or already open')
   rememberConversation(info, agent.id, threadId)
   const command = resumeCommand(info, agent.id, kind)!
-  try { await launch(name, agent.cwd, shell, command, resumeEnv(info, agent.id, kind.id, kind.command)) }
-  catch (error) { forgetConversation(info, agent.id); throw error }
+  try {
+    await launch(name, agent.cwd, shell, command, resumeEnv(info, agent.id, kind.id, kind.command))
+  } catch (error) {
+    forgetConversation(info, agent.id)
+    throw error
+  }
 }
 
 export function detachClient(clientId: string): void {
@@ -368,7 +419,10 @@ type SaveTitles = (titles: ReadonlyMap<string, string>) => void
 
 export function startTitlePoller(save: SaveTitles): void {
   if (titleTimer) return
-  titleTimer = setInterval(() => void pollTitles(save).catch(error => console.error('Title update failed', error)), 1000)
+  titleTimer = setInterval(
+    () => void pollTitles(save).catch((error) => console.error('Title update failed', error)),
+    1000
+  )
 }
 
 async function pollTitles(save: SaveTitles): Promise<void> {
@@ -391,7 +445,12 @@ async function pollTitles(save: SaveTitles): Promise<void> {
       for (const e of clients.values()) post(e.clientId, 'pty:state', { agentId, ...state })
     }
     const raw = session.title.trim()
-    const title = raw.replace(/^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\s]+/u, '').trim()
+    const title = raw
+      .replace(
+        /^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\s]+/u,
+        ''
+      )
+      .trim()
     if (!title || lastTitles.get(agentId) === title) continue
     updates.set(agentId, title)
     for (const e of clients.values()) post(e.clientId, 'pty:title', { agentId, title })
@@ -405,15 +464,26 @@ async function pollTitles(save: SaveTitles): Promise<void> {
 export function describeWorker(agent: SessionAgent) {
   const live = [...(ptys.get(agent.id)?.values() ?? [])].some((e) => e.alive && !e.exited)
   const status = live ? parseState(lastStates.get(agent.id) ?? '', agent.kindId) : null
-  return { state: status?.state ?? (live ? 'unknown' : 'offline'), activity: status?.activity, reply: lastReplies.get(agent.id)?.text, replyAt: lastReplies.get(agent.id)?.at }
+  return {
+    state: status?.state ?? (live ? 'unknown' : 'offline'),
+    activity: status?.activity,
+    reply: lastReplies.get(agent.id)?.text,
+    replyAt: lastReplies.get(agent.id)?.at
+  }
 }
 
 export async function sendWorkerMessage(agent: SessionAgent, text: string): Promise<void> {
   const entry = [...(ptys.get(agent.id)?.values() ?? [])].find((e) => e.alive && !e.exited)
   const sessions = await listSessions(litemuxInfo())
   const session = sessions.find((s) => s.name === entry?.sessionName)
-  if (!entry || !entry.alive || entry.exited || entry.kindId !== agent.kindId ||
-      session?.state !== 'idle' || !conversationId(litemuxInfo(), agent.id)) {
+  if (
+    !entry ||
+    !entry.alive ||
+    entry.exited ||
+    entry.kindId !== agent.kindId ||
+    session?.state !== 'idle' ||
+    !conversationId(litemuxInfo(), agent.id)
+  ) {
     throw new Error('No idle, tracked conversation. Open the terminal to continue.')
   }
   entry.p.write('\x1b[200~' + text + '\x1b[201~')

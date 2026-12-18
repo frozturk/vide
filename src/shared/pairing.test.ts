@@ -6,24 +6,35 @@ async function identity(): Promise<Identity> {
   const pins = new Map<string, string>()
   return {
     key: base64(await crypto.subtle.exportKey('raw', keys.publicKey)),
-    sign: data => crypto.subtle.sign(signature, keys.privateKey, data),
-    pin: async peer => pins.get(peer),
-    remember: async (peer, key) => { pins.set(peer, key) }
+    sign: (data) => crypto.subtle.sign(signature, keys.privateKey, data),
+    pin: async (peer) => pins.get(peer),
+    remember: async (peer, key) => {
+      pins.set(peer, key)
+    }
   }
 }
 
 function connect(keys: Identity[], modify = (body: Body): Body => body, fingerprint = 'A') {
-  const endpoints = ['a', 'b'].map(id => ({ id, session: crypto.randomUUID() }))
+  const endpoints = ['a', 'b'].map((id) => ({ id, session: crypto.randomUUID() }))
   const states: LinkState[] = []
   const receive = vi.fn()
   const fail = vi.fn()
   const links: Pairing[] = []
   for (const n of [0, 1]) {
-    links.push(new Pairing({
-      local: endpoints[n], remote: endpoints[1 - n], identity: keys[n],
-      send: data => links[1 - n].receive(n ? data : modify(data)),
-      state: state => { states[n] = state }, receive, fail, authenticated: vi.fn()
-    }))
+    links.push(
+      new Pairing({
+        local: endpoints[n],
+        remote: endpoints[1 - n],
+        identity: keys[n],
+        send: (data) => links[1 - n].receive(n ? data : modify(data)),
+        state: (state) => {
+          states[n] = state
+        },
+        receive,
+        fail,
+        authenticated: vi.fn()
+      })
+    )
   }
   links[0].open('A', 'B')
   links[1].open('B', fingerprint)
@@ -33,7 +44,7 @@ function connect(keys: Identity[], modify = (body: Body): Body => body, fingerpr
 it('gates both directions, requires matching confirmations and remembers both identities', async () => {
   const keys = await Promise.all([identity(), identity()])
   const { states, receive, links } = connect(keys)
-  await vi.waitFor(() => expect(states.map(s => s.status)).toEqual(['verifying', 'verifying']))
+  await vi.waitFor(() => expect(states.map((s) => s.status)).toEqual(['verifying', 'verifying']))
   expect(states[0].code).toMatch(/^\d{4} \d{4}$/)
   expect(states[0].code).toBe(states[1].code)
   links[0].confirm(states[0].code!)
@@ -44,11 +55,11 @@ it('gates both directions, requires matching confirmations and remembers both id
   expect(receive).not.toHaveBeenCalled()
   expect(await keys[0].pin('b')).toBeUndefined()
   links[1].confirm(states[1].code!)
-  await vi.waitFor(() => expect(states.map(s => s.status)).toEqual(['direct', 'direct']))
+  await vi.waitFor(() => expect(states.map((s) => s.status)).toEqual(['direct', 'direct']))
   links[1].send({ t: 'invoke' })
   expect(receive).toHaveBeenCalledWith({ t: 'invoke' })
   const next = connect(keys)
-  await vi.waitFor(() => expect(next.states.map(s => s.status)).toEqual(['direct', 'direct']))
+  await vi.waitFor(() => expect(next.states.map((s) => s.status)).toEqual(['direct', 'direct']))
   const changed = connect([keys[0], await identity()])
   await vi.waitFor(() => expect(changed.fail).toHaveBeenCalledWith('changed'))
   expect(await keys[0].pin('b')).toBe(keys[1].key)
@@ -59,12 +70,12 @@ it('rejects a changed DTLS endpoint and replayed proofs on a fresh connection', 
   const mismatch = connect(keys, undefined, 'different')
   await vi.waitFor(() => expect(mismatch.fail).toHaveBeenCalled())
   let proof: Body | undefined
-  const first = connect(keys, msg => {
+  const first = connect(keys, (msg) => {
     if (!(msg instanceof Uint8Array) && msg.t === 'proof') proof = msg
     return msg
   })
   await vi.waitFor(() => expect(first.states[1]?.status).toBe('verifying'))
-  const replay = connect(keys, msg => !(msg instanceof Uint8Array) && msg.t === 'proof' ? proof! : msg)
+  const replay = connect(keys, (msg) => (!(msg instanceof Uint8Array) && msg.t === 'proof' ? proof! : msg))
   await vi.waitFor(() => expect(replay.fail).toHaveBeenCalledWith('rejected'))
   expect(replay.receive).not.toHaveBeenCalled()
 })

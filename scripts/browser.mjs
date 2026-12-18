@@ -108,8 +108,15 @@ TROUBLESHOOTING
   rather than disabling authentication or changing the server's bind address.`)
     process.exit(0)
   }
-  const base = process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.platform === 'win32' ? process.env.APPDATA : process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
-  const info = JSON.parse(readFileSync(infoPath ?? join(base, 'vide', `browser-control${dev ? '.dev' : ''}.json`), 'utf8'))
+  const base =
+    process.platform === 'darwin'
+      ? join(homedir(), 'Library/Application Support')
+      : process.platform === 'win32'
+        ? process.env.APPDATA
+        : (process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'))
+  const info = JSON.parse(
+    readFileSync(infoPath ?? join(base, 'vide', `browser-control${dev ? '.dev' : ''}.json`), 'utf8')
+  )
   const headers = { Authorization: `Bearer ${info.token}`, 'Content-Type': 'application/json' }
   if (action === 'workspaces') {
     const response = await fetch(`${info.endpoint}/workspaces`, { headers })
@@ -119,24 +126,34 @@ TROUBLESHOOTING
   }
   const cwd = resolve(workspace ?? process.cwd())
   async function command(action, tabId, value) {
-    const response = await fetch(`${info.endpoint}/command`, { method: 'POST', headers, body: JSON.stringify({ workspaceId: workspace, cwd, action, tabId, value, since }) })
+    const response = await fetch(`${info.endpoint}/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workspaceId: workspace, cwd, action, tabId, value, since })
+    })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error ?? 'Browser command failed')
     return data.result
   }
-  const selected = ['open', 'list'].includes(action) ? undefined : tabId ?? (await command('list')).at(-1)?.id
+  const selected = ['open', 'list'].includes(action) ? undefined : (tabId ?? (await command('list')).at(-1)?.id)
   if (!['open', 'list'].includes(action) && !selected) throw new Error('Open a tab first')
-  if (action === 'run' && !args.length && process.stdin.isTTY) throw new Error('Pass one command per argument or pipe commands to run on stdin')
+  if (action === 'run' && !args.length && process.stdin.isTTY)
+    throw new Error('Pass one command per argument or pipe commands to run on stdin')
   let value = args.join(' ')
   if (action === 'run') value = args.length ? args.join('\n') : readFileSync(0, 'utf8')
   if (action === 'upload') value = [args[0], ...args.slice(1).map((file) => resolve(file))].join('\n')
-  if (['open', 'navigate'].includes(action) && args.length === 1 && existsSync(args[0])) value = pathToFileURL(resolve(args[0])).href
+  if (['open', 'navigate'].includes(action) && args.length === 1 && existsSync(args[0]))
+    value = pathToFileURL(resolve(args[0])).href
   const result = await command(action, selected, value || undefined)
   if (action === 'screenshot') {
     if (!out) throw new Error('screenshot requires --out FILE')
     writeFileSync(out, Buffer.from(result.base64, 'base64'))
     console.log(out)
-  } else if (action === 'cdp') console.log(JSON.stringify({ ...result, headers: { Authorization: headers.Authorization } }, null, 2))
+  } else if (action === 'cdp')
+    console.log(JSON.stringify({ ...result, headers: { Authorization: headers.Authorization } }, null, 2))
   else if (typeof result === 'string' && action !== 'eval') console.log(result)
   else console.log(JSON.stringify(result, null, 2))
-} catch (error) { console.error(error.message); process.exitCode = 1 }
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+}

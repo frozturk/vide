@@ -12,17 +12,28 @@ const issuer = 'https://vide-test.cloudflareaccess.com'
 const access = { ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: 'vide-admin' }
 const assertionHeader = 'Cf-Access-Jwt-Assertion'
 const signing = await generateKeyPair('RS256')
-const jwks = { keys: [{ ...await exportJWK(signing.publicKey), alg: 'RS256', kid: 'local' }] }
+const jwks = { keys: [{ ...(await exportJWK(signing.publicKey)), alg: 'RS256', kid: 'local' }] }
 function identity(overrides = {}, key = signing.privateKey) {
   const now = Math.floor(Date.now() / 1000)
   return new SignJWT({
-    iss: issuer, aud: [access.ACCESS_AUD], type: 'app', sub: 'administrator', email: 'admin@example.org',
-    iat: now, nbf: now, exp: now + 600, ...overrides
-  }).setProtectedHeader({ alg: 'RS256', kid: 'local' }).sign(key)
+    iss: issuer,
+    aud: [access.ACCESS_AUD],
+    type: 'app',
+    sub: 'administrator',
+    email: 'admin@example.org',
+    iat: now,
+    nbf: now,
+    exp: now + 600,
+    ...overrides
+  })
+    .setProtectedHeader({ alg: 'RS256', kid: 'local' })
+    .sign(key)
 }
 const assertion = await identity()
 const origin = 'https://relay.example'
-const script = (await build({ entryPoints: ['src/index.ts'], bundle: true, format: 'esm', external: ['cloudflare:*'], write: false })).outputFiles[0].text
+const script = (
+  await build({ entryPoints: ['src/index.ts'], bundle: true, format: 'esm', external: ['cloudflare:*'], write: false })
+).outputFiles[0].text
 async function until(fn) {
   for (let i = 0; i < 150; i++) {
     if (await fn()) return
@@ -31,21 +42,32 @@ async function until(fn) {
   assert.fail('Timed out waiting for ' + fn)
 }
 function setup(t, config = access) {
-  const options = bindings => convertV4MiniflareOptions({
-    modules: true, script, compatibilityDate: '2026-10-01',
-    durableObjects: { INSTANCE: { className: 'Instance', useSQLite: true }, REGISTRY: { className: 'Registry', useSQLite: true } },
-    bindings,
-    outboundService: async req => {
-      assert.equal(req.url, issuer + '/cdn-cgi/access/certs')
-      return Response.json(jwks)
-    },
-    serviceBindings: { ASSETS: async req => new Response(new URL(req.url).pathname) }
-  })
+  const options = (bindings) =>
+    convertV4MiniflareOptions({
+      modules: true,
+      script,
+      compatibilityDate: '2026-10-01',
+      durableObjects: {
+        INSTANCE: { className: 'Instance', useSQLite: true },
+        REGISTRY: { className: 'Registry', useSQLite: true }
+      },
+      bindings,
+      outboundService: async (req) => {
+        assert.equal(req.url, issuer + '/cdn-cgi/access/certs')
+        return Response.json(jwks)
+      },
+      serviceBindings: { ASSETS: async (req) => new Response(new URL(req.url).pathname) }
+    })
   const mf = new Miniflare(options(config))
-  const redeploy = bindings => mf.setOptions(options(bindings))
+  const redeploy = (bindings) => mf.setOptions(options(bindings))
   t.after(() => mf.dispose())
   const request = (path, headers = {}, init = {}) => mf.dispatchFetch(origin + path, { headers, ...init })
-  const post = (action, data, headers = {}) => request('/api/' + action, { origin, 'content-type': 'application/json', ...headers }, { method: 'POST', body: JSON.stringify(data) })
+  const post = (action, data, headers = {}) =>
+    request(
+      '/api/' + action,
+      { origin, 'content-type': 'application/json', ...headers },
+      { method: 'POST', body: JSON.stringify(data) }
+    )
   const admin = (action, data = {}, jwt = assertion) => post('admin', { action, ...data }, { [assertionHeader]: jwt })
   async function create(name) {
     const { id } = await (await admin('create', { name })).json()
@@ -66,8 +88,8 @@ function setup(t, config = access) {
     const res = await request('/host?v=4', { authorization, upgrade: 'websocket' })
     assert.equal(res.status, 101)
     const ws = res.webSocket
-    const client = { id, authorization, messages: [], peers: null, ws, send: msg => ws.send(JSON.stringify(msg)) }
-    ws.addEventListener('message', e => {
+    const client = { id, authorization, messages: [], peers: null, ws, send: (msg) => ws.send(JSON.stringify(msg)) }
+    ws.addEventListener('message', (e) => {
       const m = typeof e.data === 'string' ? JSON.parse(e.data) : Buffer.from(e.data)
       if (m.t === 'peers') client.peers = m.peers
       else client.messages.push(m)
@@ -89,7 +111,7 @@ function setup(t, config = access) {
   return { request, post, start, host, phone, admin, create, redeploy }
 }
 
-test('activation is code-bound and single-use, and an enrollment key is never a host credential', async t => {
+test('activation is code-bound and single-use, and an enrollment key is never a host credential', async (t) => {
   const { request, post, start, create } = setup(t)
   const { key: a } = await create('A')
   const { key: b } = await create('B')
@@ -105,13 +127,16 @@ test('activation is code-bound and single-use, and an enrollment key is never a 
   assert.equal((await request('/api/status', { authorization })).status, 401)
 })
 
-test('cancellation and five incorrect codes invalidate pending enrollment', async t => {
+test('cancellation and five incorrect codes invalidate pending enrollment', async (t) => {
   const { request, post, start, create } = setup(t)
   const { key: a } = await create('A')
   const first = await start('Desk')
   const second = await start('Desk')
   const authorization = first.authorization
-  assert.equal((await post('leave', {}, { authorization: second.authorization.replace(second.id, first.id) })).status, 401)
+  assert.equal(
+    (await post('leave', {}, { authorization: second.authorization.replace(second.id, first.id) })).status,
+    401
+  )
   assert.equal((await request('/api/status', { authorization })).status, 202)
   assert.equal((await post('leave', {}, { authorization })).status, 204)
   assert.equal((await post('activate', { id: first.id, code: first.code, token: a })).status, 401)
@@ -122,15 +147,25 @@ test('cancellation and five incorrect codes invalidate pending enrollment', asyn
   assert.equal((await request('/api/status', { authorization: second.authorization })).status, 401)
 })
 
-const ice = { kind: 'ice', attempt: 'a'.repeat(36), candidate: 'candidate:123 1 udp 100 192.0.2.1 5555 typ host', mid: '0' }
+const ice = {
+  kind: 'ice',
+  attempt: 'a'.repeat(36),
+  candidate: 'candidate:123 1 udp 100 192.0.2.1 5555 typ host',
+  mid: '0'
+}
 
-test('isolates networks and routes only signaling after a directional grant', async t => {
+test('isolates networks and routes only signaling after a directional grant', async (t) => {
   const { host, admin, create } = setup(t)
   const { id: networkId, key: a } = await create('A')
   const { key: b } = await create('B')
-  const studio = await host('studio', a), mini = await host('mini', a), other = await host('other', b)
+  const studio = await host('studio', a),
+    mini = await host('mini', a),
+    other = await host('other', b)
   await until(() => studio.peers.length === 1)
-  assert.deepEqual(studio.peers.map(p => p.name), ['mini'])
+  assert.deepEqual(
+    studio.peers.map((p) => p.name),
+    ['mini']
+  )
   assert.deepEqual(other.peers, [])
   const to = studio.peers[0].session
   const from = mini.peers[0].session
@@ -152,7 +187,7 @@ test('isolates networks and routes only signaling after a directional grant', as
   assert.deepEqual(other.messages, [])
 })
 
-test('phone is a viewer only, denied until allowed and disconnected on revocation', async t => {
+test('phone is a viewer only, denied until allowed and disconnected on revocation', async (t) => {
   const { host, phone, request, admin, create } = setup(t)
   const { id: networkId, key: a } = await create('A')
   const desk = await host('desk', a)
@@ -171,7 +206,7 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   assert.equal(res.status, 101)
   const ws = res.webSocket
   const output = []
-  ws.addEventListener('message', e => output.push(Buffer.from(e.data).toString()))
+  ws.addEventListener('message', (e) => output.push(Buffer.from(e.data).toString()))
   ws.accept()
   ws.send(JSON.stringify({ t: 'invoke', ch: 'state:load' }))
   ws.send(JSON.stringify({ t: 'signal', signal: ice }))
@@ -183,7 +218,7 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   desk.send({ t: 'msg', id: stream, data: 'terminal' })
   desk.send({ t: 'signal', to: stream, signal: ice })
   await until(() => output.length >= 2)
-  const [welcome, signal] = output.map(value => JSON.parse(value))
+  const [welcome, signal] = output.map((value) => JSON.parse(value))
   assert.equal(welcome.stream, stream)
   assert.equal(welcome.id, viewer.id)
   assert.deepEqual(signal, { t: 'signal', from: welcome.session, signal: ice })
@@ -196,7 +231,7 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   assert.equal((await request('/api/devices', { cookie: viewer.cookie })).status, 401)
 })
 
-test('admin page and API require a configured Access application', async t => {
+test('admin page and API require a configured Access application', async (t) => {
   for (const config of [{}, { ACCESS_AUD: 'vide-admin' }, { ...access, ACCESS_TEAM_DOMAIN: 'example.org' }]) {
     const { admin, request } = setup(t, config)
     assert.equal((await admin('list')).status, 503)
@@ -215,29 +250,41 @@ test('admin page and API require a configured Access application', async t => {
   assert.deepEqual(await (await admin('list')).json(), [])
   const { key } = await create('Team')
   const desk = await host('desk', key)
-  for (const headers of [{}, { authorization: 'Bearer ' + key }, { authorization: desk.authorization },
+  for (const headers of [
+    {},
+    { authorization: 'Bearer ' + key },
+    { authorization: desk.authorization },
     { 'Cf-Access-Authenticated-User-Email': 'admin@example.org' },
-    { origin: 'https://other.example', [assertionHeader]: assertion }]) {
+    { origin: 'https://other.example', [assertionHeader]: assertion }
+  ]) {
     assert.equal((await post('admin', { action: 'list' }, headers)).status, 403)
   }
   assert.equal((await post('revoke', { token: key, id: desk.id })).status, 404)
   assert.equal((await post('join', { token: assertion, name: 'Phone' })).status, 401)
 })
 
-test('only signed, current Access user identities for the configured team and app are accepted', async t => {
+test('only signed, current Access user identities for the configured team and app are accepted', async (t) => {
   const { admin, request } = setup(t)
   const other = await generateKeyPair('RS256')
-  for (const invalid of ['invalid', await identity({}, other.privateKey), await identity({ iss: 'https://other.cloudflareaccess.com' }),
-    await identity({ aud: ['other-app'] }), await identity({ exp: 1 }), await identity({ exp: undefined }),
-    await identity({ nbf: Math.floor(Date.now() / 1000) + 3600 }), await identity({ type: 'org' }),
-    await identity({ email: undefined }), await identity({ sub: '' })]) {
+  for (const invalid of [
+    'invalid',
+    await identity({}, other.privateKey),
+    await identity({ iss: 'https://other.cloudflareaccess.com' }),
+    await identity({ aud: ['other-app'] }),
+    await identity({ exp: 1 }),
+    await identity({ exp: undefined }),
+    await identity({ nbf: Math.floor(Date.now() / 1000) + 3600 }),
+    await identity({ type: 'org' }),
+    await identity({ email: undefined }),
+    await identity({ sub: '' })
+  ]) {
     assert.equal((await admin('create', { name: 'Team' }, invalid)).status, 403)
     assert.equal((await request('/admin', { [assertionHeader]: invalid })).status, 403)
   }
   assert.deepEqual(await (await admin('list')).json(), [])
 })
 
-test('rotate and revoke keys without disconnecting enrolled devices or revealing stored secrets', async t => {
+test('rotate and revoke keys without disconnecting enrolled devices or revealing stored secrets', async (t) => {
   const { admin, create, post, host, phone, request } = setup(t)
   const { id: networkId, key } = await create('Work')
   const desk = await host('desk', key)
@@ -265,7 +312,7 @@ test('rotate and revoke keys without disconnecting enrolled devices or revealing
   assert.equal((await request('/api/status', { authorization: desk.authorization })).status, 204)
 })
 
-test('registry, keys and device memberships survive Worker reload and Access application change', async t => {
+test('registry, keys and device memberships survive Worker reload and Access application change', async (t) => {
   const { admin, create, phone, redeploy } = setup(t)
   const { id: networkId, key } = await create('Studio')
   const viewer = await phone(key)
@@ -278,12 +325,12 @@ test('registry, keys and device memberships survive Worker reload and Access app
   assert.equal((await admin('list')).status, 403)
   const result = await (await admin('details', { networkId }, next)).json()
   assert.equal(result.name, 'Studio')
-  assert.deepEqual(result.devices.map(d => d.id).sort(), [viewer.id, second.id].sort())
+  assert.deepEqual(result.devices.map((d) => d.id).sort(), [viewer.id, second.id].sort())
   assert.equal((await viewer.devices()).device.id, viewer.id)
   await phone(key)
 })
 
-test('deleting a network revokes all credentials and closes live connections in that network only', async t => {
+test('deleting a network revokes all credentials and closes live connections in that network only', async (t) => {
   const { admin, create, post, host, phone, request } = setup(t)
   const { id: networkId, key } = await create('Work')
   const desk = await host('desk', key)
@@ -292,17 +339,21 @@ test('deleting a network revokes all credentials and closes live connections in 
   const unaffected = await host('home', other.key)
   desk.send({ t: 'access', ids: [viewer.id] })
   await until(async () => (await viewer.devices()).hosts[0].allowed)
-  const ws = (await request('/i/' + desk.id + '/ws?v=4', { cookie: viewer.cookie, origin, upgrade: 'websocket' })).webSocket
+  const ws = (await request('/i/' + desk.id + '/ws?v=4', { cookie: viewer.cookie, origin, upgrade: 'websocket' }))
+    .webSocket
   const closed = []
-  ws.addEventListener('close', e => closed.push(['viewer', e.code]))
-  desk.ws.addEventListener('close', e => closed.push(['desktop', e.code]))
+  ws.addEventListener('close', (e) => closed.push(['viewer', e.code]))
+  desk.ws.addEventListener('close', (e) => closed.push(['desktop', e.code]))
   ws.accept()
   ws.send(JSON.stringify({ t: 'signal', signal: ice }))
-  await until(() => desk.messages.some(m => m.t === 'signal'))
+  await until(() => desk.messages.some((m) => m.t === 'signal'))
   assert.equal((await admin('delete', { networkId, confirm: 'wrong' })).status, 400)
   assert.equal((await admin('delete', { networkId, confirm: 'Work' })).status, 204)
   await until(() => closed.length === 2)
-  assert.deepEqual(closed.sort(), [['desktop', 4001], ['viewer', 4001]])
+  assert.deepEqual(closed.sort(), [
+    ['desktop', 4001],
+    ['viewer', 4001]
+  ])
   assert.deepEqual(await (await admin('list')).json(), [{ name: 'Home', id: other.id }])
   assert.equal((await post('join', { name: 'Old', token: key })).status, 401)
   assert.equal((await request('/api/status', { authorization: desk.authorization })).status, 401)

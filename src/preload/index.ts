@@ -25,18 +25,20 @@ const machines: MachineApi = {
 contextBridge.exposeInMainWorld('machines', machines)
 
 const api = createApi(
-  (channel, ...[arg]) => remote ? ipcRenderer.invoke('machines:invoke', channel, arg) : ipcRenderer.invoke(channel, arg),
-  (channel, arg) => remote ? ipcRenderer.send('machines:send', channel, arg) : ipcRenderer.send(channel, arg),
+  (channel, ...[arg]) =>
+    remote ? ipcRenderer.invoke('machines:invoke', channel, arg) : ipcRenderer.invoke(channel, arg),
+  (channel, arg) => (remote ? ipcRenderer.send('machines:send', channel, arg) : ipcRenderer.send(channel, arg)),
   sub
 )
 
 if (!remote) {
-  api.onTerminalSnapshot = (cb) => sub<{ id: string; agentId: string }>('chat:readTerminal', ({ id, agentId }) => {
-    void cb(agentId).then(
-      (snapshot) => ipcRenderer.send('chat:terminalResult', { id, snapshot }),
-      () => ipcRenderer.send('chat:terminalResult', { id, snapshot: null })
-    )
-  })
+  api.onTerminalSnapshot = (cb) =>
+    sub<{ id: string; agentId: string }>('chat:readTerminal', ({ id, agentId }) => {
+      void cb(agentId).then(
+        (snapshot) => ipcRenderer.send('chat:terminalResult', { id, snapshot }),
+        () => ipcRenderer.send('chat:terminalResult', { id, snapshot: null })
+      )
+    })
 }
 
 if (remote) api.clipboardReadText = async () => ''
