@@ -1,17 +1,28 @@
 import { useState } from 'react'
 import { closeDialog, confirmDeleteWorkspace } from '../actions'
-import { useStore } from '../store'
+import { useStore, type DialogState } from '../store'
+import type { Workspace } from '../../../shared/types'
 
 export function CloseDialog(): React.JSX.Element | null {
   const dialog = useStore((s) => s.dialog)
   const workspace = useStore((s) =>
     dialog?.kind === 'delete-workspace' ? s.workspaces.find((w) => w.id === dialog.workspaceId) : null
   )
+  if (dialog?.kind !== 'delete-workspace' || !workspace) return null
+  return <DeleteWorkspace key={workspace.id} workspace={workspace} dialog={dialog} />
+}
+
+function DeleteWorkspace({
+  workspace,
+  dialog
+}: {
+  workspace: Workspace
+  dialog: Extract<DialogState, { kind: 'delete-workspace' }>
+}) {
   const [confirmation, setConfirmation] = useState('')
   const [deleteBranch, setDeleteBranch] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (dialog?.kind !== 'delete-workspace' || !workspace) return null
   const risky = dialog.dirty || dialog.hasOwnCommits
   const hasOwnCommits = dialog.hasOwnCommits
   const allowed = !risky || confirmation === workspace.name

@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron'
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -25,15 +25,34 @@ export async function viewerLifecycle() {
   const host = 'c'.repeat(32)
   const viewer = 'd'.repeat(32)
   const session = crypto.randomUUID()
+  const renderer = join(__dirname, '../renderer')
+  const assets = join(renderer, 'assets')
+  const names = new Set(readdirSync(assets))
   const script = readFileSync(join(__dirname, 'viewer-smoke.js'))
+  const page = readFileSync(join(renderer, 'index.html'), 'utf8').replace(
+    '<head>',
+    '<head><script src="/viewer.js"></script>'
+  )
+  const prefix = '/i/' + host + '/'
   const server = createServer((req, res) => {
-    if (req.url === '/viewer.js') {
+    const path = req.url ?? ''
+    if (path === '/viewer.js') {
       res.setHeader('content-type', 'application/javascript')
       return res.end(script)
     }
-    if (req.url?.endsWith('/ping')) return res.writeHead(204).end()
-    res.setHeader('content-type', 'text/html')
-    res.end('<!doctype html><body><script src="/viewer.js"></script></body>')
+    if (path === prefix) {
+      res.setHeader('content-type', 'text/html')
+      return res.end(page)
+    }
+    if (path.startsWith(prefix + 'assets/')) {
+      const name = path.slice((prefix + 'assets/').length)
+      if (names.has(name)) {
+        res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : 'application/javascript')
+        return res.end(readFileSync(join(assets, name)))
+      }
+    }
+    if (path === prefix + 'ping') return res.writeHead(204).end()
+    res.writeHead(404).end()
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const addr = server.address()
@@ -41,6 +60,7 @@ export async function viewerLifecycle() {
   const sockets = new WebSocketServer({ server })
   const browser = new BrowserWindow({
     show: false,
+    width: 1100,
     webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, partition: 'viewer-smoke' }
   })
   const evaluate = (source: string) => browser.webContents.executeJavaScript(source)
@@ -52,17 +72,53 @@ export async function viewerLifecycle() {
   let pair: Parameters<RelayGroup['scope']>[1]
   let permit: Parameters<RelayGroup['roster']>[2]
   let deferred: ((result: unknown) => void) | undefined
-  const state = { version: 2, projects: [], workspaces: [], agents: [] }
+  const project = { id: 'project', name: 'Project', rootPath: '/fixture', createdAt: 1, lastOpenedAt: 1 }
+  const state = {
+    version: 2,
+    projects: [project],
+    workspaces: ['main', 'first', 'second'].map((id) => ({
+      id,
+      projectId: project.id,
+      name: id,
+      path: '/fixture/' + id,
+      createdAt: 1,
+      kind: id === 'main' ? 'main' : 'worktree',
+      ...(id === 'main' ? {} : { branch: id, chatOwner: 'all' })
+    })),
+    agents: []
+  }
+  let firstSnapshot: ((value: unknown) => void) | undefined
+  let snapshotCount = 0
+  let interruptPending = false
+  const deletions: unknown[] = []
   configureRemote({
     blocked: new Set(),
     send() {},
-    async invoke(channel) {
-      if (channel === 'state:load') return state
+    async invoke(channel, arg) {
+      if (channel === 'state:load') {
+        if (++snapshotCount === 1)
+          return new Promise((resolve) => {
+            firstSnapshot = resolve
+          })
+        return state
+      }
+      if (channel === 'config:get') return { agentKinds: [] }
+      if (channel === 'recent:load' || channel === 'chat:workers' || channel === 'ports:list') return []
       if (channel === 'git:summary') return { dirty: 'malformed' }
-      if (channel === 'chat:pending')
+      if (channel === 'git:worktreeStatus') return { dirty: true, hasOwnCommits: true }
+      if (channel === 'workspace:delete') {
+        assert(arg && typeof arg === 'object' && 'workspaceId' in arg)
+        deletions.push(arg)
+        state.workspaces = state.workspaces.filter((w) => w.id !== arg.workspaceId)
+        return { branchKept: true }
+      }
+      if (channel === 'chat:pending') {
+        if (!interruptPending) return {}
+        interruptPending = false
         return new Promise((resolve) => {
           deferred = resolve
         })
+      }
       throw new Error('Unexpected channel')
     }
   })
@@ -120,27 +176,43 @@ export async function viewerLifecycle() {
     assert(pair)
     pair(route, 'confirm', code)
     await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Codes match').click()")
-    await until(async () => direct && (await evaluate("events.includes('connected')")), 'browser connection')
-    assert.deepEqual(await evaluate('api.stateLoad()'), state)
-    assert.equal(await evaluate("api.gitSummary('/').then(()=> 'unexpected success',err=>err.name)"), 'ZodError')
-    const pending = evaluate("api.chatPending().then(()=> 'unexpected success',err=>err.message)")
+    await until(() => !!firstSnapshot, 'initial snapshot in flight')
+    const initialRoute = route
+    socket?.terminate()
+    await until(
+      async () =>
+        direct &&
+        route !== initialRoute &&
+        (await evaluate(`document.querySelectorAll('[title="Delete workspace"]').length===2`)),
+      'renderer mount after interrupted startup'
+    )
+    assert.equal(snapshotCount, 2)
+    firstSnapshot?.(state)
+    assert.deepEqual(await evaluate('vide.stateLoad()'), state)
+    assert.equal(await evaluate("vide.gitSummary('/').then(()=> 'unexpected success',err=>err.name)"), 'ZodError')
+    interruptPending = true
+    const pending = evaluate("vide.chatPending().then(()=> 'unexpected success',err=>err.message)")
     await until(() => !!deferred, 'in-flight RPC')
     const previous = route
+    const beforeReconnect = snapshotCount
     socket?.terminate()
     assert.equal(await pending, 'Connection lost')
-    await until(
-      async () => route !== previous && direct && (await evaluate("events.includes('reconnected')")),
-      'automatic pinned reconnect'
-    )
+    await until(() => route !== previous && direct && snapshotCount > beforeReconnect, 'automatic pinned reconnect')
     assert.equal(confirmations, 1)
     deferred?.({ all: 1 })
-    assert.deepEqual(await evaluate('api.stateLoad()'), state)
-    assert.deepEqual(await evaluate('events'), ['connected', 'closed', 'reconnected'])
+    assert.deepEqual(await evaluate('vide.stateLoad()'), state)
+    await evaluate('checkDeletionDialogs()')
+    assert.deepEqual(deletions, [{ workspaceId: 'first', force: true, deleteBranch: false }])
     assert(permit)
     permit([])
     assert.equal(direct, false)
-    await until(() => evaluate("events.at(-1)==='closed'"), 'viewer disconnect after revocation')
-    console.log('Verified browser pairing, interrupted RPC, pinned reconnect and access revocation')
+    await until(
+      () => evaluate("document.body.innerText.includes('Reconnecting')"),
+      'viewer disconnect after revocation'
+    )
+    console.log(
+      'Verified browser pairing, interrupted startup and RPC, pinned reconnect, deletion dialogs and revocation'
+    )
   } finally {
     browser.destroy()
     peers.leave()

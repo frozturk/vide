@@ -75,7 +75,9 @@ Someone controlling an unlocked device could still use its active session.
 The [Worker](../relay) handles enrollment, membership, access changes, WebRTC
 signaling and web app delivery. It sees device names, network addresses and
 connection timing. Terminal input and output, workspace inventories, chats and
-diffs travel directly between verified peers. Vide authenticates each channel
+diffs travel directly between verified peers. The signaling connection stays
+open for presence and access changes. If it drops, Vide closes the direct
+channel and reconnects through signaling. Vide authenticates each channel
 by signing fresh challenges bound to both device IDs, signaling sessions and
 DTLS fingerprints. Perform the first code comparison on the devices themselves.
 

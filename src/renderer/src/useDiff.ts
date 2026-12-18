@@ -28,6 +28,7 @@ export function watchDiff(
       lastHash = result.kind === 'error' ? undefined : hash
       publish(result)
     } catch (error) {
+      lastHash = undefined
       if (!stopped) publish({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
     } finally {
       if (!stopped && !ref) timer = setTimeout(poll, 2000)

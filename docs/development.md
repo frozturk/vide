@@ -63,9 +63,10 @@ separate. Both use the same [agent configuration and hook locations](workspaces.
 
 Run `npm run test:rtc` from the repository root. It builds Vide, pairs two
 temporary Electron peers, transfers large text and binary messages, and
-reconnects with pinned keys. A Chromium viewer then verifies the pairing UI,
-rejects a malformed reply, interrupts a pending request, reconnects without a
-second prompt, and disconnects when access is revoked.
+reconnects with pinned keys after dropping the first offer. Chromium runs the
+built web app, interrupts startup and an in-flight request, and checks that
+both reconnect without another pairing prompt. It also checks malformed
+replies, workspace deletion dialogs and access revocation.
 
 The test uses the built sandbox preload, real WebRTC and the configured STUN
 server. Signaling runs on localhost with temporary identities and sample data.

@@ -40,3 +40,21 @@ it('only reloads a working diff when its status changes', async () => {
   expect(diffGet).toHaveBeenCalledTimes(2)
   stop()
 })
+
+it('restores the same diff after the connection drops during polling', async () => {
+  vi.useFakeTimers()
+  const result = { kind: 'ok' as const, files: [], truncated: 0 }
+  const publish = vi.fn()
+  const diffGet = vi.fn(async () => result)
+  const diffStatusHash = vi.fn(async () => 'unchanged')
+  const stop = watchDiff({ diffGet, diffStatusHash }, query, publish)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(publish).toHaveBeenLastCalledWith(result)
+  diffStatusHash.mockRejectedValueOnce(new Error('offline'))
+  diffGet.mockRejectedValueOnce(new Error('offline'))
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(publish).toHaveBeenLastCalledWith({ kind: 'error', message: 'offline' })
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(publish).toHaveBeenLastCalledWith(result)
+  stop()
+})

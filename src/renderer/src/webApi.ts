@@ -6,31 +6,15 @@ import { createApi } from '../../shared/api'
 import { decodePtyFrame } from '../../shared/ptyFrame'
 import type { VideApi } from '../../shared/types'
 
-export interface WebConnection {
-  onOpen(cb: (reconnected: boolean) => void): void
-  onClose(cb: () => void): void
-}
-
-export function createWebApi(): { api: VideApi; connection: WebConnection; ready: Promise<void> } {
+export function createWebApi(onOpen: () => void, onClose: () => void): VideApi {
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
   const requests = new RemoteRequests()
-  const openCbs: ((reconnected: boolean) => void)[] = []
-  const closeCbs: (() => void)[] = []
-  let opened = false
-  let markReady: () => void = () => {}
-  const ready = new Promise<void>((r) => (markReady = r))
-
   const write = viewerConnection(
     viewerOverlay(),
-    () => {
-      const reconnected = opened
-      opened = true
-      markReady()
-      for (const cb of openCbs) cb(reconnected)
-    },
+    onOpen,
     () => {
       requests.cancel('Connection lost')
-      if (opened) for (const cb of closeCbs) cb()
+      onClose()
     },
     (msg) => {
       if (msg instanceof Uint8Array) {
@@ -68,20 +52,11 @@ export function createWebApi(): { api: VideApi; connection: WebConnection; ready
     return () => set.delete(cb)
   }
 
-  const api: VideApi = {
+  return {
     ...createApi(invoke, send, on),
     openExternal: async (target) => {
       window.open(target, '_blank', 'noopener,noreferrer')
     },
     clipboardReadText: async () => navigator.clipboard?.readText?.().catch(() => '') ?? ''
-  }
-
-  return {
-    api,
-    connection: {
-      onOpen: (cb) => openCbs.push(cb),
-      onClose: (cb) => closeCbs.push(cb)
-    },
-    ready
   }
 }
