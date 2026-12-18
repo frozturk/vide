@@ -3,7 +3,7 @@ import type { Body } from './pairing'
 import type { Signal } from './protocol'
 
 export type RtcCommand =
-  | { t: 'start'; offerer: boolean }
+  | { t: 'start'; offerer: boolean; requestOffer: boolean }
   | { t: 'signal'; signal: Signal }
   | { t: 'send'; body: Body; token: string }
   | { t: 'authenticated'; token: string }
@@ -67,7 +67,8 @@ export class RtcLink {
       .then(async () => {
         if (this.closed) return
         if (cmd.t === 'signal') return this.signal(cmd.signal)
-        if (cmd.t === 'start' || cmd.t === 'retry') await this.start(cmd.t === 'retry')
+        if (cmd.t === 'start') await this.start(cmd.requestOffer)
+        else if (cmd.t === 'retry') await this.start(true)
       })
       .catch(() => this.failed())
   }
@@ -92,7 +93,7 @@ export class RtcLink {
     this.emit({ t: 'failed' })
     if (notify) this.emit({ t: 'signal', signal: { kind: 'retry', attempt: this.attempt } })
   }
-  private async start(retry: boolean) {
+  private async start(requestOffer: boolean) {
     this.clear()
     this.emit({ t: 'reset' })
     this.timer = setTimeout(() => this.failed(), 15000)
@@ -101,12 +102,18 @@ export class RtcLink {
       const pc = this.create()
       this.bind(pc, pc.createDataChannel('vide', { ordered: true }))
       await this.describe(pc, await pc.createOffer())
-    } else if (retry && this.attempt) {
-      this.emit({ t: 'signal', signal: { kind: 'retry', attempt: this.attempt } })
+    } else if (requestOffer) {
+      // Manual retries can follow cancellation or a lost first offer. There
+      // may be no attempt ID yet. Automatic recovery stays attempt-scoped.
+      this.emit({ t: 'signal', signal: { kind: 'request-offer' } })
     }
   }
 
   private async signal(signal: Signal) {
+    if (signal.kind === 'request-offer') {
+      if (this.offerer) await this.start(false)
+      return
+    }
     if (signal.kind === 'offer' && !this.offerer && this.attempt !== signal.attempt) {
       this.clear()
       this.emit({ t: 'reset' })

@@ -1,6 +1,7 @@
 export const PROTOCOL = 4
 
 export type Signal =
+  | { kind: 'request-offer' }
   | { kind: 'offer' | 'answer'; attempt: string; sdp: string }
   | { kind: 'ice'; attempt: string; candidate: string; mid: string }
   | { kind: 'retry'; attempt: string }
@@ -9,6 +10,7 @@ export type Signal =
 export function readSignal(value: unknown): Signal | undefined {
   if (!value || typeof value !== 'object') return
   const kind = 'kind' in value ? value.kind : undefined
+  if (kind === 'request-offer') return { kind }
   const attempt = 'attempt' in value ? value.attempt : undefined
   if (typeof attempt !== 'string' || !/^[a-f0-9-]{36}$/.test(attempt)) return
   if (kind === 'retry') return { kind, attempt }

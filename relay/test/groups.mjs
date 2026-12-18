@@ -182,6 +182,14 @@ test('isolates networks and routes only signaling after a directional grant', as
   await until(() => mini.messages.length && studio.messages.length)
   assert.deepEqual(mini.messages, [{ t: 'signal', from, signal: ice }])
   assert.deepEqual(studio.messages, [{ t: 'signal', from: to, signal: ice }])
+  const [offerer, answerer] = studio.id < mini.id ? [studio, mini] : [mini, studio]
+  answerer.send({ t: 'signal', to: answerer.peers[0].session, signal: { kind: 'request-offer', extra: 'private' } })
+  await until(() => offerer.messages.length === 2)
+  assert.deepEqual(offerer.messages[1], {
+    t: 'signal',
+    from: offerer.peers[0].session,
+    signal: { kind: 'request-offer' }
+  })
   assert.equal((await admin('revokeDevice', { networkId, deviceId: mini.id })).status, 204)
   await until(() => !studio.peers.length)
   assert.deepEqual(other.messages, [])

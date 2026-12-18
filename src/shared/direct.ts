@@ -19,10 +19,10 @@ export class Direct {
   private retries = 0
   constructor(private options: Options) {}
 
-  start(offerer: boolean) {
+  start(offerer: boolean, retry = false) {
     if (this.closed || this.blocked) return
     this.offerer = offerer
-    this.options.command({ t: 'start', offerer })
+    this.options.command({ t: 'start', offerer, requestOffer: retry && !offerer })
   }
   signal(signal: Signal) {
     if (!this.closed && !this.blocked) this.options.command({ t: 'signal', signal })

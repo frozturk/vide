@@ -29,6 +29,10 @@ app
     const body = '😀'.repeat(600000)
     const bytes = new Uint8Array(256 * 1024).fill(123)
     for (const first of [true, false]) {
+      // Drop the first offer on the pinned connection. A freshly created
+      // answerer must be able to request a new offer without an attempt ID.
+      let dropOffer = !first
+      let requested = false
       const codes: string[] = []
       const links: Direct[] = []
       const views: ReturnType<typeof rtcView>[] = []
@@ -48,6 +52,12 @@ app
               signal: (signal) => {
                 const payload = readSignal(signal)
                 if (!payload) return reject(new Error('Unexpected signal: ' + signal.kind))
+                if (payload.kind === 'request-offer') requested = true
+                if (dropOffer && payload.kind === 'offer') {
+                  dropOffer = false
+                  links[1].start(false, true)
+                  return
+                }
                 links[1 - n].signal(payload)
               },
               state: (state) => {
@@ -75,9 +85,10 @@ app
             })
           )
         }
-        links[1].start(false)
+        if (first) links[1].start(false)
         links[0].start(true)
       })
+      assert.equal(requested, !first)
       for (const link of links) link.close()
       for (const view of views) view.close()
     }
