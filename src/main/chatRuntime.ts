@@ -86,7 +86,7 @@ export function chat(): ChatService {
             result = { threadId }
           } else result = await takeIdleCodex(agent, readConversation)
           try {
-            commit(result, () =>
+            commit(result, (handoffId) =>
               updateState((state) => {
                 const workspace = state.workspaces.find((w) => w.id === agent.workspaceId)
                 if (!workspace) throw new Error('Workspace no longer available')
@@ -96,7 +96,7 @@ export function chat(): ChatService {
                 const workspaces = threadId
                   ? state.workspaces
                   : state.workspaces.map((w) => (w === workspace && !w.chatOwner ? { ...w, chatOwner: scope } : w))
-                return { ...state, agents, workspaces }
+                return { ...state, agents, workspaces, lastHandoffs: { ...state.lastHandoffs, [scope]: handoffId } }
               })
             )
           } catch (error) {

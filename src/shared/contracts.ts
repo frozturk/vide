@@ -110,6 +110,9 @@ export const launched = z.object({ workspace, agent: agent.optional(), launchErr
 export const state = z
   .object({
     version: z.literal(2),
+    // Each chat file can have one prepared handoff. Its commit ID outlives
+    // individual terminals, which can be closed before the next restart.
+    lastHandoffs: z.record(text, z.uuid()).optional(),
     projects: project.array(),
     workspaces: workspace.array(),
     agents: session.array()

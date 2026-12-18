@@ -167,7 +167,7 @@ export class ChatService {
     if (existing) return existing
     mkdirSync(this.directory, { recursive: true, mode: 0o700 })
     const file = join(this.directory, scope + '.json')
-    const history = readHistory(file, state.agents)
+    const history = readHistory(file, state.lastHandoffs?.[scope])
     const ask: Ask = (details, signal) =>
       new Promise((resolve) => {
         signal.throwIfAborted()
@@ -588,19 +588,26 @@ export class ChatService {
     try {
       const state = await this.workers.state()
       const terminal = state.agents.find((a) => a.id === agentId)
-      const owner = [...this.chats].find(([, c]) => c.history.jobs.some((j) => j.agentId === agentId))?.[0]
-      const target = owner ?? scope
+      // A terminal can have follow-ups in both All projects and its project.
+      // Only a native job owns a thread. Prefer the requested scope when
+      // both histories contain earlier terminal tasks.
+      const tracked = [...this.chats].flatMap(([key, chat]) => {
+        const job = chat.history.jobs.find((j) => j.agentId === agentId)
+        return job ? [{ key, job }] : []
+      })
+      const owner = tracked.find((row) => row.job.native)
+      const target = owner?.key ?? (tracked.length === 1 ? tracked[0].key : scope)
       const c = await this.open(target)
       const job = c.history.jobs.find((j) => j.agentId === agentId)
       const workspace = state.workspaces.find((w) => w.id === (job?.workspaceId ?? terminal?.workspaceId))
       if (
         !workspace ||
         [scope, target].some((s) => s !== 'all' && workspace.projectId !== s) ||
-        [...this.chats.values()].some((other) => other.history.jobs.some((j) => j.agentId === agentId && active(j)))
+        tracked.some(({ job }) => active(job))
       ) {
         throw new Error('Switch requires an idle worker in this project')
       }
-      const commit = (next: TrackedJob, commitInventory: () => void) => {
+      const commit = (next: TrackedJob, commitInventory: (handoffId: string) => void) => {
         commitHandoff(
           c,
           {

@@ -118,7 +118,7 @@ export const channels = {
   ),
   'workspace:delete': command(
     'workspaceDelete',
-    obj({ workspaceId: text, force: bool, deleteBranch: bool }),
+    obj({ workspaceId: text, deleteBranch: bool }),
     obj({ branchKept: bool }),
     'state:changed'
   ),

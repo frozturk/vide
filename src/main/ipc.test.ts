@@ -221,12 +221,15 @@ describe('folder projects', () => {
       expect(prepared).toBe('prepared')
       expect(workspace.name).toBe('test')
       expect(spawnPty).toHaveBeenCalledTimes(1)
-      const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, force: true, deleteBranch: false })
+      const remove = () => invoke('workspace:delete', { workspaceId: workspace.id, deleteBranch: false })
       await expect(remove()).rejects.toThrow('teardown failed')
       expect(prompts.at(-1)).toContain('teardown-error')
       expect(existsSync(workspace.path)).toBe(true)
       expect(mocks.state.agents).toHaveLength(1)
-      writeFileSync(config, JSON.stringify({ scripts: { teardown: 'echo done > "$VIDE_ROOT_PATH/removed"' } }))
+      writeFileSync(
+        config,
+        JSON.stringify({ scripts: { teardown: 'echo temp > generated && echo done > "$VIDE_ROOT_PATH/removed"' } })
+      )
       await remove()
       expect(existsSync(join(root, 'removed'))).toBe(true)
       expect(existsSync(workspace.path)).toBe(false)
@@ -253,7 +256,7 @@ describe('folder projects', () => {
       git('-C', workspace.path, 'commit', '-m', 'save work')
     }
     if (detach) git('-C', workspace.path, 'checkout', '--quiet', '--detach', workspace.baseSha)
-    const result = await invoke('workspace:delete', { workspaceId: workspace.id, force: true, deleteBranch: approve })
+    const result = await invoke('workspace:delete', { workspaceId: workspace.id, deleteBranch: approve })
     expect(result.branchKept).toBe(kept)
     expect(git('branch', '--list', workspace.branch).length > 0).toBe(kept)
   })
@@ -398,7 +401,7 @@ it('rejects invalid IPC payloads before dispatch or notification', async () => {
   const listener = vi.fn()
   registerClient('viewer', listener)
   try {
-    await expect(invoke('workspace:delete', { workspaceId: 'w', force: 'false', deleteBranch: true })).rejects.toThrow()
+    await expect(invoke('workspace:delete', { workspaceId: 'w', deleteBranch: 'false' })).rejects.toThrow()
     await expect(invoke('git:deleteOrphan', { path: root, force: true })).rejects.toThrow()
     expect(listener).not.toHaveBeenCalled()
   } finally {

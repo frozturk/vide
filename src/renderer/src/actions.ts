@@ -464,11 +464,11 @@ export async function requestDeleteWorkspace(workspaceId?: string): Promise<void
   }
 }
 
-export async function confirmDeleteWorkspace(force: boolean, deleteBranch: boolean): Promise<void> {
+export async function confirmDeleteWorkspace(deleteBranch: boolean): Promise<void> {
   const s = useStore.getState()
   const d = s.dialog
   if (d?.kind !== 'delete-workspace') return
-  await window.vide.workspaceDelete({ workspaceId: d.workspaceId, force, deleteBranch })
+  await window.vide.workspaceDelete({ workspaceId: d.workspaceId, deleteBranch })
   if (useStore.getState().dialog === d) closeDialog()
   await syncState()
 }

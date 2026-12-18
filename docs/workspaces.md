@@ -70,7 +70,7 @@ pending. Vide omits it from chat history and the coordinator's tool result.
 
 - The top bar shows the branch, commits ahead and behind, and file counts. In Main, click the branch to switch branches. **IDE** opens the workspace in VS Code.
 - Open **Diff** (`⌘D` or `Ctrl+Shift+D`) to inspect highlighted changes, including untracked files. Select a commit to review its diff.
-- Closing a terminal leaves the checkout in place. Deleting a workspace with local changes, including ignored and untracked files, requires typed confirmation. Vide keeps branches with their own commits unless you select branch deletion.
+- Closing a terminal leaves the checkout in place. Confirming **Delete Workspace** removes all files in that checkout, including ignored files and files created during teardown. Vide keeps branches with their own commits unless you select branch deletion.
 - Removing an orphaned worktree keeps its branch. If it contains local changes, untracked files, or ignored files, Vide asks you to confirm discarding them on the device where you requested removal. Cancel to keep the checkout.
 
 ## Configuration

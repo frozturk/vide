@@ -50,7 +50,9 @@ export function startMachines(win: BrowserWindow, localOverview: () => Promise<M
   })
   ipcMain.on('machines:send', (e, ch: unknown, arg: unknown) => {
     const id = owner(e.sender)
-    if (id !== views.active || !hasKey(sends, ch)) return
+    // A guest requests sidebar metadata before it becomes visible and on
+    // hidden reconnects. Input, resizing and view selection require focus.
+    if (!id || !hasKey(sends, ch) || (ch !== 'pty:sync' && id !== views.active)) return
     const input = sends[ch].safeParse(arg)
     if (input.success) connections.get(id)?.send(ch, input.data)
   })

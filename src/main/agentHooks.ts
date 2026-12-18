@@ -83,20 +83,22 @@ export function replyText(message: string): string | null {
   return text ? text.slice(0, 280) : null
 }
 
-type HookGroup = { matcher?: string; hooks?: { command?: string; args?: string[] }[] }
+type HookCommand = { command?: string; args?: string[] }
+type HookGroup = { matcher?: string; hooks?: HookCommand[] }
 type HookConfig = { hooks?: Record<string, HookGroup[]> } & Record<string, unknown>
 
-function isVideGroup(group: HookGroup): boolean {
-  return Boolean(
-    group.hooks?.some((h) => {
-      if (/litemux(\.exe)?'? hook \w+$/.test(h.command ?? '')) return true
-      if (/litemux(\.exe)?$/.test(h.command ?? '') && h.args?.[0] === 'hook') return true
-      const encoded = h.command?.match(
-        /^powershell\.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$/
-      )?.[1]
-      return encoded ? Buffer.from(encoded, 'base64').toString('utf16le').startsWith('# vide-agent-hook\n') : false
-    })
-  )
+function isVideCommand({ command = '', args }: HookCommand): boolean {
+  // Claude stores argv separately. Codex stores the quoted executable and
+  // arguments together. Match the complete invocation, not a path suffix.
+  if (!args) {
+    const invocation = command.match(/^'((?:[^']|'\\'')+)' (.+)$/)
+    if (!invocation) return false
+    command = invocation[1]
+    args = invocation[2].split(' ')
+  }
+  if (/(^|[\\/])litemux(\.exe)?$/.test(command))
+    return args.length === 2 && args[0] === 'hook' && /^(idle|busy|waiting|tool|reply)$/.test(args[1])
+  return /(^|[\\/])vide-session-hook(\.exe)?$/.test(command) && args.length === 1 && /^(codex|claude)$/.test(args[0])
 }
 
 export function mergeHooks(
@@ -108,7 +110,11 @@ export function mergeHooks(
 ): HookConfig {
   const hooks: Record<string, HookGroup[]> = {}
   for (const [event, groups] of Object.entries(config.hooks ?? {})) {
-    const kept = (Array.isArray(groups) ? groups : []).filter((g) => !isVideGroup(g))
+    const kept = groups.flatMap((group) => {
+      if (!group.hooks?.length) return [group]
+      const remaining = group.hooks.filter((h) => !isVideCommand(h))
+      return remaining.length ? [{ ...group, hooks: remaining }] : []
+    })
     if (kept.length) hooks[event] = kept
   }
   for (const { event, matcher, value } of events) {

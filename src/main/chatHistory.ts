@@ -1,6 +1,6 @@
+import { randomUUID } from 'crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'fs'
 import type { ChatMessage, ChatSettings } from '../shared/chat'
-import type { SessionAgent } from '../shared/types'
 import type { TrackedJob } from './chatJobs'
 
 interface Handoff {
@@ -16,7 +16,7 @@ function applyHandoff(history: History, { next, notice }: Handoff) {
 }
 
 export interface History {
-  handoff?: Handoff
+  handoff?: Handoff & { id: string }
   messages: ChatMessage[]
   jobs: TrackedJob[]
   settings: ChatSettings
@@ -35,16 +35,14 @@ export function save(c: StoredChat): void {
   renameSync(c.file + '.tmp', c.file)
 }
 
-export function readHistory(file: string, agents: SessionAgent[]): History {
+export function readHistory(file: string, lastHandoff: string | undefined): History {
   const history: History = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { messages: [] }
   history.jobs ??= []
   history.settings ??= { summarize: true, native: false }
   if (history.handoff) {
-    // The inventory rename is the commit point. If interrupted between
-    // file writes, its owner determines which side of the switch survived.
-    const { next } = history.handoff
-    const terminal = agents.some((a) => a.id === next.agentId)
-    if (terminal !== next.native) applyHandoff(history, history.handoff)
+    // Inventory and commit ID are renamed together. Terminal presence
+    // alone cannot distinguish a rolled-back switch from a later close.
+    if (lastHandoff && history.handoff.id === lastHandoff) applyHandoff(history, history.handoff)
     delete history.handoff
     save({ file, history })
   }
@@ -59,12 +57,13 @@ export function readHistory(file: string, agents: SessionAgent[]): History {
   return history
 }
 
-export function commitHandoff(c: StoredChat, handoff: Handoff, commitInventory: () => void) {
+export function commitHandoff(c: StoredChat, handoff: Handoff, commitInventory: (handoffId: string) => void) {
   // Never relinquish the last durable copy of the Codex thread.
   // No asynchronous work between staging the switch and committing it.
-  save({ file: c.file, history: { ...c.history, handoff } })
+  const id = randomUUID()
+  save({ file: c.file, history: { ...c.history, handoff: { ...handoff, id } } })
   try {
-    commitInventory()
+    commitInventory(id)
   } catch (error) {
     save(c)
     throw error
