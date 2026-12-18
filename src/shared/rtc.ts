@@ -23,7 +23,6 @@ export class RtcLink {
   private authenticated = false
   private token?: string
   private attempt = ''
-  private retries = 0
   private closed = false
   private restarting = false
   private timer?: ReturnType<typeof setTimeout>
@@ -44,7 +43,6 @@ export class RtcLink {
     }
     if (cmd.t === 'authenticated') {
       this.authenticated = true
-      this.retries = 0
       return
     }
     this.work = this.work.then(async () => {
@@ -69,10 +67,10 @@ export class RtcLink {
   }
   private failed() {
     if (this.closed) return
+    const notify = !this.offerer && this.authenticated
     this.clear()
     this.emit({ t: 'failed' })
-    if (this.offerer) this.timer = setTimeout(() => this.run({ t: 'retry' }), Math.min(30000, 2000 * 2 ** this.retries++))
-    else if (this.attempt) this.emit({ t: 'signal', signal: { kind: 'retry', attempt: this.attempt } })
+    if (notify) this.emit({ t: 'signal', signal: { kind: 'retry', attempt: this.attempt } })
   }
   private async start(retry: boolean) {
     this.clear()
@@ -98,7 +96,7 @@ export class RtcLink {
     }
     if (signal.attempt !== this.attempt) return
     if (signal.kind === 'retry' && this.offerer) {
-      if (this.pc) this.failed()
+      await this.start(true)
       return
     }
     const pc = this.pc

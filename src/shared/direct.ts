@@ -15,9 +15,15 @@ export class Direct {
   private state: LinkState = { status: 'connecting' }
   private closed = false
   private blocked = false
+  private offerer = false
+  private retries = 0
   constructor(private options: Options) {}
 
-  start(offerer: boolean) { this.options.command({ t: 'start', offerer }) }
+  start(offerer: boolean) {
+    if (this.closed || this.blocked) return
+    this.offerer = offerer
+    this.options.command({ t: 'start', offerer })
+  }
   signal(signal: Signal) {
     if (!this.closed && !this.blocked) this.options.command({ t: 'signal', signal })
   }
@@ -25,6 +31,10 @@ export class Direct {
   confirm(code: string) { this.pairing?.confirm(code) }
   retry() {
     if (this.closed || this.blocked) return
+    this.retries = 0
+    this.restart()
+  }
+  private restart() {
     this.reset({ status: 'connecting' })
     this.options.command({ t: 'retry' })
   }
@@ -33,6 +43,7 @@ export class Direct {
     this.closed = true
     clearTimeout(this.timer)
     this.pairing?.close()
+    this.pairing = undefined
     this.options.command({ t: 'close' })
   }
   private reset(state: LinkState) {
@@ -43,6 +54,7 @@ export class Direct {
     this.options.state(state)
   }
   reject(reason: 'changed' | 'rejected' = 'rejected') {
+    if (this.closed || this.blocked) return
     this.blocked = true
     this.options.command({ t: 'close' })
     this.reset({ status: reason })
@@ -54,7 +66,14 @@ export class Direct {
     switch (event.t) {
       case 'signal': return signal(event.signal)
       case 'data': return this.pairing?.receive(event.body)
-      case 'failed': return this.reset({ status: 'failed' })
+      case 'failed':
+        this.reset({ status: 'failed' })
+        // Only the offerer schedules retries. Leave restrictive networks at
+        // a stable error after two attempts until the user chooses Retry.
+        if (this.offerer && this.retries < 2 && !this.closed && !this.blocked) {
+          this.timer = setTimeout(() => this.restart(), 2000 * 2 ** this.retries++)
+        }
+        return
       case 'reset': return this.reset({ status: 'connecting' })
       case 'recovering': return state({ status: 'reconnecting' })
       case 'recovered': return state(this.state)
@@ -69,7 +88,8 @@ export class Direct {
           state: next => {
             this.state = next
             clearTimeout(this.timer)
-            if (next.status !== 'direct') this.timer = setTimeout(() => this.reject(), 300000)
+            if (next.status === 'direct') this.retries = 0
+            else this.timer = setTimeout(() => this.reject(), 300000)
             state(next)
           }
         })
