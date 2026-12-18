@@ -138,6 +138,12 @@ membership and live signaling connections. Session traffic bypasses both objects
 
 ### Protocol compatibility
 
+Protocol 6 adds worker destinations to the machine sidebar, reports terminal
+disconnections and carries the Git comparison and branch choice. Update the
+Worker, browser assets and all desktops together. A protocol mismatch blocks
+the connection. Refresh open browser tabs after the deployment. The upgrade
+keeps device keys and direct-only WebRTC transport.
+
 The Worker serves the web UI for approved viewers at `/i/<id>/` and checks
 the host’s protocol version against the bundled UI. Bump `PROTOCOL` in
 [`src/shared/protocol.ts`](../src/shared/protocol.ts) when changing an

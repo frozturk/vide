@@ -23,6 +23,7 @@ download failed during installation, retry with `node node_modules/electron/inst
 | `npm run format` | Format TypeScript, JavaScript and CSS across the app, scripts and Worker |
 | `npm run format:check` | Check formatting with the same Prettier rules as CI |
 | `npm test` | Run the Vitest suite |
+| `npm run test:startup` | On macOS, build Vide and check the upgrade guard, real terminal recovery and quit prompts in a temporary profile |
 | `npm run test:rtc` | Build Vide and exercise desktop and browser WebRTC connections |
 | `npm run build` then `npm start` | Preview the compiled app |
 | `npm run package` | Package for the current platform in `dist/` |
@@ -36,11 +37,25 @@ cannot allocate a runner, use **Re-run failed jobs** to request `macos-latest`.
 
 Vide starts litemux on demand and connects over `127.0.0.1` using a token from
 the litemux connection file in Electron’s user data directory. Each terminal
-has a session name of the form `vide-<kind>-<dir>-<shortid>`. Vide reaps
+uses the full agent UUID after the runtime prefix, for example
+`vide-1a19b014-a675-42bb-8ed9-a6e9a130ad0e`. Changing a provider name or
+directory leaves the session ID intact.
+
+Before upgrading, close the old build’s terminal tabs there. Quitting the
+old build leaves them running. If Vide detects old session names, startup
+stops before cleanup or resume. Reopen the previous build to close them.
+Development and production have separate terminal servers.
+
+Startup shares one session inventory between cleanup and recovery. Vide reaps
 orphaned sessions only after loading a valid workspace file. If the file is
 missing, Vide starts empty and skips cleanup. Invalid or unreadable files stop
 startup before any sessions are reaped. Preserve the file and repair it or
 restore a valid backup before relaunching.
+
+A litemux exit frame confirms process termination. Losing an attachment
+without an exit frame triggers a session check and reconnect with backoff.
+Closing a view cancels its reconnect attempts. Only explicit terminal closure
+or an operation that needs to stop a terminal sends a kill request.
 
 The main process owns workspace state. Services commit changes against the
 latest snapshot through `updateState` in [state.ts](../src/main/state.ts).

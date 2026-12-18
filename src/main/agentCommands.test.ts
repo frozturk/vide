@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { acceptsPrompt, taskLaunch, claude, codex, resumePrefix } from './agentCommands'
+import { claude, codex } from '../shared/providers'
+import { acceptsPrompt, taskLaunch, resumePrefix } from './agentCommands'
 
 it.each([claude, codex])('keeps task text separate from $id shell commands', (kind) => {
   const task = 'one line\nnext line'
