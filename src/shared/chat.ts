@@ -62,6 +62,7 @@ export interface WorkerPage {
 }
 
 export interface ChatUpdate {
+  activity?: { agentId: string; label: string }
   workers?: WorkerTab[]
   alert?: 'input' | 'finished' | 'failed'
   scope: string

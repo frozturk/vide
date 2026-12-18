@@ -62,8 +62,7 @@ function initialSnapshot(): ReturnType<typeof loadSnapshot> {
       () => {
         useStore.setState({ connection: 'online' })
         if (initialized) {
-          void actions.syncState()
-          void refreshChatPending()
+          refreshRemote()
           return
         }
         const current = generation
@@ -84,6 +83,21 @@ function initialSnapshot(): ReturnType<typeof loadSnapshot> {
       }
     )
   })
+}
+
+function refreshRemote() {
+  void actions.syncState().then(() => {
+    if (useStore.getState().connection === 'online') window.vide.ptySync()
+  })
+  const before = useStore.getState().recentDirs
+  void window.vide
+    .recentDirsLoad()
+    .then((recentDirs) => {
+      if (useStore.getState().recentDirs === before) useStore.setState({ recentDirs })
+    })
+    .catch(console.error)
+  void actions.reloadConfigFromServer().catch(console.error)
+  void refreshChatPending()
 }
 
 // A worker can change while the initial list is in flight, especially on reconnect.
@@ -135,7 +149,15 @@ async function bootstrap(): Promise<void> {
     useStore.setState((s) => ({ replies: { ...s.replies, [agentId]: { text, at } } }))
   )
 
-  window.vide.onChatChanged(({ scope, pending, workers }) => {
+  window.vide.onChatChanged(({ scope, pending, workers, activity }) => {
+    if (activity) {
+      useStore.setState((s) => ({
+        workerTabs: s.workerTabs.map((w) =>
+          w.scope === scope && w.agentId === activity.agentId ? { ...w, activity: activity.label } : w
+        )
+      }))
+      return
+    }
     if (workers) {
       workerUpdates.set(scope, (workerUpdates.get(scope) ?? 0) + 1)
       useStore.setState((s) => ({ workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers] }))
@@ -146,6 +168,7 @@ async function bootstrap(): Promise<void> {
   })
   const chatReady = refreshChatPending()
   window.vide.onStateChanged(() => void actions.syncState())
+  window.vide.onRecentChanged((recentDirs) => useStore.setState({ recentDirs }))
   window.vide.onConfigChanged(() => void actions.reloadConfigFromServer())
 
   let lastAssert = 0
@@ -228,7 +251,8 @@ async function bootstrap(): Promise<void> {
     if (runtime.viewer && selectedId && !chatScope) activateVisual(selectedId)
   })
   await restoring
-  installMachines(refreshChatPending)
+  if (!runtime.local) window.vide.ptySync()
+  installMachines(refreshRemote)
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)
   useStore.subscribe((state, prev) => {
     if (state.chatScope && state.chatScope !== prev.chatScope)

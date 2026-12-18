@@ -41,7 +41,7 @@ vi.mock('./terminals', () => ({
   terminals: new Map()
 }))
 
-const project = (id: string): Project => ({ id, name: id, rootPath: `/${id}`, createdAt: 0, lastOpenedAt: 0 })
+const project = (id: string): Project => ({ id, name: id, rootPath: `/${id}`, createdAt: 0 })
 const workspace = (id: string, projectId: string): Workspace => ({
   id,
   projectId,
@@ -121,7 +121,7 @@ it('only attaches a browser terminal when it is visible, including after a recon
     useStore.setState({ booting: false, chatScope: 'all' })
     useStore.setState({ connection: 'reconnecting' })
     useStore.setState({ connection: 'online' })
-    expect(ptySync).toHaveBeenCalledTimes(2)
+    expect(ptySync).not.toHaveBeenCalled()
     expect(terminalAttach).not.toHaveBeenCalled()
     useStore.setState({ chatScope: null })
     expect(terminalAttach).toHaveBeenCalledExactlyOnceWith({ id: 'a-terminal' })

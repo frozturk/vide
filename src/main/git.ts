@@ -55,14 +55,6 @@ async function headSha(cwd: string): Promise<string | null> {
   }
 }
 
-export async function currentBranch(cwd: string): Promise<string | null> {
-  try {
-    return (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-  } catch {
-    return null
-  }
-}
-
 export async function listBranches(cwd: string): Promise<string[]> {
   try {
     const out = await git(cwd, ['branch', '--format=%(refname:short)', '--sort=-committerdate'])
@@ -179,10 +171,10 @@ export async function hasLocalFiles(path: string): Promise<boolean> {
 }
 
 export async function worktreeStatus(path: string, baseSha?: string): Promise<WorktreeStatus> {
-  const out = await git(path, ['--no-optional-locks', 'status', '--porcelain=v2'])
+  const dirty = await hasLocalFiles(path)
   const head = await headSha(path)
   return {
-    dirty: out.trim() !== '',
+    dirty,
     hasOwnCommits: baseSha ? head !== baseSha : true
   }
 }

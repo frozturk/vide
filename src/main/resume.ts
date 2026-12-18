@@ -1,16 +1,8 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { resumePrefix } from './agentCommands'
 import type { AgentKind } from '../shared/types'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-// Only replay known interactive commands. Custom templates may include a prompt,
-// shell operators, or additional work that should never run automatically.
-function resumePrefix(kind: Pick<AgentKind, 'id' | 'command'>): string | null {
-  const command = kind.command.replace('{prompt}', '').trim()
-  if (kind.id === 'claude' && command === 'claude') return 'claude --resume'
-  if (kind.id === 'codex' && command === 'codex --no-daemon') return 'codex --no-daemon resume'
-  return null
-}
 
 // Use the full Vide tab ID, separate from the provider's conversation ID.
 // The litemux info path already distinguishes development from packaged Vide.

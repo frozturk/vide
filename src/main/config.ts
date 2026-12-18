@@ -2,32 +2,33 @@ import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { AgentKind, Config } from '../shared/types'
+import { codex, claude } from './agentCommands'
 import { defaultShell } from './platform'
 
 const defaults: Config = {
   agentKinds: [
     {
-      id: 'claude',
+      id: claude.id,
       name: 'Claude Code',
-      command: 'claude {prompt}',
+      command: claude.command,
       color: '#d97757'
     },
     {
-      id: 'codex',
+      id: codex.id,
       name: 'Codex CLI',
-      command: 'codex --no-daemon {prompt}',
+      command: codex.command,
       color: '#4a9eff'
     },
     {
       id: 'opencode',
       name: 'OpenCode',
-      command: 'opencode {prompt}',
+      command: 'opencode',
       color: '#f97316'
     },
     {
       id: 'antigravity',
       name: 'Antigravity',
-      command: 'agy {prompt}',
+      command: 'agy',
       color: '#3186ff'
     },
     {

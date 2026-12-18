@@ -29,7 +29,7 @@ download failed during installation, retry with `node node_modules/electron/inst
 
 Build the native binaries before running integration tests.
 The [build workflow](../.github/workflows/build.yml) runs checks and packaging
-on macOS and Windows. The Apple Silicon job starts on `macos-15`. If GitHub
+on macOS and Windows, runs the WebRTC smoke test on macOS, and checks the Worker on Linux. The Apple Silicon job starts on `macos-15`. If GitHub
 cannot allocate a runner, use **Re-run failed jobs** to request `macos-latest`.
 
 ## Runtime state

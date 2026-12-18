@@ -197,6 +197,12 @@ describe('workspace worktrees', () => {
     expect(await checkoutStatus(second.path)).toMatchObject({ branch: second.branch, dirty: false })
     expect(await worktreeStatus(first.path, first.baseSha)).toEqual({ dirty: false, hasOwnCommits: false })
 
+    git(first.path, 'config', 'status.showUntrackedFiles', 'no')
+    writeFileSync(join(first.path, '.env.local'), 'private')
+    writeFileSync(join(root, '.git/info/exclude'), '.env.local\n')
+    expect((await worktreeStatus(first.path, first.baseSha)).dirty).toBe(true)
+    rmSync(join(first.path, '.env.local'))
+    git(first.path, 'config', '--unset', 'status.showUntrackedFiles')
     writeFileSync(join(first.path, 'README.md'), 'changed\n')
     expect((await worktreeStatus(first.path, first.baseSha)).dirty).toBe(true)
     git(first.path, 'add', 'README.md')

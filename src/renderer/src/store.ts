@@ -3,8 +3,8 @@ import { create } from 'zustand'
 import type { Agent, AgentStatus, BrowserTab, Config, Project, RecentDir, Workspace } from '../../shared/types'
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, PANEL_WIDTH } from '../../shared/layout'
 
-export type PanelState = 'closed' | 'hover' | 'keyboard'
-export type OverlayState = 'none' | 'diff'
+type PanelState = 'closed' | 'hover' | 'keyboard'
+type OverlayState = 'none' | 'diff'
 
 export type DialogState =
   | { kind: 'spawn' }
@@ -12,7 +12,7 @@ export type DialogState =
   | { kind: 'add-terminal' }
   | { kind: 'delete-workspace'; workspaceId: string; dirty: boolean; hasOwnCommits: boolean }
 
-export interface VideStore {
+interface VideStore {
   machines: import('../../shared/machines').Machine[]
   machineActive: boolean
   expandedMachines: string[]

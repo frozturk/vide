@@ -309,6 +309,19 @@ export function useChatSnapshot(
     }
     const off = window.vide.onChatChanged((update) => {
       if (update.scope !== scope) return
+      const activity = update.activity
+      if (activity) {
+        setSnapshot(
+          (prev) =>
+            prev && {
+              ...prev,
+              jobs: prev.jobs.map((job) =>
+                job.agentId === activity.agentId ? { ...job, activity: activity.label } : job
+              )
+            }
+        )
+        return
+      }
       const message = update.streaming
       if (!message || loading) return void refresh()
       setSnapshot((prev) =>

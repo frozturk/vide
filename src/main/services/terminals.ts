@@ -1,11 +1,11 @@
 import { randomUUID } from 'crypto'
 import type { Agent, AttachRequest, SpawnRequest, Workspace } from '../../shared/types'
-import { acceptsPrompt } from '../chatTools'
+import { acceptsPrompt } from '../agentCommands'
 import { broadcast, DESKTOP } from '../clients'
 import { getConfig } from '../config'
 import { projectRootOf } from '../git'
 import { defaultShell } from '../platform'
-import { attachPty, canResume, killPty, sessionName, spawnPty } from '../pty'
+import { attachPty, canResume, killPty, markInterrupted, sessionName, spawnPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { withWorkspace } from './workspaceAccess'
 
@@ -25,7 +25,7 @@ export async function launchTerminal(
   const id = randomUUID()
   const title = sessionName(id, kindId, cwd)
   const shell = cfg.shell ?? defaultShell()
-  const command = kind.command.replace('{prompt}', '').trim()
+  const command = kind.command.trim()
   if (prompt) await spawnPty(clientId, id, shell, command, cwd, kindId, prompt)
   else await spawnPty(clientId, id, shell, command, cwd, kindId)
   const createdAt = Date.now()
@@ -82,6 +82,7 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
     broadcast('state:changed', null, clientId)
     return null
   }
+  if (!attached && clientId === DESKTOP) markInterrupted(id)
   return {
     ...saved,
     resumeFailed: !attached,

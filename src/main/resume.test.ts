@@ -11,8 +11,8 @@ const binary = resolve(
   'session-hook/target/release',
   process.platform === 'win32' ? 'vide-session-hook.exe' : 'vide-session-hook'
 )
-const codex = { id: 'codex', command: 'codex --no-daemon {prompt}' }
-const claude = { id: 'claude', command: 'claude {prompt}' }
+const codex = { id: 'codex', command: 'codex --no-daemon' }
+const claude = { id: 'claude', command: 'claude' }
 const tab = randomUUID()
 let dir: string
 let info: string

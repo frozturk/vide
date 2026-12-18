@@ -2,11 +2,11 @@
   "name": "vide-relay",
   "private": true,
   "scripts": {
-    "build": "cd .. && npx electron-vite build && rm -rf relay/public/app && cp -R out/renderer relay/public/app && node -p \"require('fs').readFileSync('src/shared/protocol.ts', 'utf8').match(/PROTOCOL = (\\\\d+)/)[1]\" > relay/public/app/protocol.txt",
+    "build": "cd .. && npx electron-vite build && rm -rf relay/public/app && cp -R out/renderer relay/public/app && node --experimental-strip-types --input-type=module -e \"import { PROTOCOL } from './src/shared/protocol.ts'; console.log(PROTOCOL)\" > relay/public/app/protocol.txt",
     "dev": "npm run build && wrangler dev --local-protocol https",
     "deploy": "npm run build && sh -c '. ./.env 2>/dev/null; wrangler deploy ${RELAY_DOMAIN:+--domain \"$RELAY_DOMAIN\"}'",
     "typecheck": "tsc",
-    "test": "node --test test/groups.mjs"
+    "test": "node --experimental-strip-types --test test/groups.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261028.1",

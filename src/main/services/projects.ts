@@ -24,8 +24,7 @@ export async function addProject(req: ProjectAddRequest) {
     id: randomUUID(),
     name: basename(rootPath) || rootPath,
     rootPath,
-    createdAt: now,
-    lastOpenedAt: now
+    createdAt: now
   }
   const workspace: Workspace = {
     id: randomUUID(),
@@ -39,11 +38,12 @@ export async function addProject(req: ProjectAddRequest) {
   return { project, workspace }
 }
 
-export function removeProject(projectId: string, stop: () => void) {
+export function removeProject(projectId: string, busy: (id: string) => boolean, stop: () => void) {
   if (creatingWorkspace(projectId)) throw new Error('Wait for workspace creation to finish')
   const { workspaces, agents } = loadState()
   const owned = workspaces.filter((w) => w.projectId === projectId)
   if (owned.some((w) => w.kind === 'worktree')) throw new Error('Delete isolated workspaces first')
+  if (owned.some((w) => busy(w.id))) throw new Error('Stop the chat worker before removing its project')
   if (owned.some((w) => inUse(w.path) || agents.some((a) => a.workspaceId === w.id)))
     throw new Error('Close project terminals first')
   updateState((s) => ({

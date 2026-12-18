@@ -7,7 +7,7 @@ export function parsePacket(value: unknown): Packet {
   return { ...value, t: value.t }
 }
 export type Body = Packet | Uint8Array
-export interface Endpoint {
+interface Endpoint {
   id: string
   session: string
 }
@@ -27,8 +27,7 @@ function check(ok: boolean): asserts ok {
   if (!ok) throw new Error('Invalid peer proof')
 }
 
-export type LinkStatus =
-  'connecting' | 'verifying' | 'waiting' | 'direct' | 'reconnecting' | 'failed' | 'changed' | 'rejected'
+type LinkStatus = 'connecting' | 'verifying' | 'waiting' | 'direct' | 'reconnecting' | 'failed' | 'changed' | 'rejected'
 export interface LinkState {
   status: LinkStatus
   code?: string

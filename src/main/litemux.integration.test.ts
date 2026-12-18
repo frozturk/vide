@@ -42,7 +42,7 @@ it.runIf(process.platform === 'win32' && existsSync(binary))(
       terminal.resize(100, 30)
       terminal.write("Write-Output ('width-' + $Host.UI.RawUI.WindowSize.Width)\r")
       await waitFor('width-100')
-      terminal.kill()
+      terminal.detach()
       expect((await listSessions(info)).map((session) => session.name)).toContain('smoke')
       output = ''
       terminal = await attach(info, 'smoke')
@@ -56,7 +56,7 @@ it.runIf(process.platform === 'win32' && existsSync(binary))(
         await new Promise((r) => setTimeout(r, 50))
       expect((await listSessions(info))[0]?.state).toBe('busy:smoke')
     } finally {
-      terminal?.kill()
+      terminal?.detach()
       await request(info, { op: 'kill', name: 'smoke' }).catch(() => {})
       const until = Date.now() + 5000
       while (existsSync(info) && Date.now() < until) await new Promise((r) => setTimeout(r, 50))

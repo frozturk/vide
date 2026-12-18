@@ -70,7 +70,7 @@ pending. Vide omits it from chat history and the coordinator's tool result.
 
 - The top bar shows the branch, commits ahead and behind, and file counts. In Main, click the branch to switch branches. **IDE** opens the workspace in VS Code.
 - Open **Diff** (`⌘D` or `Ctrl+Shift+D`) to inspect highlighted changes, including untracked files. Select a commit to review its diff.
-- Closing a terminal leaves the checkout in place. Deleting a workspace with uncommitted changes requires typed confirmation. Vide keeps branches with their own commits unless you select branch deletion.
+- Closing a terminal leaves the checkout in place. Deleting a workspace with local changes, including ignored and untracked files, requires typed confirmation. Vide keeps branches with their own commits unless you select branch deletion.
 - Removing an orphaned worktree keeps its branch. If it contains local changes, untracked files, or ignored files, Vide asks you to confirm discarding them on the device where you requested removal. Cancel to keep the checkout.
 
 ## Configuration
@@ -101,13 +101,13 @@ showing two built-in agents.
     {
       "id": "claude",
       "name": "Claude Code",
-      "command": "claude {prompt}",
+      "command": "claude",
       "color": "#d97757"
     },
     {
       "id": "codex",
       "name": "Codex CLI",
-      "command": "codex --no-daemon {prompt}",
+      "command": "codex --no-daemon",
       "color": "#4a9eff"
     }
   ]
@@ -115,7 +115,7 @@ showing two built-in agents.
 ```
 
 Keep each `id` stable across sessions. The `name` and `color` identify the agent in
-the UI. Vide strips the `{prompt}` placeholder from `command` before launch.
+the UI. Only the built-in Claude and Codex commands support Chat tasks and session recovery.
 Leave the command empty to open a shell. Vide fills in missing built-in agents
 when it loads the file.
 

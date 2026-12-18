@@ -38,7 +38,17 @@ export function decodeFrames(buffer: Buffer): { frames: { kind: string; payload:
   return { frames, rest }
 }
 
-function open(info: string, req: object): Promise<{ conn: Socket; reply: Reply; rest: Buffer }> {
+// Matches Req in litemux/src/main.rs. Only attach keeps the socket open.
+type Request =
+  | { op: 'list' }
+  | { op: 'kill'; name: string }
+  | { op: 'state'; name: string; value: string; reply?: string }
+  | { op: 'spawn'; name: string; cwd: string; argv: string[]; env: NodeJS.ProcessEnv; cols: number; rows: number }
+
+function open(
+  info: string,
+  req: Request | { op: 'attach'; name: string }
+): Promise<{ conn: Socket; reply: Reply; rest: Buffer }> {
   return new Promise((resolve, reject) => {
     let server: { port: number; token: string }
     try {
@@ -85,7 +95,7 @@ function open(info: string, req: object): Promise<{ conn: Socket; reply: Reply; 
   })
 }
 
-export async function request(info: string, req: object): Promise<Reply> {
+export async function request(info: string, req: Request): Promise<Reply> {
   const { conn, reply } = await open(info, req)
   conn.destroy()
   return reply
@@ -126,7 +136,7 @@ export async function ensureServer(bin: string, info: string): Promise<void> {
 export interface Attached {
   write(data: string): void
   resize(cols: number, rows: number): void
-  kill(): void
+  detach(): void
   onData(listener: (data: string) => void): void
   onExit(listener: (e: { exitCode: number }) => void): void
 }
@@ -167,7 +177,7 @@ export async function attach(info: string, name: string): Promise<Attached> {
       size.writeUInt16BE(rows, 2)
       if (!conn.destroyed) conn.write(encodeFrame('R', size))
     },
-    kill: () => conn.destroy(),
+    detach: () => conn.destroy(),
     onData: (listener) => {
       dataListeners.push(listener)
       for (const text of backlog.splice(0)) listener(text)

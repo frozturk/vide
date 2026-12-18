@@ -22,14 +22,14 @@ it('loads only known preferences without editing the saved file', () => {
 describe('Codex terminal isolation', () => {
   it('persists an isolated launch command for new installations', () => {
     const config = reloadConfig()
-    expect(config.agentKinds.find((kind) => kind.id === 'codex')?.command).toBe('codex --no-daemon {prompt}')
+    expect(config.agentKinds.find((kind) => kind.id === 'codex')?.command).toBe('codex --no-daemon')
     expect(JSON.parse(readFileSync(configPath(), 'utf8'))).toEqual(config)
   })
 
   it('preserves custom commands and other agent kinds', () => {
     const kinds = [
-      { id: 'codex', name: 'Custom', command: 'my-codex --profile work {prompt}', color: '#ffffff' },
-      { id: 'custom', name: 'Other', command: 'codex {prompt}', color: '#ffffff' }
+      { id: 'codex', name: 'Custom', command: 'my-codex --profile work', color: '#ffffff' },
+      { id: 'custom', name: 'Other', command: 'codex', color: '#ffffff' }
     ]
     writeFileSync(configPath(), JSON.stringify({ agentKinds: kinds }))
     expect(reloadConfig().agentKinds.slice(0, 2)).toEqual(kinds)

@@ -225,26 +225,10 @@ function addAgent(agent: Agent, select = true): void {
   activateVisual(agent.id)
 }
 
-export async function spawnAgent(req: SpawnRequest): Promise<void> {
+async function spawnAgent(req: SpawnRequest): Promise<void> {
   const agent = await window.vide.terminalSpawn(req)
   createTerminal(agent.id, agent.kindId)
   addAgent(agent)
-  const s = useStore.getState()
-  const workspace = s.workspaces.find((w) => w.id === req.workspaceId)
-  recordRecentDir(
-    workspace?.kind === 'worktree'
-      ? (s.projects.find((p) => p.id === workspace.projectId)?.rootPath ?? agent.cwd)
-      : agent.cwd
-  )
-}
-
-function recordRecentDir(cwd: string): void {
-  const s = useStore.getState()
-  const now = Date.now()
-  const filtered = s.recentDirs.filter((d) => d.path !== cwd)
-  const recentDirs = [{ path: cwd, lastUsed: now }, ...filtered].slice(0, 12)
-  useStore.setState({ recentDirs })
-  void window.vide.recentDirsSave(recentDirs)
 }
 
 export async function spawnInDir(cwd: string, kindId?: string): Promise<void> {
@@ -454,7 +438,6 @@ export async function spawnFromDialog(
     const workspace = s.workspaces.find((w) => w.path === cwd) ?? added.workspace
     await spawnAgent({ kindId, workspaceId: workspace.id })
   }
-  recordRecentDir(added.project.rootPath)
 }
 
 export async function requestClose(id = useStore.getState().selectedId): Promise<void> {

@@ -42,7 +42,7 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     workspaceAdopt: (req) => invoke('workspace:adopt', req),
     workspaceDelete: (req) => invoke('workspace:delete', req),
     recentDirsLoad: () => invoke('recent:load'),
-    recentDirsSave: (dirs) => invoke('recent:save', dirs),
+    onRecentChanged: (cb) => on('recent:changed', cb),
     terminalSpawn: (req) => invoke('terminal:spawn', req),
     terminalAttach: (req) => invoke('terminal:attach', req),
     worktreeStatus: (path, baseSha) => invoke('git:worktreeStatus', { path, baseSha }),
