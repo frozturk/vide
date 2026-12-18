@@ -141,7 +141,7 @@ describe('conversation recovery', () => {
     mocks.state.agents = [saved]
     vi.mocked(attachPty).mockResolvedValueOnce(true)
     expect(await invoke('terminal:attach', { id: saved.id })).toMatchObject(saved)
-    expect(attachPty).toHaveBeenCalledWith(DESKTOP, saved.id, saved.kindId, root)
+    expect(attachPty).toHaveBeenCalledWith(DESKTOP, saved.id, saved.kindId)
     expect(spawnPty).not.toHaveBeenCalled()
     await invoke('terminal:kill', { agentId: saved.id })
     await invoke('project:remove', { projectId: project.id })

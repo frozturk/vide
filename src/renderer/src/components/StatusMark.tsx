@@ -4,6 +4,7 @@ export const STATUS_COLOR: Record<AgentStatus, string> = {
   busy: '#4ade80',
   waiting: '#f59e0b',
   idle: '#71717a',
+  disconnected: '#f59e0b',
   exited: '#ef4444'
 }
 
@@ -46,6 +47,7 @@ export function StatusMark({
         ) : (
           <circle cx="6" cy="6" r="3.6" fill="none" stroke={color} strokeWidth="1.5" />
         ))}
+      {status === 'disconnected' && <path d="M1 6h10" stroke={color} strokeWidth="2" />}
       {status === 'exited' && <path d="M3 3l6 6M9 3l-6 6" stroke={color} strokeWidth="1.8" strokeLinecap="round" />}
     </svg>
   )

@@ -5,7 +5,7 @@ import { broadcast, DESKTOP } from '../clients'
 import { getConfig } from '../config'
 import { projectRootOf } from '../git'
 import { defaultShell } from '../platform'
-import { attachPty, canResume, killPty, markInterrupted, sessionName, spawnPty } from '../pty'
+import { attachPty, canResume, killPty, markInterrupted, spawnPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { withWorkspace } from './workspaceAccess'
 
@@ -23,7 +23,7 @@ export async function launchTerminal(
   const cwd = workspace.path
   const projectRoot = await projectRootOf(cwd)
   const id = randomUUID()
-  const title = sessionName(id, kindId, cwd)
+  const title = kind?.name || kindId
   const shell = cfg.shell ?? defaultShell()
   const command = kind.command.trim()
   if (prompt) await spawnPty(clientId, id, shell, command, cwd, kindId, prompt)
@@ -51,6 +51,20 @@ function forgetAgent(id: string) {
   )
 }
 
+export function forgetExitedMain(id: string): boolean {
+  const { agents, workspaces } = loadState()
+  const agent = agents.find((a) => a.id === id)
+  if (!agent || !workspaces.some((w) => w.id === agent.workspaceId && w.kind === 'main')) return false
+  try {
+    forgetAgent(id)
+    broadcast('state:changed', null)
+    return true
+  } catch (error) {
+    console.error('[vide/terminal] Could not save terminal exit', error)
+    return false
+  }
+}
+
 export async function closeTerminal(id: string) {
   const saved = loadState().agents.find((a) => a.id === id)
   if (!saved) return
@@ -64,11 +78,11 @@ export async function attachTerminal(req: AttachRequest, clientId: string): Prom
   const { id, kindId, cwd } = saved
   const kind = getConfig().agentKinds.find((k) => k.id === kindId)
   // A live session can still be attached and closed after its provider is removed.
-  const title = sessionName(id, kindId, cwd)
+  const title = kind?.name || kindId
   // Probe Git before subscribing to exits. A resume can exit immediately.
   const projectRoot = await projectRootOf(cwd)
   if (!loadState().agents.some((a) => a.id === id)) return null
-  const attached = await attachPty(clientId, id, kindId, cwd).catch((error) => {
+  const attached = await attachPty(clientId, id, kindId).catch((error) => {
     if (!kind || !canResume(id, kind)) throw error
     console.error('[vide/resume] Could not attach', title, error)
     return false

@@ -6,7 +6,16 @@ import { expect, it, vi } from 'vitest'
 import { decodePtyFrame } from '../shared/ptyFrame'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { request } from './litemux'
-import { attachPty, detachAll, killPty, nativeBinary, sessionName, spawnPty, viewPty, writePty } from './pty'
+import {
+  attachPty,
+  detachAll,
+  monitorTerminalExits,
+  nativeBinary,
+  sessionName,
+  spawnPty,
+  viewPty,
+  writePty
+} from './pty'
 import { runtimeStateFile } from './runtime'
 import { configureRemote, openRemoteClient } from './web'
 
@@ -43,7 +52,7 @@ exec /bin/cat
     configureRemote({
       blocked: new Set(),
       invoke: (ch, _, client) =>
-        ch === 'terminal:spawn' ? spawnPty(client, id, shell, '', cwd, 'shell') : attachPty(client, id, 'shell', cwd),
+        ch === 'terminal:spawn' ? spawnPty(client, id, shell, '', cwd, 'shell') : attachPty(client, id, 'shell'),
       send: (_, __, client) => viewPty(client, id)
     })
     const peer = openRemoteClient((msg) => {
@@ -53,7 +62,7 @@ exec /bin/cat
       await peer.receive({ t: 'invoke', id: 1, ch: 'terminal:spawn' })
       writeFileSync(join(cwd, 'start'), '')
       await vi.waitFor(() => expect(existsSync(join(cwd, 'drawn'))).toBe(true), { timeout: 3000 })
-      await attachPty(DESKTOP, id, 'shell', cwd)
+      await attachPty(DESKTOP, id, 'shell')
       await peer.receive({ t: 'send', ch: 'pty:view', arg: { agentId: id } })
       await peer.receive({ t: 'invoke', id: 2, ch: 'terminal:attach' })
       await vi.waitFor(() => {
@@ -64,7 +73,7 @@ exec /bin/cat
       peer.close()
       unregisterClient(DESKTOP)
       detachAll()
-      await request(info, { op: 'kill', name: sessionName(id, 'shell', cwd) }).catch(() => {})
+      await request(info, { op: 'kill', name: sessionName(id) }).catch(() => {})
       await vi.waitFor(() => expect(existsSync(info)).toBe(false))
       rmSync(cwd, { recursive: true, force: true })
     }
@@ -80,19 +89,29 @@ it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))(
     const id = randomUUID()
     const shell = join(cwd, 'test-shell')
     writeFileSync(shell, '#!/bin/sh\nread line\nexit 0\n', { mode: 0o755 })
-    const cleanup = new Promise<void>((resolve, reject) => {
+    const { updateState, loadState } = await import('./state')
+    const { forgetExitedMain } = await import('./services/terminals')
+    updateState((s) => ({
+      ...s,
+      projects: [{ id: 'p', name: 'project', rootPath: cwd, createdAt: 0 }],
+      workspaces: [{ id: 'w', projectId: 'p', kind: 'main', name: 'Main', path: cwd, createdAt: 0 }],
+      agents: [{ id, cwd, kindId: 'shell', workspaceId: 'w' }]
+    }))
+    monitorTerminalExits(forgetExitedMain)
+    const cleanup = new Promise<void>((resolve) => {
       registerClient(DESKTOP, (channel) => {
-        if (channel === 'pty:exit') killPty({ id, cwd, kindId: 'shell' }).then(resolve, reject)
+        if (channel === 'state:changed') resolve()
       })
     })
     try {
       await spawnPty(DESKTOP, id, shell, '', cwd, 'shell')
       writePty(DESKTOP, id, 'done\r')
       await cleanup
+      expect(loadState().agents).toEqual([])
     } finally {
       unregisterClient(DESKTOP)
       detachAll()
-      if (existsSync(info)) await request(info, { op: 'kill', name: sessionName(id, 'shell', cwd) }).catch(() => {})
+      if (existsSync(info)) await request(info, { op: 'kill', name: sessionName(id) }).catch(() => {})
       await vi.waitFor(() => expect(existsSync(info)).toBe(false))
       rmSync(cwd, { recursive: true, force: true })
     }

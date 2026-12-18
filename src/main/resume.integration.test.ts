@@ -65,7 +65,7 @@ it.runIf(available)(
     const kind = { id: 'codex', name: 'Codex', command: 'codex --no-daemon', color: '' }
     const tabs = [randomUUID(), randomUUID()].map((id) => ({ id, kindId: 'codex', cwd: dir, workspaceId: 'w' }))
     const ids = tabs.map(() => randomUUID())
-    const names = tabs.map((tab) => sessionName(tab.id, tab.kindId, tab.cwd))
+    const names = tabs.map((tab) => sessionName(tab.id))
     const wait = { timeout: 5000 }
     // An isolated shell stands in for Codex. Exercise the real litemux process,
     // hook, storage and shell arguments without using an account or shell profile.
@@ -109,7 +109,7 @@ exec /bin/cat
         )
       }, wait)
       for (const tab of tabs) {
-        expect(await attachPty('desktop', tab.id, tab.kindId, dir)).toBe(true)
+        expect(await attachPty('desktop', tab.id, tab.kindId)).toBe(true)
         await killPty(tab)
         expect(conversationId(info, tab.id)).toBeNull()
       }

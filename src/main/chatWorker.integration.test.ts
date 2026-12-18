@@ -21,7 +21,7 @@ it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))(
     const dir = (mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide worker-'))))
     const info = runtimeStateFile(join(dir, 'litemux'))
     const agent = { id: randomUUID(), kindId: 'codex', cwd: dir, workspaceId: 'w' }
-    const name = sessionName(agent.id, agent.kindId, dir)
+    const name = sessionName(agent.id)
     const prompt = "Check 'sidebar' with spaces\nand $HOME"
     writeFileSync(
       join(dir, 'codex'),
@@ -36,7 +36,7 @@ exec /bin/cat > followup
     try {
       await spawnPty('desktop', agent.id, '/bin/sh', 'codex --no-daemon', dir, 'codex', prompt)
       await vi.waitFor(() => expect(readFileSync(join(dir, 'prompt'), 'utf8')).toBe(prompt))
-      expect(await attachPty('desktop', agent.id, 'codex', dir)).toBe(true)
+      expect(await attachPty('desktop', agent.id, 'codex')).toBe(true)
       await request(info, { op: 'state', name, value: 'waiting' })
       await expect(sendWorkerMessage(agent, 'hello')).rejects.toThrow('No idle')
       await request(info, { op: 'state', name, value: 'idle' })
@@ -60,7 +60,7 @@ it.runIf(process.platform !== 'win32' && existsSync(nativeBinary('litemux')))(
     const dir = (mock.dir = realpathSync(mkdtempSync(join(tmpdir(), 'vide-switch-'))))
     const info = runtimeStateFile(join(dir, 'litemux'))
     const agent = { id: randomUUID(), kindId: 'codex', cwd: dir, workspaceId: 'w' }
-    const name = sessionName(agent.id, agent.kindId, dir)
+    const name = sessionName(agent.id)
     const threadId = randomUUID()
     writeFileSync(
       join(dir, 'codex'),

@@ -3,6 +3,7 @@ import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import type { MenuItemConstructorOptions } from 'electron'
+import { forgetExitedMain } from './services/terminals'
 import { getConfig } from './config'
 import { chat, machineOverview, startChats, stopChats } from './chatRuntime'
 import { wireIpc } from './ipc'
@@ -11,6 +12,8 @@ import {
   detachAll,
   beginShutdown,
   startTitlePoller,
+  monitorTerminalExits,
+  inspectSessions,
   reapOrphanSessions,
   sessionName,
   nativeBinary,
@@ -144,8 +147,10 @@ async function start() {
   const iconPath = join(app.getAppPath(), 'build/icon.png')
   if (!app.isPackaged && app.dock && existsSync(iconPath)) app.dock.setIcon(iconPath)
   Menu.setApplicationMenu(process.platform === 'win32' ? null : buildMenu())
+  let live: Set<string>
   try {
     loadState()
+    live = await inspectSessions()
   } catch (error) {
     dialog.showErrorBox(
       'Vide could not load your workspaces',
@@ -154,6 +159,7 @@ async function start() {
     app.quit()
     return
   }
+  monitorTerminalExits(forgetExitedMain)
   startTitlePoller(updateTitles)
   powerMonitor.on('shutdown', prepareToQuit)
   installAgentHooks(nativeBinary('litemux'), nativeBinary('session-hook'))
@@ -165,8 +171,8 @@ async function start() {
   // Resolve interrupted handoffs against inventory before restoring terminals.
   await chat().restore()
   const saved = loadState().agents
-  const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id, s.kindId, s.cwd)))
-  if (canReapSessions()) await reapOrphanSessions(keep)
+  const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id)))
+  if (canReapSessions()) await reapOrphanSessions(live, keep)
   await createWindow()
 }
 
