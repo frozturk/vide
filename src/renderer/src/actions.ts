@@ -410,7 +410,9 @@ export async function removeCurrentProject(): Promise<void> {
   const s = useStore.getState()
   const workspace = s.workspaces.find((w) => w.id === s.selectedWorkspaceId)
   const project = workspace ? s.projects.find((p) => p.id === workspace.projectId) : null
-  if (!project || !confirm(`Remove ${project.name} from Vide? Files on disk will not be changed.`)) return
+  if (!project) return
+  const message = `Remove ${project.name} from Vide? This stops the project's Chat and discards its drafts and queued messages. Project files stay on disk.`
+  if (!confirm(message)) return
   try {
     await window.vide.projectRemove(project.id)
   } catch (err) {

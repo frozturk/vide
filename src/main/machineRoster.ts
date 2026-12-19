@@ -37,6 +37,7 @@ export function machineRoster(
   }
   const group: RelayGroup = {
     scope(key, action) {
+      views.retain(new Set())
       pair = action
       delete local.overview
       access.load(key)
@@ -45,17 +46,26 @@ export function machineRoster(
     roster(peers, write, updateAccess) {
       if (stopped) return
       permit = updateAccess
-      const sessions = new Map(peers.map((peer) => [peer.id, peer.session]))
+      const members = new Map(peers.map((peer) => [peer.id, peer]))
       // Only a live roster includes all members, including offline devices.
       if (permit) {
-        access.retain(new Set(sessions.keys()))
+        const ids = new Set(members.keys())
+        access.retain(ids)
+        views.retain(ids)
         permit([...access.grants.keys()])
       }
+      // Requests belong to a session. The renderer and its unsent drafts
+      // belong to the device and survive a temporary loss of signaling.
       for (const [id, client] of connections) {
-        if (sessions.get(id) === client.peer.session) continue
+        const peer = members.get(id)
+        if (peer && peer.session === client.peer.session) {
+          // A new host session starts with empty grants until it publishes access.
+          if (client.peer.invited && !peer.invited) client.revoked()
+          client.peer = peer
+          continue
+        }
         client.close()
         connections.delete(id)
-        dispose(id)
       }
       for (const peer of peers) {
         if (connections.has(peer.id)) continue
@@ -89,7 +99,7 @@ export function machineRoster(
           if (local.overview) client.publish(local.overview)
         } else if (state?.status !== 'reconnecting') {
           client.disconnected()
-          if (!state || state.status === 'changed' || state.status === 'rejected') dispose(id)
+          if (state?.status === 'changed' || state?.status === 'rejected') dispose(id)
         }
       }
       publish()

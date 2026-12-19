@@ -92,13 +92,9 @@ function terminalInput(agentId: string, data: string): void {
   const s = useStore.getState()
   // Local background terminals also send xterm protocol replies.
   if (runtime.local || readyTerminal(s, agentId)) return window.vide.ptyInput(agentId, data)
-  if (
-    !s.compact &&
-    s.connection === 'online' &&
-    s.terminalView?.id === agentId &&
-    s.statuses[agentId] !== 'disconnected'
-  )
-    s.terminalView.deferInput?.(data)
+  // Only an opening view owns a buffer. Its sidebar status may still
+  // describe the previous socket until the host replies.
+  if (s.connection === 'online' && s.terminalView?.id === agentId) s.terminalView.deferInput?.(data)
 }
 
 export function createTerminal(agentId: string, kindId?: string): void {

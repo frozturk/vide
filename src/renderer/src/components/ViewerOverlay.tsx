@@ -20,7 +20,22 @@ export function viewerOverlay(): ViewerOverlay {
       <div className="fixed inset-0 z-[999] flex items-center justify-center bg-zinc-950 p-5 text-zinc-100">
         <section className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
           <h1 className="px-3 py-2 font-semibold">Vide · Remote access</h1>
-          <PairDevice link={state} confirm={confirm} reject={reject} retry={retry} />
+          {state.status === 'incompatible' ? (
+            <div className="px-3 py-2 text-sm text-zinc-300" role="status">
+              <p>
+                This tab and the host use different versions of Vide. Reload to update this tab. Unsent drafts will be
+                lost.
+              </p>
+              <button
+                className="mt-3 rounded-lg bg-zinc-100 px-3 py-2 font-medium text-zinc-950"
+                onClick={() => location.reload()}
+              >
+                Reload Vide
+              </button>
+            </div>
+          ) : (
+            <PairDevice link={state} confirm={confirm} reject={reject} retry={retry} />
+          )}
           <a href="/" className="block p-3 text-sm text-sky-400">
             Back to computers
           </a>

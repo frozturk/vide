@@ -236,6 +236,7 @@ export class ChatService {
   private notify(scope: string, c: Conversation, streaming?: ChatMessage, alert?: ChatUpdate['alert']): void {
     clearTimeout(c.timer)
     c.timer = undefined
+    if (this.chats.get(scope) !== c) return
     this.changed({
       scope,
       running: !!c.run,
@@ -702,6 +703,17 @@ export class ChatService {
     const c = this.chats.get(scope)
     if (agentId) c?.tracker.stop(agentId)
     else c?.run?.abort()
+  }
+
+  removeProject(scope: string): void {
+    this.unreadable.delete(scope)
+    const c = this.chats.get(scope)
+    if (!c) return
+    this.chats.delete(scope)
+    c.queue.length = 0
+    clearTimeout(c.timer)
+    c.run?.abort()
+    c.tracker.close()
   }
 
   busy(workspaceId: string): boolean {

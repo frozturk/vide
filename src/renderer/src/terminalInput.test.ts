@@ -67,6 +67,40 @@ it('preserves the command prefix typed into xterm while the remote attachment op
   ])
 })
 
+it('preserves physical keyboard input during attachment in a compact window', async () => {
+  useStore.setState({ compact: true })
+  selectAgent('one', 'click')
+  const term = terminals.get('one')!.term
+  term.input('echo ')
+  expect(writes).not.toHaveBeenCalled()
+  await attach()
+  term.input('hello\r')
+  expect(writes.mock.calls).toEqual([
+    ['one', 'echo '],
+    ['one', 'hello\r']
+  ])
+})
+
+it('buffers new input while reconnecting to a terminal with a stale disconnected status', async () => {
+  selectAgent('one', 'click')
+  await attach()
+  const term = terminals.get('one')!.term
+  applyAgentState('one', 'disconnected', null)
+  term.input('old socket')
+  useStore.setState({ connection: 'reconnecting' })
+  term.input('offline')
+  useStore.setState({ connection: 'online' })
+  term.input('echo ')
+  applyAgentState('one', 'idle', null)
+  expect(writes).not.toHaveBeenCalled()
+  await attach()
+  term.input('hello\r')
+  expect(writes.mock.calls).toEqual([
+    ['one', 'echo '],
+    ['one', 'hello\r']
+  ])
+})
+
 it('never replays input from an abandoned view or a previous connection', async () => {
   selectAgent('one', 'click')
   const term = terminals.get('one')!.term

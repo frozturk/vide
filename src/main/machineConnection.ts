@@ -15,7 +15,7 @@ export class MachineConnection {
   readonly machine: Machine
 
   constructor(
-    readonly peer: Peer,
+    public peer: Peer,
     private write: PeerWrite,
     private changed: () => void,
     private event: (channel: string, payload: unknown) => void
@@ -41,6 +41,13 @@ export class MachineConnection {
     }
   }
 
+  revoked(): void {
+    this.machine.status = 'locked'
+    delete this.machine.overview
+    this.requests.cancel('Machine disconnected')
+    this.changed()
+  }
+
   receive(msg: Packet | Uint8Array): void {
     if (this.closed || !this.peer.session || this.peer.role === 'viewer') return
     if (msg instanceof Uint8Array) {
@@ -50,10 +57,7 @@ export class MachineConnection {
       return
     }
     if (msg.t === 'revoked') {
-      this.machine.status = 'locked'
-      delete this.machine.overview
-      this.requests.cancel('Machine disconnected')
-      this.changed()
+      this.revoked()
     } else if (msg.t === 'overview') {
       const parsed = overview.safeParse(msg.value)
       if (!parsed.success) return

@@ -70,6 +70,58 @@ afterEach(() => {
   rmSync(fixture.dir, { recursive: true, force: true })
 })
 
+async function openDraft() {
+  const overview = { projects: [], agents: [], workspaces: [], pending: {} }
+  const hasDrafts = startMachines(win, async () => overview)
+  const group = fixture.group!
+  group.scope('A')
+  group.roster([{ ...peer, invited: true }], vi.fn(), vi.fn())
+  group.receive(peer.session, { t: 'overview', value: overview })
+  await fixture.handlers.get('machines:select')!({ sender }, { machine: peer.id })
+  const guest = { sender: fixture.guest }
+  fixture.listeners.get('machines:ready')!(guest)
+  fixture.listeners.get('machines:drafts')!(guest, true)
+  return { group, hasDrafts, guest, overview }
+}
+
+it('retains the guest and quit warning across signaling loss and peer session changes', async () => {
+  const { group, hasDrafts, guest, overview } = await openDraft()
+  const write = vi.fn()
+  const send = () => fixture.listeners.get('machines:send')!(guest, 'pty:input', { agentId: 'a', data: 'x' })
+  group.link(peer.id, peer.session)
+  group.roster([], write)
+  expect(hasDrafts()).toBe(true)
+  group.roster([{ ...peer, session: '', invited: false }], write, vi.fn())
+  group.roster([{ ...peer, session: 'new', invited: false }], write, vi.fn())
+  send()
+  expect(write).not.toHaveBeenCalled()
+  group.roster([{ ...peer, session: 'new', invited: true }], write, vi.fn())
+  group.receive('new', { t: 'overview', value: overview })
+  send()
+  expect(write).toHaveBeenCalledExactlyOnceWith('new', expect.objectContaining({ ch: 'pty:input' }))
+  expect(fixture.guest.close).not.toHaveBeenCalled()
+  expect(hasDrafts()).toBe(true)
+  fixture.listeners.get('machines:drafts')!(guest, false)
+  expect(hasDrafts()).toBe(false)
+})
+
+it.each(['changed', 'rejected', 'revoked', 'uninvited', 'removed', 'leave'] as const)(
+  'closes the guest when access ends (%s)',
+  async (reason) => {
+    const { group, hasDrafts } = await openDraft()
+    if (reason === 'revoked') group.receive(peer.session, { t: 'revoked' })
+    else if (reason === 'uninvited') group.roster([{ ...peer, invited: false }], vi.fn(), vi.fn())
+    else if (reason === 'changed' || reason === 'rejected') group.link(peer.id, peer.session, { status: reason })
+    else {
+      group.roster([], vi.fn())
+      if (reason === 'removed') group.roster([], vi.fn(), vi.fn())
+      else group.scope('')
+    }
+    expect(fixture.guest.close).toHaveBeenCalledOnce()
+    expect(hasDrafts()).toBe(false)
+  }
+)
+
 it('forwards only metadata requests from a guest before activation and while hidden', async () => {
   const write = vi.fn()
   const group = start('A')

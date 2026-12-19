@@ -1,5 +1,5 @@
 import type { Handlers } from '../../shared/channels'
-import { currentInventory, stopProject, workspaceBusy, mayHaveWorker } from '../chatRuntime'
+import { currentInventory, removeProjectChat, workspaceBusy, mayHaveWorker } from '../chatRuntime'
 import { loadRecent, recordRecent } from '../recent'
 import { addProject, removeProject } from '../services/projects'
 import { attachTerminal, closeTerminal, spawnTerminal } from '../services/terminals'
@@ -26,7 +26,7 @@ export function workspacesHandlers() {
     'terminal:attach': attachTerminal,
     'terminal:kill': (p) => closeTerminal(p.agentId),
     'project:add': addProject,
-    'project:remove': (p) => removeProject(p.projectId, workspaceBusy, () => stopProject(p.projectId)),
+    'project:remove': (p) => removeProject(p.projectId, workspaceBusy, removeProjectChat),
     'workspace:create': (req, client) => opened(createWorkspace(req, client)),
     'workspace:adopt': (req, client) => opened(adoptWorkspace(req, client, mayHaveWorker)),
     'workspace:delete': (req, client) => deleteWorkspace(req, client, workspaceBusy),

@@ -92,6 +92,7 @@ export function connectRelay(
       leave()
       if (revoked || code === 4001 || incompatible || code === 4002) {
         clearInterval(heartbeat)
+        if (revoked || code === 4001) group.scope('')
         status(incompatible || code === 4002 ? 'incompatible' : 'revoked')
         return
       }
