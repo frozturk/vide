@@ -103,7 +103,7 @@ esac
     mkdirSync(profile)
     run('control-failure')
     console.log(
-      'Verified startup guards, missing checkout refusal, reattachment, reload scrollback, Settings conflicts, quit warnings, cold resume and browser startup failure'
+      'Verified startup guards, missing checkout refusal, reattachment, reload scrollback, Settings scrolling and conflicts, quit warnings, cold resume and browser startup failure'
     )
   } finally {
     for (const name of [old, current, 'vide-' + cold]) await request(info, { op: 'kill', name }).catch(() => {})
@@ -182,6 +182,26 @@ function launch() {
         win.webContents.reload()
         await loaded
         await checkScreen()
+        win.setContentSize(1000, 600)
+        await run(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Settings').click()`)
+        await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        const settingsPosition = () =>
+          run(`(() => {
+            const panel = document.querySelector('.sheet-panel')
+            const command = [...panel.querySelectorAll('input')].at(-1)
+            const save = [...panel.querySelectorAll('button')].find(b => b.textContent === 'Save')
+            return { command: command.getBoundingClientRect().bottom, save: save.getBoundingClientRect().top }
+          })()`)
+        const beforeScroll = await settingsPosition()
+        assert.ok(beforeScroll.command > beforeScroll.save)
+        let afterScroll = beforeScroll
+        for (let i = 0; i < 40 && afterScroll.command >= afterScroll.save; i++) {
+          win.webContents.sendInputEvent({ type: 'mouseWheel', x: 500, y: 300, deltaY: -350, deltaX: 0 })
+          await wait(50)
+          afterScroll = await settingsPosition()
+        }
+        assert.equal(afterScroll.save, beforeScroll.save)
+        assert.ok(afterScroll.command < afterScroll.save, 'Cannot scroll to the last provider command in Settings')
         const initial = await run('window.vide.configGet()')
         const save = (edit: unknown) =>
           run(`window.vide.configSave(${JSON.stringify(edit)}, ${JSON.stringify(initial)})`)

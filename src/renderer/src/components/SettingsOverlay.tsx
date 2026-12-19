@@ -79,26 +79,28 @@ function SettingsInner(): React.JSX.Element {
           </button>
         </div>
 
-        <fieldset disabled={busy} className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
-          <div className="mb-6">
-            <div className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">General</div>
-            <div className="flex flex-col gap-4">
-              <Field label="Shell" hint="Path to shell binary. Leave empty for the default shell">
-                <input
-                  type="text"
-                  value={draft.shell ?? ''}
-                  onChange={(e) => setField('shell', e.target.value || undefined)}
-                  placeholder={/win/i.test(navigator.platform) ? 'powershell.exe' : '/bin/zsh'}
-                  className={inputCls}
-                />
-              </Field>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <fieldset disabled={busy} className="min-w-0">
+            <div className="mb-6">
+              <div className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">General</div>
+              <div className="flex flex-col gap-4">
+                <Field label="Shell" hint="Path to shell binary. Leave empty for the default shell">
+                  <input
+                    type="text"
+                    value={draft.shell ?? ''}
+                    onChange={(e) => setField('shell', e.target.value || undefined)}
+                    placeholder={/win/i.test(navigator.platform) ? 'powershell.exe' : '/bin/zsh'}
+                    className={inputCls}
+                  />
+                </Field>
+              </div>
             </div>
-          </div>
 
-          {runtime.canManageDevices && <RemoteAccess />}
+            {runtime.canManageDevices && <RemoteAccess />}
 
-          <AgentProviders kinds={draft.agentKinds} change={(kinds) => setField('agentKinds', kinds)} />
-        </fieldset>
+            <AgentProviders kinds={draft.agentKinds} change={(kinds) => setField('agentKinds', kinds)} />
+          </fieldset>
+        </div>
 
         <div className="flex items-center justify-between border-t border-zinc-800 px-6 py-4">
           <span className="text-xs text-zinc-600">
