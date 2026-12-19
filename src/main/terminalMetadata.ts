@@ -1,4 +1,4 @@
-import { broadcast } from './clients'
+import { broadcast, broadcastTo } from './clients'
 import { parseState, replyText, type Reply } from './agentHooks'
 import { listSessions } from './litemux'
 import { litemuxInfo } from './terminalSessions'
@@ -11,6 +11,16 @@ let titleTimer: ReturnType<typeof setInterval> | null = null
 export const lastTitles = new Map<string, string>()
 export const lastStates = new Map<string, string>()
 export const lastReplies = new Map<string, Reply>()
+
+// Sidebar-only clients still receive activity. A client with a broken
+// attachment keeps its own disconnected status until metadata is replayed.
+export function publishActivity(ptys: Sources, agentId: string, state: NonNullable<ReturnType<typeof parseState>>) {
+  const clients = ptys.get(agentId)
+  broadcastTo('pty:state', { agentId, ...state }, (id) => {
+    const entry = clients?.get(id)
+    return !entry || (!entry.exit && entry.p.connected)
+  })
+}
 
 type SaveTitles = (titles: ReadonlyMap<string, string>) => void
 
@@ -40,7 +50,7 @@ async function pollTitles(ptys: Sources, save: SaveTitles): Promise<void> {
     const state = parseState(session.state, entry.kindId)
     if (state && lastStates.get(agentId) !== session.state) {
       lastStates.set(agentId, session.state)
-      broadcast('pty:state', { agentId, ...state })
+      publishActivity(ptys, agentId, state)
     }
     const raw = session.title.trim()
     const title = raw

@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { homedir } from 'os'
 import { join } from 'path'
-import type { SessionAgent, TerminalSnapshot } from '../shared/types'
+import type { Inventory, SessionAgent, TerminalSnapshot } from '../shared/types'
 import { overview } from '../shared/machines'
 import { getBrowser } from './browser'
 import { ChatService } from './chat'
@@ -51,8 +51,14 @@ export function readTerminal(agent: SessionAgent, signal: AbortSignal): Promise<
   })
 }
 
+export function currentInventory(): Inventory {
+  const { version, projects, workspaces, agents } = loadState()
+  const workerTabs = service?.workerTabs() ?? []
+  return { version, projects, workspaces, agents, workerTabs }
+}
+
 export async function machineOverview() {
-  return overview(loadState(), service?.pending(), describeWorker, getBrowser().workspaceIds(), service?.workerTabs())
+  return overview(currentInventory(), service?.pending(), describeWorker, getBrowser().workspaceIds())
 }
 
 export function chat(): ChatService {

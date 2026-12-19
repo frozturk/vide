@@ -23,6 +23,10 @@ export function post(clientId: string, channel: string, payload: unknown): boole
   }
 }
 
+export function broadcastTo(channel: string, payload: unknown, accepts: (id: string) => boolean): void {
+  for (const id of sinks.keys()) if (accepts(id)) post(id, channel, payload)
+}
+
 export function broadcast(channel: string, payload: unknown, except?: string): void {
-  for (const id of sinks.keys()) if (id !== except) post(id, channel, payload)
+  broadcastTo(channel, payload, (id) => id !== except)
 }

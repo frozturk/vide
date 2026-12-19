@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Agent } from '../../shared/types'
+import { applyAgentState, selectAgent } from './actions'
+import { reportView } from './machineViews'
+import { useStore } from './store'
+import { disposeTerminal, terminals } from './terminals'
+
+vi.hoisted(() => {
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener() {} }) })
+  vi.stubGlobal('document', { visibilityState: 'visible' })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
+})
+vi.mock('@xterm/addon-webgl', () => ({}))
+
+const agents = ['one', 'two'].map((id) => ({
+  id,
+  kindId: 'shell',
+  title: id,
+  projectRoot: '/',
+  cwd: '/',
+  workspaceId: 'w',
+  createdAt: 0
+}))
+const writes = vi.fn()
+const pending: (() => void)[] = []
+let unsubscribe: () => void
+
+beforeEach(() => {
+  writes.mockClear()
+  pending.length = 0
+  Object.assign(window, {
+    vide: {
+      ptyView: vi.fn(),
+      ptyResize: vi.fn(),
+      ptyInput: writes,
+      terminalAttach: ({ id }: { id: string }) =>
+        new Promise<Agent>((resolve) => pending.push(() => resolve(agents.find((a) => a.id === id)!)))
+    }
+  })
+  useStore.setState({ ...useStore.getInitialState(), agents, booting: false }, true)
+  unsubscribe = useStore.subscribe(reportView)
+})
+
+afterEach(() => {
+  unsubscribe()
+  for (const id of terminals.keys()) disposeTerminal(id)
+})
+
+async function attach() {
+  pending.shift()!()
+  await Promise.resolve()
+}
+
+it('preserves the command prefix typed into xterm while the remote attachment opens', async () => {
+  selectAgent('one', 'click')
+  const term = terminals.get('one')!.term
+  term.input('echo ')
+  term.input('hello')
+  expect(writes).not.toHaveBeenCalled()
+  await attach()
+  term.input('\r')
+  expect(writes.mock.calls).toEqual([
+    ['one', 'echo '],
+    ['one', 'hello'],
+    ['one', '\r']
+  ])
+})
+
+it('never replays input from an abandoned view or a previous connection', async () => {
+  selectAgent('one', 'click')
+  const term = terminals.get('one')!.term
+  term.input('old view')
+  selectAgent('two', 'click')
+  selectAgent('one', 'click')
+  term.input('old connection')
+  useStore.setState({ connection: 'reconnecting' })
+  term.input('offline')
+  useStore.setState({ connection: 'online' })
+  term.input('current')
+  while (pending.length) await attach()
+  expect(writes.mock.calls).toEqual([['one', 'current']])
+})
+
+it('scopes Ctrl to one live compact terminal', async () => {
+  useStore.setState({ compact: true })
+  selectAgent('one', 'click')
+  await attach()
+  useStore.setState({ ctrlArmed: true })
+  expect(useStore.getState().ctrlArmed).toBe(true)
+  selectAgent('two', 'click')
+  await attach()
+  const term = terminals.get('two')!.term
+  term.input('c')
+  useStore.setState({ ctrlArmed: true })
+  term.input('c')
+  useStore.setState({ ctrlArmed: true })
+  applyAgentState('two', 'disconnected', null)
+  term.input('offline')
+  applyAgentState('two', 'idle', null)
+  term.input('c')
+  expect(writes.mock.calls).toEqual([
+    ['two', 'c'],
+    ['two', '\x03'],
+    ['two', 'c']
+  ])
+})

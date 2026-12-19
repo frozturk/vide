@@ -1,39 +1,43 @@
-import { useRef, useState } from 'react'
-import { useStore } from '../store'
+import { useLayoutEffect, useRef } from 'react'
+import { agentDrafts } from '../drafts'
+import { readyTerminal, useStore } from '../store'
 import { ctrlOf, terminals } from '../terminals'
 import { anticipateKeyboard, focusWithoutPan } from '../keyboard'
 
 const MAX_HEIGHT = 120
 
 export function Composer({ agentId }: { agentId: string }): React.JSX.Element {
-  const [text, setText] = useState('')
+  const view = useStore((s) => readyTerminal(s, agentId))
+  const draft = agentDrafts.useDraft(agentId)
+  const { text } = draft
   const ref = useRef<HTMLTextAreaElement>(null)
 
-  const grow = (): void => {
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(MAX_HEIGHT, el.scrollHeight)}px`
-  }
+  }, [text])
 
   const send = (): void => {
     const entry = terminals.get(agentId)
-    if (!entry) return
-    if (text) entry.term.paste(text)
-    setTimeout(() => window.vide.ptyInput(agentId, '\r'), text ? 60 : 0)
-    setText('')
-    requestAnimationFrame(grow)
-    if (text) ref.current?.blur()
+    if (!entry || !view || readyTerminal(useStore.getState(), agentId) !== view) return
+    if (!text) return window.vide.ptyInput(agentId, '\r')
+    entry.term.paste(text)
+    agentDrafts.sent(agentId, draft)
+    setTimeout(() => {
+      if (readyTerminal(useStore.getState(), agentId) === view) window.vide.ptyInput(agentId, '\r')
+    }, 60)
+    ref.current?.blur()
   }
 
   const onChange = (value: string): void => {
-    if (useStore.getState().ctrlArmed && value.length === text.length + 1 && value.startsWith(text)) {
+    if (view && useStore.getState().ctrlArmed && value.length === text.length + 1 && value.startsWith(text)) {
       useStore.setState({ ctrlArmed: false })
       window.vide.ptyInput(agentId, ctrlOf(value.slice(-1)))
       return
     }
-    setText(value)
-    requestAnimationFrame(grow)
+    agentDrafts.set(agentId, value)
   }
 
   return (
@@ -62,15 +66,16 @@ export function Composer({ agentId }: { agentId: string }): React.JSX.Element {
           }}
           enterKeyHint="send"
           autoCapitalize="sentences"
-          placeholder="Message the agent"
+          placeholder={view ? 'Message the agent' : 'Terminal unavailable'}
           className="min-w-0 flex-1 resize-none self-center bg-transparent py-1.5 text-[16px] leading-6 text-zinc-100 caret-zinc-100 outline-none placeholder:text-zinc-600"
           style={{ maxHeight: MAX_HEIGHT }}
         />
         <button
+          disabled={!view}
           aria-label={text ? 'Send' : 'Press Enter'}
           onPointerDown={(e) => e.preventDefault()}
           onClick={send}
-          className={`mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 active:scale-90 ${text ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-500'}`}
+          className={`mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 active:scale-90 disabled:opacity-40 ${text ? 'bg-white text-black' : 'bg-white/[0.06] text-zinc-500'}`}
         >
           <svg
             className="h-[15px] w-[15px]"

@@ -1,4 +1,3 @@
-import { reconcileDrafts } from './drafts'
 import { runtime } from './runtime'
 import './styles.css'
 import { createRoot } from 'react-dom/client'
@@ -101,31 +100,25 @@ function refreshRemote() {
   void refreshChatPending()
 }
 
-// A worker can change while the initial list is in flight, especially on reconnect.
-const workerUpdates = new Map<string, number>()
 async function refreshChatPending(): Promise<void> {
   const previous = useStore.getState().chatPending
-  const previousUpdates = new Map(workerUpdates)
-  const tabs = window.vide.chatWorkers().catch(() => null)
   const chatPending = await window.vide.chatPending().catch(() => null)
   if (chatPending && useStore.getState().chatPending === previous) useStore.setState({ chatPending })
-  const saved = await tabs
-  if (saved) {
-    const changed = (scope: string) => previousUpdates.get(scope) !== workerUpdates.get(scope)
-    useStore.setState((s) => ({
-      workerTabs: [...saved.filter((w) => !changed(w.scope)), ...s.workerTabs.filter((w) => changed(w.scope))]
-    }))
-  }
 }
 
 async function bootstrap(): Promise<void> {
   // A reload starts with no in-memory composers. Report this before the
   // first render so slow background restores cannot clear a new draft.
   window.machines?.drafts(false)
-  useStore.subscribe(reconcileDrafts)
   syncViewport()
   const [config, recentDirs, persisted] = await initialSnapshot()
-  useStore.setState({ config, recentDirs, projects: persisted.projects, workspaces: persisted.workspaces })
+  useStore.setState({
+    config,
+    recentDirs,
+    projects: persisted.projects,
+    workspaces: persisted.workspaces,
+    workerTabs: persisted.workerTabs
+  })
 
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
   window.vide.onTerminalSnapshot?.(async (agentId) => {
@@ -162,10 +155,7 @@ async function bootstrap(): Promise<void> {
       }))
       return
     }
-    if (workers) {
-      workerUpdates.set(scope, (workerUpdates.get(scope) ?? 0) + 1)
-      useStore.setState((s) => ({ workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers] }))
-    }
+    if (workers) actions.updateWorkers(scope, workers)
     const s = useStore.getState()
     if ((s.chatPending[scope] ?? 0) !== pending)
       useStore.setState({ chatPending: { ...s.chatPending, [scope]: pending } })
@@ -255,8 +245,6 @@ async function bootstrap(): Promise<void> {
     if (runtime.viewer && selectedId && !chatScope) activateVisual(selectedId)
   })
   await restoring
-  // The host may deliver a worker destination immediately after machines:ready.
-  if (runtime.remoteDesktop) await chatReady
   if (!runtime.local) window.vide.ptySync()
   installMachines(refreshRemote)
   setTimeout(() => useStore.setState({ suppressUnread: false }), 3000)

@@ -1,5 +1,5 @@
 import type { Handlers } from '../../shared/channels'
-import { stopProject, workspaceBusy, mayHaveWorker } from '../chatRuntime'
+import { currentInventory, stopProject, workspaceBusy, mayHaveWorker } from '../chatRuntime'
 import { loadRecent, recordRecent } from '../recent'
 import { addProject, removeProject } from '../services/projects'
 import { attachTerminal, closeTerminal, spawnTerminal } from '../services/terminals'
@@ -20,10 +20,7 @@ async function opened<T extends { workspaceId: string } | { workspace: { id: str
 
 export function workspacesHandlers() {
   return {
-    'state:load': () => {
-      const { version, projects, workspaces, agents } = loadState()
-      return { version, projects, workspaces, agents }
-    },
+    'state:load': currentInventory,
     'recent:load': loadRecent,
     'terminal:spawn': (req, client) => opened(spawnTerminal(req, client)),
     'terminal:attach': attachTerminal,

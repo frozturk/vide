@@ -13,7 +13,7 @@ export interface Agent {
   createdAt: number
 }
 
-export type Inventory = import('zod').infer<typeof import('./contracts').state>
+export type Inventory = import('zod').infer<typeof import('./contracts').inventory>
 export type PersistedState = import('zod').infer<typeof import('./contracts').persistedState>
 export type SessionAgent = PersistedState['agents'][number]
 export type Project = PersistedState['projects'][number]
@@ -151,7 +151,6 @@ export interface VideApi {
   chatPushInfo(): Promise<{ publicKey: string; enabled: boolean }>
   chatPushSet(subscription: { endpoint?: string; keys?: Record<string, string> } | null): Promise<void>
   chatPending(): Promise<Record<string, number>>
-  chatWorkers(): Promise<import('./chat').WorkerTab[]>
   chatWorkerHistory(scope: string, agentId: string, before?: string): Promise<import('./chat').WorkerPage>
   chatGet(scope: string): Promise<import('./chat').ChatSnapshot>
   chatSend(

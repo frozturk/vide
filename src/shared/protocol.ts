@@ -1,4 +1,4 @@
-export const PROTOCOL = 6
+export const PROTOCOL = 7
 
 export type Signal =
   | { kind: 'request-offer' }

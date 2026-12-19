@@ -1,3 +1,5 @@
+import type { WorkerTab } from '../../shared/chat'
+import { reconcileDrafts, agentDrafts } from './drafts'
 import { runtime } from './runtime'
 import type { Agent, AgentStatus, SessionAgent, SpawnRequest } from '../../shared/types'
 import { useStore } from './store'
@@ -69,8 +71,7 @@ export function openChat(scope = 'all'): void {
     drawerOpen: false,
     panel: 'closed',
     searchOpen: false,
-    overlay: 'none',
-    ctrlArmed: false
+    overlay: 'none'
   })
 }
 
@@ -108,8 +109,7 @@ export function selectWorker(agentId: string): void {
     selectedWorkerId: agentId,
     selectedId: null,
     drawerOpen: false,
-    searchOpen: false,
-    ctrlArmed: false
+    searchOpen: false
   })
 }
 
@@ -310,6 +310,13 @@ export function dropAgent(agentId: string): void {
   if (nextSelected) activateVisual(nextSelected.id)
 }
 
+// A Chat event may supersede the corresponding part of an in-flight snapshot.
+const workerUpdates = new Map<string, number>()
+export function updateWorkers(scope: string, workers: WorkerTab[]) {
+  workerUpdates.set(scope, (workerUpdates.get(scope) ?? 0) + 1)
+  useStore.setState((s) => ({ workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers] }))
+}
+
 let syncing: Promise<void> = Promise.resolve()
 
 export function syncState(): Promise<void> {
@@ -317,6 +324,7 @@ export function syncState(): Promise<void> {
     .then(async () => {
       // A local operation can finish while a remote snapshot is in flight.
       // Retry the read before applying it if the local inventory changed.
+      const previousUpdates = new Map(workerUpdates)
       let before = useStore.getState()
       let persisted = await window.vide.stateLoad()
       while (
@@ -327,9 +335,13 @@ export function syncState(): Promise<void> {
         before = useStore.getState()
         persisted = await window.vide.stateLoad()
       }
+      const changed = (scope: string) => previousUpdates.get(scope) !== workerUpdates.get(scope)
+      const newer = useStore.getState().workerTabs.filter((w) => changed(w.scope))
+      const workerTabs = [...persisted.workerTabs.filter((w) => !changed(w.scope)), ...newer]
+      reconcileDrafts({ ...persisted, workerTabs: [...persisted.workerTabs, ...newer] })
       const ids = new Set(persisted.agents.map((a) => a.id))
       for (const agent of useStore.getState().agents) if (!ids.has(agent.id)) dropAgent(agent.id)
-      useStore.setState({ projects: persisted.projects, workspaces: persisted.workspaces })
+      useStore.setState({ projects: persisted.projects, workspaces: persisted.workspaces, workerTabs })
       const have = new Set(useStore.getState().agents.map((a) => a.id))
       for (const saved of persisted.agents) {
         if (have.has(saved.id)) continue
@@ -444,6 +456,7 @@ export async function requestClose(id = useStore.getState().selectedId): Promise
   if (!id) return
   try {
     await window.vide.terminalKill(id)
+    agentDrafts.clear(id)
     dropAgent(id)
   } catch (err) {
     alert('Close failed. ' + (err instanceof Error ? err.message : String(err)))

@@ -56,8 +56,21 @@ A litemux exit frame confirms process termination. Losing an attachment
 without an exit frame triggers a session check and reconnect with backoff.
 Closing a view cancels its reconnect attempts. Only explicit terminal closure
 or an operation that needs to stop a terminal sends a kill request.
+The compact dock waits for the current terminal attachment before enabling
+Send and the keyboard controls. The wide remote terminal holds early input
+until that same attachment succeeds. Switching away or losing the connection
+discards the pending input. Ctrl applies only to the active compact terminal.
+When a viewer leaves a disconnected tab, its sidebar returns to the session's
+last known activity.
 
-The main process owns workspace state. Services commit changes against the
+The main process owns workspace state. `state:load` combines saved terminals
+with the current Chat worker tabs in one snapshot. A worker moving to a
+terminal can disappear from `chat:changed` before the new terminal appears
+in the renderer. Use the complete snapshot for draft cleanup. Compact terminal
+and native worker composers share one in-memory draft per agent. Only the
+presence of unsent content is reported to the desktop for quit confirmation.
+
+Services commit changes against the
 latest snapshot through `updateState` in [state.ts](../src/main/state.ts).
 Register IPC contracts, local access and change notifications in
 [channels.ts](../src/shared/channels.ts) and implement handlers under

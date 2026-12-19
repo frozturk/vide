@@ -54,6 +54,7 @@ export interface VideStore {
   compact: boolean
   drawerOpen: boolean
   connection: 'online' | 'reconnecting'
+  terminalView: { id: string | null; attached: boolean; deferInput?: (data: string) => void } | null
   ctrlArmed: boolean
 }
 
@@ -101,6 +102,7 @@ export const useStore = create<VideStore>(() => ({
   compact: compactQuery.matches,
   drawerOpen: false,
   connection: 'online',
+  terminalView: null,
   ctrlArmed: false
 }))
 
@@ -114,6 +116,25 @@ useStore.subscribe((state) => {
 })
 
 compactQuery.addEventListener('change', (e) => useStore.setState({ compact: e.matches, drawerOpen: false }))
+
+// Keep the view identity so delayed input cannot cross a reattachment.
+export function readyTerminal(s: VideStore, id: string) {
+  const view = s.terminalView
+  const status = s.statuses[id]
+  return s.connection === 'online' &&
+    view?.id === id &&
+    view.attached &&
+    status !== 'disconnected' &&
+    status !== 'exited'
+    ? view
+    : null
+}
+
+// Ctrl is a one-shot modifier on the current compact terminal only.
+useStore.subscribe((s) => {
+  if (s.ctrlArmed && (!s.compact || !s.selectedId || !readyTerminal(s, s.selectedId)))
+    useStore.setState({ ctrlArmed: false })
+})
 
 export function selectedWorkerTab(s: VideStore) {
   if (s.selectedId) return undefined

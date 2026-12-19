@@ -37,7 +37,10 @@ async function smoke() {
     const original = JSON.stringify({
       version: 2,
       projects: [{ id: 'p', rootPath: root, name: 'Test', createdAt: 1 }],
-      workspaces: [{ id: 'w', projectId: 'p', path: root, name: 'Main', kind: 'main', createdAt: 1 }],
+      workspaces: [
+        { id: 'w', projectId: 'p', path: root, name: 'Main', kind: 'main', createdAt: 1 },
+        { id: 'missing', projectId: 'p', path: join(root, 'missing'), name: 'Missing', kind: 'worktree', createdAt: 2 }
+      ],
       agents: [{ id, workspaceId: 'w', kindId: 'shell', cwd: root, createdAt: 1 }]
     })
     writeFileSync(state, original)
@@ -65,7 +68,9 @@ async function smoke() {
       assert.equal(sessions.length, 1)
       assert.equal(sessions[0].pid, before.find((s) => s.name === current)!.pid)
     }
-    console.log('Verified upgrade guard, terminal reattachment, silent quit and one draft warning')
+    console.log(
+      'Verified upgrade guard, missing checkout refusal, terminal reattachment, silent quit and one draft warning'
+    )
   } finally {
     for (const name of [old, current]) await request(info, { op: 'kill', name }).catch(() => {})
     rmSync(root, { recursive: true, force: true })
@@ -99,6 +104,11 @@ function launch() {
         await run("window.vide.ptyInput('" + process.env.VIDE_TEST_ID + "','echo ok > attached-" + mode + "\\r')")
       }
       assert.ok(existsSync(join(root, 'attached-' + mode)))
+      await assert.rejects(
+        run("window.vide.terminalSpawn({workspaceId:'missing',kindId:'shell'})"),
+        /Workspace directory/
+      )
+      assert.equal(await run('window.vide.stateLoad().then(s=>s.agents.length)'), 1)
       if (mode === 'draft') await run('window.machines.drafts(true)')
       win.once('closed', () => {
         assert.equal(warnings, mode === 'draft' ? 1 : 0)

@@ -127,6 +127,9 @@ export const state = z
       agents.every((a) => workspaceIds.has(a.workspaceId))
     )
   }, 'Duplicate IDs or missing workspace references')
+// A worker can move between Chat and a terminal without changing its ID.
+// Renderers need both lists from the same main-process turn.
+export const inventory = state.safeExtend({ workerTabs: tab.array() })
 export const persistedState = state.safeExtend({ lastHandoffs: z.record(text, z.uuid()).optional() })
 export const recent = z.array(z.object({ path: text, lastUsed: num }))
 export const diff = z.discriminatedUnion('kind', [

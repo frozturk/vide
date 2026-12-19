@@ -75,6 +75,7 @@ export async function viewerLifecycle() {
   const project = { id: 'project', name: 'Project', rootPath: '/fixture', createdAt: 1 }
   const state = {
     version: 2,
+    workerTabs: [],
     projects: [project],
     workspaces: ['main', 'first', 'second'].map((id) => ({
       id,
@@ -100,9 +101,13 @@ export async function viewerLifecycle() {
   const deletions: unknown[] = []
   const inputs: unknown[] = []
   const attachments: string[] = []
+  let holdAttach = false
+  let finishAttach: (() => void) | undefined
+  let viewerId = ''
   configureRemote({
     blocked: new Set(),
     send(channel, arg, client) {
+      viewerId = client
       if (channel === 'pty:sync' && state.agents.length > 2)
         post(client, 'pty:exit', { agentId: 'offline', exitCode: 0 })
       if (channel === 'pty:input') inputs.push(arg)
@@ -122,9 +127,16 @@ export async function viewerLifecycle() {
         const agent = state.agents.find((a) => a.id === arg.id)
         assert(agent)
         attachments.push(agent.id)
+        if (holdAttach) {
+          holdAttach = false
+          await new Promise<void>((resolve) => {
+            finishAttach = resolve
+          })
+          finishAttach = undefined
+        }
         return { ...agent, projectRoot: project.rootPath }
       }
-      if (channel === 'recent:load' || channel === 'chat:workers' || channel === 'ports:list') return []
+      if (channel === 'recent:load' || channel === 'ports:list') return []
       if (channel === 'git:repoRoot') return project.rootPath
       if (channel === 'git:worktreeBranches') return []
       if (channel === 'git:summary') return { dirty: 'malformed' }
@@ -249,6 +261,51 @@ export async function viewerLifecycle() {
       { workspaceId: 'first', branchAction: 'keep' },
       { workspaceId: 'second', branchAction: 'auto' }
     ])
+    browser.setContentSize(420, 820)
+    post(viewerId, 'pty:state', { agentId: 'shell-0', state: 'disconnected', activity: null })
+    await evaluate('checkDisconnectedComposer(true)')
+    post(viewerId, 'pty:state', { agentId: 'shell-0', state: 'idle', activity: null })
+    const composerReady = () =>
+      evaluate(
+        "document.querySelector('.dock textarea')?.value==='try again' && !!document.querySelector('.dock [aria-label=Send]:enabled')"
+      )
+    await until(composerReady, 'composer draft after terminal recovery')
+    browser.setContentSize(1100, 820)
+    await until(() => evaluate("!document.querySelector('.dock textarea')"), 'wide terminal')
+    browser.setContentSize(420, 820)
+    await until(composerReady, 'composer draft after remount')
+
+    // Let RTC reconnect and metadata arrive before the PTY is writable.
+    const beforeAttach = inputs.length
+    holdAttach = true
+    socket?.terminate()
+    await until(() => direct && !!finishAttach, 'pending terminal attachment after reconnect')
+    post(viewerId, 'pty:state', { agentId: 'shell-0', state: 'idle', activity: null })
+    await evaluate('checkDisconnectedComposer(false)')
+    finishAttach?.()
+    await until(composerReady, 'composer enabled after attachment')
+    assert.equal(inputs.length, beforeAttach)
+    await evaluate("document.querySelector('.dock [aria-label=Send]').click()")
+    await until(() => inputs.length >= beforeAttach + 2, 'mobile submission')
+    assert.deepEqual(inputs.slice(beforeAttach), [
+      { agentId: 'shell-0', data: 'try again' },
+      { agentId: 'shell-0', data: '\r' }
+    ])
+    assert.equal(await evaluate("document.querySelector('.dock textarea').value"), '')
+    browser.setContentSize(1100, 820)
+    await until(() => evaluate("!document.querySelector('.dock textarea')"), 'wide terminal with keyboard')
+    const beforeKeys = inputs.length
+    holdAttach = true
+    await evaluate(`document.querySelector('button[title="Database migration"]').click()`)
+    await until(() => !!finishAttach, 'pending wide terminal attachment')
+    await evaluate('checkEarlyInput()')
+    assert.equal(inputs.length, beforeKeys)
+    finishAttach?.()
+    await until(() => inputs.length >= beforeKeys + 2, 'wide terminal input after attach')
+    assert.deepEqual(inputs.slice(beforeKeys), [
+      { agentId: 'shell-1', data: 'echo hello' },
+      { agentId: 'shell-1', data: '\x1b\r' }
+    ])
     assert(permit)
     permit([])
     assert.equal(direct, false)
@@ -257,7 +314,7 @@ export async function viewerLifecycle() {
       'viewer disconnect after revocation'
     )
     console.log(
-      'Verified browser pairing, interrupted startup and RPC, pinned reconnect, terminal focus, saved titles, deletion dialogs and revocation'
+      'Verified browser pairing, interrupted startup and RPC, pinned reconnect, terminal focus, saved titles, deletion dialogs, mobile draft recovery, early terminal input and revocation'
     )
   } finally {
     browser.destroy()

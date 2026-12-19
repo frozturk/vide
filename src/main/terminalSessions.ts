@@ -55,6 +55,19 @@ export async function inspectSessions() {
   return new Set(owned.map((s) => s.name))
 }
 
+// portable-pty silently substitutes the user's home for an invalid cwd.
+function availableDirectory(cwd: string): boolean {
+  try {
+    return isAbsolute(cwd) && statSync(cwd).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+export function requireTerminalDirectory(cwd: string): void {
+  if (!availableDirectory(cwd)) throw new Error('Workspace directory is missing or inaccessible: ' + cwd)
+}
+
 export async function launch(
   name: string,
   cwd: string,
@@ -63,6 +76,8 @@ export async function launch(
   capture: Record<string, string>,
   prompt?: string
 ): Promise<void> {
+  // The directory may have disappeared while starting the server.
+  requireTerminalDirectory(cwd)
   const env = { ...sessionEnv(buildEnv()), ...capture }
   const task = prompt ? taskLaunch(command, prompt) : undefined
   if (task) Object.assign(env, task.env)
@@ -86,16 +101,9 @@ export async function resumeConversations(
   const pending = saved.flatMap((agent) => {
     if (live.has(sessionName(agent.id))) return []
     const kind = kinds.find((k) => k.id === agent.kindId)
-    if (!kind || !agent.cwd || !isAbsolute(agent.cwd)) return []
+    if (!kind) return []
     const command = resumeCommand(litemuxInfo(), agent.id, kind)
-    if (!command) return []
-    // portable-pty falls back to the home directory for a missing cwd.
-    // Wait for the original workspace to be available instead.
-    try {
-      return statSync(agent.cwd).isDirectory() ? [{ agent, kind, command }] : []
-    } catch {
-      return []
-    }
+    return command && availableDirectory(agent.cwd) ? [{ agent, kind, command }] : []
   })
   if (!pending.length) return
   await ensureServer(nativeBinary('litemux'), litemuxInfo())

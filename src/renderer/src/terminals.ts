@@ -10,7 +10,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { inputBoxRows } from './inputBox'
 import '@xterm/xterm/css/xterm.css'
 import { isMacPlatform, keyInput, matchAppChord, shortcutKey } from '../../shared/platform-shortcuts'
-import { interaction, useStore } from './store'
+import { interaction, readyTerminal, useStore } from './store'
 
 const MAC_LINE_EDIT: Record<string, string> = {
   Backspace: '\x15',
@@ -88,6 +88,19 @@ function hideInputBox(agentId: string): void {
   rowsEl.style.paddingTop = box ? `${(box[1] - box[0] + 1) * rowHeight}px` : ''
 }
 
+function terminalInput(agentId: string, data: string): void {
+  const s = useStore.getState()
+  // Local background terminals also send xterm protocol replies.
+  if (runtime.local || readyTerminal(s, agentId)) return window.vide.ptyInput(agentId, data)
+  if (
+    !s.compact &&
+    s.connection === 'online' &&
+    s.terminalView?.id === agentId &&
+    s.statuses[agentId] !== 'disconnected'
+  )
+    s.terminalView.deferInput?.(data)
+}
+
 export function createTerminal(agentId: string, kindId?: string): void {
   if (terminals.has(agentId)) return
   const term = new Terminal({
@@ -155,7 +168,7 @@ export function createTerminal(agentId: string, kindId?: string): void {
     const shortcut = shortcutKey(keyInput(e), isMac)
     if (e.type === 'keydown' && e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
-      window.vide.ptyInput(agentId, '\x1b\r')
+      terminalInput(agentId, '\x1b\r')
       return false
     }
     if (e.type === 'keydown' && !isMac && shortcut?.key.toLowerCase() === 'c') {
@@ -174,7 +187,7 @@ export function createTerminal(agentId: string, kindId?: string): void {
       const seq = MAC_LINE_EDIT[e.key]
       if (seq) {
         e.preventDefault()
-        window.vide.ptyInput(agentId, seq)
+        terminalInput(agentId, seq)
         return false
       }
     }
@@ -184,11 +197,12 @@ export function createTerminal(agentId: string, kindId?: string): void {
     return true
   })
   term.onData((d) => {
-    if (useStore.getState().ctrlArmed && d.length === 1) {
+    const state = useStore.getState()
+    if (state.ctrlArmed && readyTerminal(state, agentId) && d.length === 1) {
       useStore.setState({ ctrlArmed: false })
       d = ctrlOf(d)
     }
-    window.vide.ptyInput(agentId, d)
+    terminalInput(agentId, d)
   })
   term.onResize(({ cols, rows }) => window.vide.ptyResize(agentId, cols, rows))
   const entry: TermEntry = {
@@ -297,7 +311,8 @@ function installTouch(agentId: string, container: HTMLElement): void {
     while (Math.abs(acc) >= WHEEL_STEP) {
       const up = acc > 0
       acc -= up ? WHEEL_STEP : -WHEEL_STEP
-      window.vide.ptyInput(agentId, `\x1b[<${up ? 64 : 65};${col};${row}M`)
+      if (readyTerminal(useStore.getState(), agentId))
+        window.vide.ptyInput(agentId, `\x1b[<${up ? 64 : 65};${col};${row}M`)
     }
   }
   container.addEventListener(

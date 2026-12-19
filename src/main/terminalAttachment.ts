@@ -15,7 +15,7 @@ export class TerminalAttachment {
     private name: string,
     private events: {
       data(text: string): void
-      exit(code: number): void
+      exit(code?: number): void
       connected(value: boolean): void
     }
   ) {}
@@ -55,7 +55,7 @@ export class TerminalAttachment {
       const sessions = await listSessions(this.info)
       if (this.closed) return
       this.absent = false
-      if (!sessions.some((s) => s.name === this.name)) return this.events.exit(-1)
+      if (!sessions.some((s) => s.name === this.name)) return this.events.exit()
       await this.connect()
       if (!this.closed) this.events.connected(true)
     } catch (error) {
@@ -63,15 +63,19 @@ export class TerminalAttachment {
       // The server removes its connection file when the last shell exits.
       // Verify absence twice, keeping timeouts and other errors retryable.
       const absent = serverAbsent(error as NodeJS.ErrnoException)
-      if (absent && this.absent) return this.events.exit(-1)
+      if (absent && this.absent) return this.events.exit()
       this.absent = absent
       this.retry()
     }
   }
 
-  detach() {
+  stopRecovery() {
     this.closed = true
     clearTimeout(this.timer)
+  }
+
+  detach() {
+    this.stopRecovery()
     this.socket?.detach()
     this.socket = undefined
   }

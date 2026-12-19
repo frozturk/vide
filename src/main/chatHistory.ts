@@ -1,6 +1,6 @@
 import { basename } from 'path'
 import { randomUUID } from 'crypto'
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'fs'
+import { readFileSync, writeFileSync, renameSync } from 'fs'
 import { z } from 'zod'
 import { message, worker, settings } from '../shared/contracts'
 
@@ -49,12 +49,12 @@ export function save(c: StoredChat): void {
   if (c.history.messages.length > 150) c.history.messages.splice(0, c.history.messages.length - 150)
 }
 
-export function readHistory(file: string, lastHandoff: string | undefined): History {
-  if (!existsSync(file)) return { messages: [], jobs: [], settings: { summarize: true, native: false } }
+export function readHistory(file: string, lastHandoff: string | undefined): History | undefined {
   let history: History
   try {
     history = historySchema.parse(JSON.parse(readFileSync(file, 'utf8')))
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw new Error(
       'Cannot read chat history for ' +
         basename(file, '.json') +

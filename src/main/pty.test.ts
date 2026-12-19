@@ -1,3 +1,4 @@
+import { tmpdir } from 'os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const resizes: [number, number][] = []
@@ -8,7 +9,7 @@ const attached: {
   detached: boolean
 }[] = []
 
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp', getAppPath: () => '/tmp', isPackaged: false } }))
+vi.mock('electron', () => ({ app: { getPath: () => tmpdir(), getAppPath: () => '/tmp', isPackaged: false } }))
 vi.mock('./litemux', () => ({
   ensureServer: vi.fn(async () => {}),
   request: vi.fn(async () => ({})),
@@ -53,7 +54,18 @@ const {
   writePty
 } = await import('./pty')
 const { registerClient, unregisterClient } = await import('./clients')
-const { attach, listSessions, request } = await import('./litemux')
+const { attach, ensureServer, listSessions, request } = await import('./litemux')
+
+it.each(['./', process.cwd() + '/package.json', process.cwd() + '/missing-' + crypto.randomUUID()])(
+  'refuses invalid terminal directories before starting litemux (%s)',
+  async (cwd) => {
+    vi.mocked(request).mockClear()
+    vi.mocked(ensureServer).mockClear()
+    await expect(spawnPty('desktop', 'invalid', '/bin/sh', '', cwd, 'shell')).rejects.toThrow('Workspace directory')
+    expect(ensureServer).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
+  }
+)
 
 it('replays a failed resume without a live attachment until closed', async () => {
   const send = vi.fn()
@@ -88,7 +100,7 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     if (ch === 'pty:state') received.push((payload as { state: string }).state)
   })
   try {
-    await spawnPty('desktop', 'question', '/bin/sh', '', '/tmp', 'codex')
+    await spawnPty('desktop', 'question', '/bin/sh', '', process.cwd(), 'codex')
     const save = vi.fn()
     startTitlePoller(save)
     await vi.advanceTimersByTimeAsync(1000)
@@ -122,6 +134,20 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     viewer.mockClear()
     syncPtyMetadata('web-phone')
     expect(viewer).toHaveBeenCalledWith('pty:reply', { agentId: 'question', text: 'Done', at: 123 })
+
+    viewPty('web-phone', 'question')
+    await attachPty('web-phone', 'question', 'codex')
+    await vi.advanceTimersByTimeAsync(950)
+    attached.at(-1)!.lost()
+    viewer.mockClear()
+    session.state = 'waiting'
+    await vi.advanceTimersByTimeAsync(50)
+    expect(received.at(-1)).toBe('waiting')
+    writePty('desktop', 'question', '\r')
+    expect(received.at(-1)).toBe('busy')
+    expect(viewer).not.toHaveBeenCalledWith('pty:state', expect.anything())
+    await vi.advanceTimersByTimeAsync(50)
+    expect(viewer).toHaveBeenCalledWith('pty:state', expect.objectContaining({ state: 'busy' }))
   } finally {
     detachAll()
     unregisterClient('desktop')
@@ -154,7 +180,7 @@ describe('pty sizing', () => {
   }
 
   it('sizes each terminal to the clients viewing it', async () => {
-    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
     viewPty('desktop', 'a')
     resizePty('desktop', 'a', 120, 40)
     expect(resizes.at(-1)).toEqual([120, 40])
@@ -170,7 +196,7 @@ describe('pty sizing', () => {
   })
 
   it('leaves the size alone when nobody is viewing', async () => {
-    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
     resizePty('desktop', 'a', 45, 30)
     expect(resizes).toEqual([])
   })
@@ -181,7 +207,7 @@ describe('pty sizing', () => {
       if (ch === 'pty:data') received.push((payload as { data: string }).data)
     })
     try {
-      await spawnPty('phone', 'a', '/bin/sh', '', '/tmp', 'shell')
+      await spawnPty('phone', 'a', '/bin/sh', '', process.cwd(), 'shell')
       expect(attached).toHaveLength(0)
       await openPhone()
       attached[0].emit('live')
@@ -196,16 +222,47 @@ describe('pty sizing', () => {
     }
   })
 
+  it('keeps desktop attachment loss out of a sidebar-only viewer snapshot', async () => {
+    const viewer = vi.fn()
+    registerClient('phone', viewer)
+    try {
+      await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
+      attached[0].lost()
+      syncPtyMetadata('phone')
+      expect(viewer).toHaveBeenCalledExactlyOnceWith('pty:state', { agentId: 'a', state: 'idle', activity: null })
+    } finally {
+      detachAll()
+      unregisterClient('phone')
+    }
+  })
+
+  it('does not report a lost connection when metadata sync overlaps the initial attach', async () => {
+    const send = vi.fn()
+    registerClient('phone', send)
+    try {
+      const opening = openPhone()
+      syncPtyMetadata('phone')
+      expect(send).not.toHaveBeenCalledWith('pty:state', expect.anything())
+      await opening
+      expect(send).toHaveBeenLastCalledWith('pty:state', { agentId: 'a', state: 'idle', activity: null })
+    } finally {
+      detachAll()
+      unregisterClient('phone')
+    }
+  })
+
   it('replays the viewer connection status when switching tabs during backoff', async () => {
     const send = vi.fn()
     registerClient('phone', send)
     try {
-      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+      await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
       await openPhone()
       attached.at(-1)!.lost()
       syncPtyMetadata('phone')
       expect(send).toHaveBeenLastCalledWith('pty:state', expect.objectContaining({ state: 'disconnected' }))
       viewPty('phone', null)
+      expect(send).toHaveBeenLastCalledWith('pty:state', { agentId: 'a', state: 'idle', activity: null })
+      send.mockClear()
       await openPhone()
       expect(send).toHaveBeenLastCalledWith('pty:state', expect.objectContaining({ state: 'idle' }))
     } finally {
@@ -221,11 +278,43 @@ describe('pty sizing', () => {
     expect(liveCount()).toBe(0)
   })
 
+  it.each([0, 150])('honors a clean viewer exit during desktop recovery after %i ms', async (delay) => {
+    const id = crypto.randomUUID()
+    const { rememberConversation, conversationId, forgetConversation } = await import('./resume')
+    const { litemuxInfo } = await import('./terminalSessions')
+    const info = litemuxInfo()
+    const desktop = vi.fn()
+    vi.useFakeTimers()
+    registerClient('desktop', desktop)
+    try {
+      vi.mocked(listSessions).mockReset().mockResolvedValue([])
+      await spawnPty('desktop', id, '/bin/sh', '', process.cwd(), 'codex')
+      rememberConversation(info, id, crypto.randomUUID())
+      viewPty('phone', id)
+      await attachPty('phone', id, 'codex')
+      attached[0].lost()
+      await vi.advanceTimersByTimeAsync(delay)
+      expect(desktop).not.toHaveBeenCalledWith('pty:exit', expect.anything())
+      attached[1].exit({ exitCode: 0 })
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(desktop.mock.calls.filter(([ch]) => ch === 'pty:exit')).toEqual([
+        ['pty:exit', { agentId: id, exitCode: 0, resumable: false }]
+      ])
+      expect(conversationId(info, id)).toBeNull()
+      expect(liveCount()).toBe(0)
+    } finally {
+      forgetConversation(info, id)
+      detachAll()
+      unregisterClient('desktop')
+      vi.useRealTimers()
+    }
+  })
+
   it('reports the host exit once and restores it for a viewer without reopening the shell', async () => {
     const viewer = vi.fn()
     registerClient('phone', viewer)
     try {
-      await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+      await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
       await openPhone()
       viewer.mockClear()
       attached[0].exit({ exitCode: 0 })
@@ -244,7 +333,7 @@ describe('pty sizing', () => {
   it('always streams to the desktop', async () => {
     const received: string[] = []
     registerClient('desktop', (ch, payload) => ch === 'pty:data' && received.push((payload as { data: string }).data))
-    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
     attached[0].emit('live')
     expect(received).toEqual(['live'])
   })
@@ -277,7 +366,7 @@ it('recovers EOF without an exit or kill and cancels recovery on detach', async 
       .mockReset()
       .mockRejectedValueOnce(new Error('timeout'))
       .mockResolvedValue([{ name: sessionName('a'), pid: 1, title: '', reply: '', replyAt: 0, state: 'idle' }])
-    await spawnPty('desktop', 'a', '/bin/sh', '', '/tmp', 'shell')
+    await spawnPty('desktop', 'a', '/bin/sh', '', process.cwd(), 'shell')
     attached.at(-1)!.lost()
     expect(send).toHaveBeenCalledWith('pty:state', expect.objectContaining({ state: 'disconnected' }))
     await vi.advanceTimersByTimeAsync(350)
@@ -305,7 +394,7 @@ it('confirms that the server exited after losing the last terminal and stops ret
     vi.mocked(listSessions)
       .mockReset()
       .mockRejectedValue(Object.assign(new Error('gone'), { code: 'ENOENT' }))
-    await spawnPty('desktop', 'last', '/bin/sh', '', '/tmp', 'shell')
+    await spawnPty('desktop', 'last', '/bin/sh', '', process.cwd(), 'shell')
     attached.at(-1)!.lost()
     await vi.advanceTimersByTimeAsync(150)
     expect(send).not.toHaveBeenCalledWith('pty:exit', expect.anything())

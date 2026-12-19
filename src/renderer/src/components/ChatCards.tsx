@@ -511,17 +511,15 @@ export function Options({
 }
 
 export function Attach({
-  files,
-  change,
+  add,
   error
 }: {
-  files: Attachment[]
-  change: (files: Attachment[]) => void
+  add: (files: Attachment[]) => void
   error: (e: string) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLInputElement>(null)
   async function read(list: File[]): Promise<void> {
-    const next = [...files]
+    const next: Attachment[] = []
     for (const file of list) {
       if (next.length >= 4 || file.size > ATTACHMENT_LIMIT)
         throw new Error('Choose up to four files, 3 MB total including encoding.')
@@ -540,9 +538,7 @@ export function Attach({
         next.push({ type: 'text', data, name: file.name })
       }
     }
-    if (new Blob(next.map((f) => f.data)).size > ATTACHMENT_LIMIT)
-      throw new Error('Attachments exceed 3 MB after encoding.')
-    change(next)
+    add(next)
     error('')
   }
   return (
