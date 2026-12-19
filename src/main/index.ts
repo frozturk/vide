@@ -175,7 +175,7 @@ async function start() {
   // Resolve interrupted handoffs against inventory before restoring terminals.
   await chat().restore()
   const saved = loadState().agents
-  const keep = new Set(saved.filter((s) => s.id).map((s) => sessionName(s.id)))
+  const keep = new Set(saved.map((s) => sessionName(s.id)))
   if (canReapSessions()) await reapOrphanSessions(live, keep)
   await createWindow(live)
 }

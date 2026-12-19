@@ -110,11 +110,9 @@ export function chat(): ChatService {
           if (!threadId) finishCodexTransfer(agent.id, true)
           broadcast('state:changed', null)
         }),
-      start: async (req, prompt, owner, scriptChat) => {
-        const result = await createWorkspace(req, DESKTOP, prompt, owner, scriptChat)
-        broadcast('state:changed', null)
-        return result
-      }
+      start: (req, prompt, chat) =>
+        createWorkspace(req, DESKTOP, { mode: 'terminal', prompt }, chat).then(publishWorkspace),
+      prepare: (req, chat) => createWorkspace(req, DESKTOP, { mode: 'prepare' }, chat).then(publishWorkspace)
     },
     (event) => {
       broadcast('chat:changed', event)
@@ -123,6 +121,11 @@ export function chat(): ChatService {
     codexProvider
   )
   return service
+}
+
+function publishWorkspace<T>(result: T): T {
+  broadcast('state:changed', null)
+  return result
 }
 
 let chatTimer: NodeJS.Timeout | undefined

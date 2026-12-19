@@ -62,6 +62,15 @@ async function smoke() {
     assert.deepEqual(await listSessions(info), before)
     await request(info, { op: 'kill', name: old })
     for (let i = 0; i < 100 && (await listSessions(info)).length > 1; i++) await wait(30)
+    const truncated = original.replace(id, id.slice(0, 8))
+    writeFileSync(state, truncated)
+    run('invalid')
+    assert.equal(readFileSync(state, 'utf8'), truncated)
+    assert.deepEqual(
+      await listSessions(info),
+      before.filter((s) => s.name === current)
+    )
+    writeFileSync(state, original)
     for (const mode of ['silent', 'draft']) {
       run(mode)
       const sessions = await listSessions(info)
@@ -69,7 +78,7 @@ async function smoke() {
       assert.equal(sessions[0].pid, before.find((s) => s.name === current)!.pid)
     }
     console.log(
-      'Verified upgrade guard, missing checkout refusal, terminal reattachment, silent quit and one draft warning'
+      'Verified upgrade and invalid-state guards, missing checkout refusal, terminal reattachment, silent quit and one draft warning'
     )
   } finally {
     for (const name of [old, current]) await request(info, { op: 'kill', name }).catch(() => {})
@@ -86,8 +95,8 @@ function launch() {
   app.getAppPath = () => process.cwd()
   const done = () => writeFileSync(join(root, mode), 'ok')
   dialog.showErrorBox = (_title, message) => {
-    assert.equal(mode, 'blocked', message)
-    assert.match(message, /Older Vide terminals/)
+    assert.ok(mode === 'blocked' || mode === 'invalid', message)
+    assert.match(message, mode === 'blocked' ? /Older Vide terminals/ : /Invalid or unsupported workspace state/)
     done()
   }
   let warnings = 0
@@ -97,6 +106,7 @@ function launch() {
   }
   app.once('browser-window-created', (_, win) => {
     assert.notEqual(mode, 'blocked')
+    assert.notEqual(mode, 'invalid')
     win.webContents.once('did-finish-load', async () => {
       const run = (source: string) => win.webContents.executeJavaScript(source)
       for (let i = 0; i < 100 && !existsSync(join(root, 'attached-' + mode)); i++) {

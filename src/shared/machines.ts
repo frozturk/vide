@@ -15,6 +15,13 @@ export interface Machine {
   links?: Record<string, LinkState>
 }
 
+// A desktop can retain its overview and pending requests during ICE recovery.
+export function machineReady(machine: Machine | undefined): boolean {
+  return (
+    machine?.status === 'online' && !Object.values(machine.links ?? {}).some((link) => link.status === 'reconnecting')
+  )
+}
+
 export type Destination = import('zod').infer<typeof import('./contracts').destination>
 
 export interface MachineApi {

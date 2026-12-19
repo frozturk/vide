@@ -1,7 +1,7 @@
 import { agentDrafts } from '../drafts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkerPage, WorkerTab } from '../../../shared/chat'
-import { openChat, selectAgent, syncState, toggleOverlay } from '../actions'
+import { openChat, switchWorker, toggleOverlay } from '../actions'
 import { useStore } from '../store'
 import { useChatSnapshot } from './Chat'
 import { Decision, RichText } from './ChatCards'
@@ -144,13 +144,7 @@ export function WorkerPane({ worker }: { worker: WorkerTab }): React.JSX.Element
             <button
               className={button}
               disabled={disabled}
-              onClick={() =>
-                void act(async () => {
-                  await window.vide.chatSwitch(scope, agentId, 'terminal')
-                  await syncState()
-                  selectAgent(agentId, 'click')
-                })
-              }
+              onClick={() => void act(() => switchWorker(scope, agentId, 'terminal'))}
             >
               Continue in terminal
             </button>

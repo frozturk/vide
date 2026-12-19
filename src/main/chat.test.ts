@@ -6,13 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
 import { ChatService } from './chat'
 import type { ChatTurn } from './chatProvider'
-import type { Workers } from './chatTools'
+import type { WorkerHost } from './chatJobs'
 import { prepareScript } from './lifecycle'
 
 let dir: string
 let service: ChatService
 let state: PersistedState
-let workers: Workers
+let workers: WorkerHost
 const changed = vi.fn()
 const run = vi.fn<(turn: ChatTurn) => Promise<void>>()
 const create = () =>
@@ -50,6 +50,7 @@ beforeEach(() => {
     kinds: () => [{ id: 'codex', name: 'Codex', color: '', command: 'codex --no-daemon' }],
     describe: () => ({ state: 'idle' }),
     start: vi.fn(async () => ({ workspace: state.workspaces[0], agent: state.agents[0] })),
+    prepare: vi.fn(async () => ({ workspace: state.workspaces[0] })),
     send: vi.fn(async () => {})
   }
   service = create()
@@ -117,7 +118,7 @@ it('starts workers and sends follow-ups directly without a Vide approval', async
   expect((await service.get('all')).settings.native).toBe(false)
   await call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix the sidebar' })
   expect(workers.start).toHaveBeenCalledTimes(1)
-  expect(vi.mocked(workers.start).mock.calls[0][2]).toBeUndefined()
+  expect(workers.prepare).not.toHaveBeenCalled()
   expect(service.workerTabs()).toEqual([])
   expect((await service.get('all')).messages.at(-1)).toMatchObject({ workerEvent: 'started', agentId: 'one' })
   await call('vide_send', { agentId: 'two', prompt: 'run tests' })
@@ -267,6 +268,19 @@ it('waits for the whole group, ignores stale replies and summarizes once without
   expect(run).toHaveBeenCalledTimes(2)
 })
 
+it('keeps the workspace without starting a worker when native setup fails', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'start task', { native: true })
+  const { call } = await started
+  vi.mocked(workers.prepare).mockResolvedValueOnce({ workspace: state.workspaces[0], launchError: 'Setup cancelled' })
+  const result = await call('vide_start', { projectId: 'one', kindId: 'codex', name: 'fix', prompt: 'fix it' })
+  expect(result).toMatchObject({ workspaceId: 'one', launchError: 'Setup cancelled' })
+  expect(service.workerTabs()).toEqual([])
+  expect(workers.start).not.toHaveBeenCalled()
+  expect(run).toHaveBeenCalledOnce()
+  service.stop('one')
+})
+
 it('routes worker questions separately from the coordinator and restores a native thread on follow-up', async () => {
   const started = pendingTurn()
   await service.send('one', 'start task', { native: true, summarize: false })
@@ -281,23 +295,26 @@ it('routes worker questions separately from the coordinator and restores a nativ
   service.stop('one')
   const snapshot = await service.get('one')
   expect(snapshot.jobs[0].status).toBe('waiting')
+  const { agentId } = snapshot.jobs[0]
+  expect(agentId).not.toBe(state.agents[0].id)
+  expect(workers.start).not.toHaveBeenCalled()
   await expect(service.reset('one')).rejects.toThrow('Stop active chat workers')
   const decision = snapshot.approvals[0]
   expect(decision.question?.options?.[0].label).toBe('A')
   await expect(service.decide('one', decision.id, true)).rejects.toThrow()
   await service.decide('one', decision.id, 'B')
   await expect(ask).resolves.toBe('B')
-  service.stop('one', 'one')
+  service.stop('one', agentId)
   await vi.waitFor(async () => expect((await service.get('one')).jobs[0].status).toBe('stopped'))
   const next = pendingTurn()
   await service.send('one', 'continue')
-  const followup = (await next).call('vide_send', { agentId: 'one', prompt: 'finish' })
+  const followup = (await next).call('vide_send', { agentId, prompt: 'finish' })
   const resumed = pendingTurn()
   await followup
   expect((await resumed).threadId).toBe('worker-thread')
-  expect((await service.get('one')).messages.at(-1)).toMatchObject({ workerEvent: 'sent', agentId: 'one' })
+  expect((await service.get('one')).messages.at(-1)).toMatchObject({ workerEvent: 'sent', agentId })
   expect(workers.send).not.toHaveBeenCalled()
-  service.stop('one', 'one')
+  service.stop('one', agentId)
   service.stop('one')
 })
 
@@ -343,10 +360,10 @@ it('does not relaunch interrupted chat workers and exposes progress to All proje
   await fresh.tick()
   expect((await fresh.get('one')).jobs[0].status).toBe('stopped')
   expect((await fresh.get('one')).settings.native).toBe(true)
-  expect(workers.start).toHaveBeenCalledTimes(1)
+  expect(workers.prepare).toHaveBeenCalledTimes(1)
   expect(run).toHaveBeenCalledTimes(3)
   fresh.close()
-  service.stop('one', 'one')
+  service.stop('one', service.workerTabs()[0].agentId)
   service.stop('one')
   service.stop('all')
 })
@@ -626,7 +643,7 @@ it.runIf(process.platform !== 'win32')(
         }
       })
     )
-    vi.mocked(workers.start).mockImplementationOnce(async (_req, _prompt, _owner, chat) => {
+    vi.mocked(workers.start).mockImplementationOnce(async (_req, _prompt, chat) => {
       const run = await prepareScript('setup', dir, 'fix', '/bin/sh', 'desktop', chat)
       await run(dir)
       return { workspace: state.workspaces[0], agent: state.agents[0] }
@@ -665,7 +682,6 @@ it('shows task references and duplicate links before creating the workspace', as
   expect(workers.start).toHaveBeenCalledWith(
     expect.objectContaining({ references: [ref] }),
     req.prompt + '\n\n' + ref.url,
-    undefined,
     expect.objectContaining({ ask: expect.any(Function) })
   )
   service.stop('one')

@@ -1,16 +1,24 @@
 import { randomUUID } from 'crypto'
 import { basename } from 'path'
-import type { Workers } from '../chatTools'
 import type {
-  VideApi,
+  Agent,
   Workspace,
   WorkspaceAdoptRequest,
   WorkspaceCreateRequest,
   WorkspaceDeleteRequest
 } from '../../shared/types'
 import { removeBrowserWorkspace } from '../browser'
+import { broadcast } from '../clients'
 import { getConfig } from '../config'
-import { createWorktree, hasLocalFiles, orphanWorktrees, projectRootOf, removeWorktree, repoRoot } from '../git'
+import {
+  createWorktree,
+  hasLocalFiles,
+  orphanWorktrees,
+  projectRootOf,
+  removeWorktree,
+  repoRoot,
+  requireUnlockedWorktree
+} from '../git'
 import { confirmDiscard, prepareScript, type ScriptChat } from '../lifecycle'
 import { defaultShell } from '../platform'
 import { killPty } from '../pty'
@@ -49,31 +57,24 @@ async function launch(workspace: Workspace, kind: string, client: string, prompt
   }
 }
 
-export function createWorkspace(req: WorkspaceCreateRequest, client: string): ReturnType<VideApi['workspaceCreate']>
+interface WorkspaceResult {
+  workspace: Workspace
+  agent?: Agent
+  launchError?: string
+}
+
+type Launch = { mode: 'terminal'; prompt?: string } | { mode: 'prepare' }
+
 export function createWorkspace(
   req: WorkspaceCreateRequest,
   client: string,
-  prompt: string,
-  owner?: string,
+  launch: Launch = { mode: 'terminal' },
   chat?: ScriptChat
-): ReturnType<Workers['start']>
-export async function createWorkspace(
-  req: WorkspaceCreateRequest,
-  client: string,
-  prompt?: string,
-  owner?: string,
-  chat?: ScriptChat
-): ReturnType<Workers['start']> {
-  return duringCreation(req.projectId, () => prepareWorkspace(req, client, prompt, owner, chat))
+): Promise<WorkspaceResult> {
+  return duringCreation(req.projectId, () => prepareWorkspace(req, client, launch, chat))
 }
 
-async function prepareWorkspace(
-  req: WorkspaceCreateRequest,
-  client: string,
-  prompt?: string,
-  owner?: string,
-  chat?: ScriptChat
-) {
+async function prepareWorkspace(req: WorkspaceCreateRequest, client: string, target: Launch, chat?: ScriptChat) {
   requireProvider(req.kindId)
   const references = parseReferences(req.references)
   const project = projectFor(req.projectId)
@@ -105,9 +106,8 @@ async function prepareWorkspace(
     register(workspace)
     if (setupError || chat?.signal.aborted)
       return { workspace, launchError: setupError || 'Setup cancelled. Workspace kept.' }
-    if (owner)
-      return { workspace, agent: { id: randomUUID(), workspaceId: workspace.id, cwd: wt.path, kindId: req.kindId } }
-    return launch(workspace, req.kindId, client, prompt)
+    if (target.mode === 'prepare') return { workspace }
+    return launch(workspace, req.kindId, client, target.prompt)
   })
 }
 
@@ -206,19 +206,37 @@ export async function deleteWorkspace(req: WorkspaceDeleteRequest, client: strin
     if (busy(workspace.id)) throw new Error('Stop the chat worker before deleting its workspace')
     if (registeredAt(workspace.path) !== workspace) throw new Error('Workspace no longer exists')
     const missing = checkoutMissing(workspace.path)
-    if (!missing) await teardown(workspace.path, client)
+    if (!missing) {
+      await requireUnlockedWorktree(workspace.path)
+      await teardown(workspace.path, client)
+    }
     if (!loadState().workspaces.includes(workspace)) throw new Error('Workspace changed during teardown')
-    for (const agent of loadState().agents.filter((a) => a.workspaceId === workspace.id)) await killPty(agent)
-    const result = missing
-      ? { branchKept: !!workspace.branch }
-      : await removeWorktree({
-          path: workspace.path,
-          branch: workspace.branch,
-          cleanupBase: req.branchAction === 'auto' ? workspace.baseSha : undefined,
-          force: true,
-          deleteBranch: req.branchAction === 'delete'
-        })
-    forget(workspace)
-    return result
+    const stopped = new Set<string>()
+    try {
+      for (const agent of loadState().agents) {
+        if (agent.workspaceId !== workspace.id) continue
+        await killPty(agent)
+        stopped.add(agent.id)
+      }
+      const result = missing
+        ? { branchKept: !!workspace.branch }
+        : await removeWorktree({
+            path: workspace.path,
+            branch: workspace.branch,
+            cleanupBase: req.branchAction === 'auto' ? workspace.baseSha : undefined,
+            force: true,
+            deleteBranch: req.branchAction === 'delete'
+          })
+      forget(workspace)
+      return result
+    } catch (error) {
+      // Failed IPC calls have no success notification. Even the caller needs
+      // the new inventory if some terminals have already stopped.
+      if (stopped.size) {
+        updateState((s) => ({ ...s, agents: s.agents.filter((a) => !stopped.has(a.id)) }))
+        broadcast('state:changed', null)
+      }
+      throw error
+    }
   })
 }

@@ -4,7 +4,8 @@ import { app } from 'electron'
 import { taskLaunch } from './agentCommands'
 import { shellArgv } from './platform'
 import type { AgentKind, SessionAgent } from '../shared/types'
-import { isUUID, resumeCommand, resumeEnv } from './resume'
+import { terminalId } from '../shared/contracts'
+import { resumeCommand, resumeEnv } from './resume'
 import { ensureServer, listSessions, request } from './litemux'
 import { runtimeStateFile, sessionPrefix } from './runtime'
 
@@ -47,7 +48,7 @@ export async function inspectSessions() {
   })
   const prefix = sessionPrefix()
   const owned = sessions.filter((s) => s.name.startsWith(prefix))
-  if (owned.some((s) => !isUUID(s.name.slice(prefix.length)))) {
+  if (owned.some((s) => !terminalId.safeParse(s.name.slice(prefix.length)).success)) {
     throw new Error(
       'Older Vide terminals are still running. Open the previous version, close its terminal tabs, then relaunch this version.'
     )

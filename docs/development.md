@@ -50,7 +50,8 @@ Startup shares one session inventory between cleanup and recovery. Vide reaps
 orphaned sessions only after loading a valid workspace file. If the file is
 missing, Vide starts empty and skips cleanup. Invalid or unreadable files stop
 startup before any sessions are reaped. Preserve the file and repair it or
-restore a valid backup before relaunching.
+restore a valid backup before relaunching. Each saved project needs exactly
+one Main workspace and every saved terminal needs its full UUID.
 
 A litemux exit frame confirms process termination. Losing an attachment
 without an exit frame triggers a session check and reconnect with backoff.
@@ -59,14 +60,18 @@ or an operation that needs to stop a terminal sends a kill request.
 The compact dock waits for the current terminal attachment before enabling
 Send and the keyboard controls. In both layouts, the remote terminal buffers
 physical keystrokes until attachment succeeds. Switching away or losing the
-connection discards pending input. Ctrl applies only to the active compact terminal.
+connection discards pending input. During WebRTC recovery, Vide keeps drafts
+and pending requests, drops keystrokes, and reattaches the visible terminal
+when the connection returns. Ctrl applies only to the active compact terminal.
 When a viewer leaves a disconnected tab, its sidebar returns to the session's
 last known activity.
 
 The main process owns workspace state. `state:load` combines saved terminals
 with the current Chat worker tabs in one snapshot. A worker moving to a
 terminal can disappear from `chat:changed` before the new terminal appears
-in the renderer. Use the complete snapshot for draft cleanup. Compact terminal
+in the renderer. Chat assigns each native worker an ID after workspace setup.
+The same ID follows the worker through a handoff in either direction.
+Use the complete snapshot for draft cleanup. Compact terminal
 and native worker composers share one in-memory draft per agent. Only the
 presence of unsent content is reported to the desktop for quit confirmation.
 
