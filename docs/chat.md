@@ -101,7 +101,9 @@ The desktop holds up to ten queued messages per conversation in memory.
 Approved devices can remove one or send it into the active turn with **Steer**.
 Messages run in order after successful turns. A stop or error pauses the
 queue. Choose **Send now** on a queued message to resume. Quitting the
-desktop app discards the queue, including unsent attachments.
+desktop app discards the queue, including unsent attachments. Removing a
+project stops its Chat and discards that project's drafts and queue. Other
+conversations keep their queues.
 
 ## Track tasks and review results
 

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedState } from '../shared/types'
 import { remoteDiff } from './ipc/git'
 import { configFor } from './ipc/desktop'
-import { readTerminal } from './chatRuntime'
+import { chat, readTerminal } from './chatRuntime'
 import { removeProject } from './services/projects'
 import { wireIpc } from './ipc'
 import { attachTerminal } from './services/terminals'
@@ -48,6 +48,9 @@ vi.mock('./config', () => ({
   saveConfig: vi.fn()
 }))
 vi.mock('./pty', () => ({
+  terminalReadTarget: vi.fn(),
+  describeWorker: vi.fn(),
+  sendWorkerMessage: vi.fn(),
   spawnPty: vi.fn(),
   sessionName: () => 'test-session',
   attachPty: vi.fn(),
@@ -102,6 +105,27 @@ it('keeps projects with a running or waiting worker even without terminals', asy
   expect(() => removeProject(project.id, (id) => id === workspace.id, stop)).toThrow('chat worker')
   expect(mocks.state.projects).toEqual([project])
   expect(stop).not.toHaveBeenCalled()
+})
+
+it('discards queued project messages on removal and clears the quit warning', async () => {
+  const { project } = await invoke('project:add', { path: root })
+  const service = chat()
+  const run = vi
+    .spyOn(service.provider, 'run')
+    .mockImplementation(({ signal }) => new Promise((resolve) => signal.addEventListener('abort', () => resolve())))
+  try {
+    await service.send(project.id, 'first')
+    await service.send(project.id, 'next', {}, [], 'queue')
+    expect(service.shutdownSummary()).toMatchObject({ turns: 1, queued: 1 })
+    await invoke('project:remove', { projectId: project.id })
+    await expect(service.get(project.id)).rejects.toThrow('Project unavailable')
+    expect(run.mock.calls[0][0].signal.aborted).toBe(true)
+    expect(run).toHaveBeenCalledOnce()
+    expect(service.shutdownSummary()).toMatchObject({ turns: 0, queued: 0 })
+    expect(service.pending()).not.toHaveProperty(project.id)
+  } finally {
+    run.mockRestore()
+  }
 })
 
 it('reads terminal snapshots only from the host renderer and cancels outstanding requests', async () => {

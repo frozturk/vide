@@ -132,8 +132,8 @@ export function mayHaveWorker(id: string, projectId: string) {
 export function workspaceBusy(id: string) {
   return service?.busy(id) ?? false
 }
-export function stopProject(scope: string) {
-  service?.stop(scope)
+export function removeProjectChat(scope: string) {
+  service?.removeProject(scope)
 }
 
 export function startChats(): void {

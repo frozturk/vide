@@ -48,6 +48,10 @@ times out after 15 seconds. Vide retries automatically and you can choose
 Try another network or put both devices on the same Wi-Fi. There is no TURN
 or WebSocket fallback.
 
+During a temporary disconnect, the desktop keeps remote drafts and their
+attachments in memory. The same view reconnects when the host returns.
+Revoking access or removing the device closes the view and discards its drafts.
+
 The first verification lasts up to five minutes. Each device remembers the
 other's public key and verifies it on subsequent connections. If a key changes,
 remove the affected device and enroll it again. Clearing browser storage can
@@ -142,7 +146,9 @@ Protocol 7 returns terminal sessions and Chat worker tabs in a single
 `state:load` response. A worker keeps its ID when it switches modes, so
 connected devices can preserve a draft through the switch. Update the
 Worker, browser assets and all desktops together. A protocol mismatch blocks
-the connection. Refresh open browser tabs after the deployment. The upgrade
+the connection. If an open tab detects a different host protocol, it stops
+retrying and offers **Reload Vide**. Reloading discards unsent browser drafts.
+Refresh open browser tabs after the deployment. The upgrade
 keeps device keys and direct-only WebRTC transport.
 
 The Worker serves the web UI for approved viewers at `/i/<id>/` and checks

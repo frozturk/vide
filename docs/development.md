@@ -57,9 +57,9 @@ without an exit frame triggers a session check and reconnect with backoff.
 Closing a view cancels its reconnect attempts. Only explicit terminal closure
 or an operation that needs to stop a terminal sends a kill request.
 The compact dock waits for the current terminal attachment before enabling
-Send and the keyboard controls. The wide remote terminal holds early input
-until that same attachment succeeds. Switching away or losing the connection
-discards the pending input. Ctrl applies only to the active compact terminal.
+Send and the keyboard controls. In both layouts, the remote terminal buffers
+physical keystrokes until attachment succeeds. Switching away or losing the
+connection discards pending input. Ctrl applies only to the active compact terminal.
 When a viewer leaves a disconnected tab, its sidebar returns to the session's
 last known activity.
 

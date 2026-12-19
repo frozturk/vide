@@ -63,6 +63,9 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     guests.delete(id)
     if (guest && !guest.wc.isDestroyed()) guest.wc.close()
   }
+  function retain(ids: ReadonlySet<string>) {
+    for (const id of guests.keys()) if (!ids.has(id)) dispose(id)
+  }
   const select = async (target: Destination) => {
     const id = target.machine
     if (id !== LOCAL && connections.get(id)?.machine.status !== 'online') throw new Error('Machine offline')
@@ -148,6 +151,7 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
   return {
     owner,
     dispose,
+    retain,
     publish,
     send,
     close,

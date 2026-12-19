@@ -39,9 +39,10 @@ export async function addProject(req: ProjectAddRequest) {
   return { project, workspace }
 }
 
-export function removeProject(projectId: string, busy: (id: string) => boolean, stop: () => void) {
+export function removeProject(projectId: string, busy: (id: string) => boolean, removeChat: (id: string) => void) {
   if (creatingWorkspace(projectId)) throw new Error('Wait for workspace creation to finish')
-  const { workspaces, agents } = loadState()
+  const { projects, workspaces, agents } = loadState()
+  if (!projects.some((p) => p.id === projectId)) return
   const owned = workspaces.filter((w) => w.projectId === projectId)
   if (owned.some((w) => w.kind === 'worktree' && !checkoutMissing(w.path)))
     throw new Error('Delete isolated workspaces first')
@@ -58,6 +59,6 @@ export function removeProject(projectId: string, busy: (id: string) => boolean, 
       workspaces: s.workspaces.filter((w) => w.projectId !== projectId)
     }
   })
-  stop()
+  removeChat(projectId)
   for (const workspace of owned) removeBrowserWorkspace(workspace.id)
 }
