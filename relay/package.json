@@ -6,6 +6,7 @@
     "dev": "npm run build && wrangler dev --local-protocol https",
     "deploy": "npm run build && sh -c '. ./.env 2>/dev/null; wrangler deploy ${RELAY_DOMAIN:+--domain \"$RELAY_DOMAIN\"}'",
     "typecheck": "tsc",
+    "pretest": "npm run build",
     "test": "node --experimental-strip-types --test test/groups.mjs"
   },
   "devDependencies": {

@@ -68,9 +68,6 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
   const cfg = getConfig()
   const shellPath = cfg.shell ?? defaultShell()
   await probePath(shellPath)
-  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath, live).catch((error) =>
-    console.error('[vide/resume] Could not reach litemux', error)
-  )
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -97,13 +94,21 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
   })
   win.webContents.on('did-start-loading', () => cancelScripts(DESKTOP))
   const browser = initBrowser(win)
-  await browser.restore()
-  const stopBrowserControl = await startBrowserControl(browser)
+  let stopBrowserControl: (() => void) | undefined
   win.once('closed', () => {
     mainWindow = undefined
-    stopBrowserControl()
+    stopBrowserControl?.()
     browser.stop()
   })
+  await browser.restore()
+  if (win.isDestroyed()) return
+  stopBrowserControl = await startBrowserControl(browser)
+  if (win.isDestroyed()) return stopBrowserControl()
+  // Cold-started agents inherit this profile's browser endpoint at launch.
+  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath, live).catch((error) =>
+    console.error('[vide/resume] Could not reach litemux', error)
+  )
+  if (win.isDestroyed()) return
   configureRemote(wireIpc(win))
   startChats()
   const hasDrafts = startMachines(win, machineOverview)
@@ -190,7 +195,13 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.show()
     mainWindow.focus()
   })
-  void app.whenReady().then(start)
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error) => {
+      dialog.showErrorBox('Vide could not start', String(error))
+      app.quit()
+    })
   app.on('will-quit', () => {
     stopRelay()
     prepareToQuit()

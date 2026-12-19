@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Agent } from '../../shared/types'
-import { applyAgentState, selectAgent } from './actions'
+import { applyAgentState, selectAgent, updateScriptPrompt } from './actions'
 import { installMachines, reportView } from './machineViews'
 import type { Machine } from '../../shared/machines'
 import { useStore } from './store'
@@ -139,15 +139,25 @@ it('pauses input on a recovering desktop link until the selected terminal reatta
   selectAgent('one', 'click')
   await attach()
   const term = terminals.get('one')!.term
+  const card = { id: 'setup', title: 'Run setup?', text: 'setup', script: 'approve' as const }
+  updateScriptPrompt({ id: card.id, card })
   link('reconnecting')
   term.input('offline')
   expect(useStore.getState().terminalView).toBeNull()
+  expect(useStore.getState().scriptPrompts).toEqual([card])
   link('direct')
   expect(refresh).toHaveBeenCalledOnce()
+  expect(useStore.getState().scriptPrompts).toEqual([card])
   term.input('new')
   expect(writes).not.toHaveBeenCalled()
   await attach()
   expect(writes.mock.calls).toEqual([['one', 'new']])
+  updateScriptPrompt({ id: card.id })
+  expect(useStore.getState().scriptPrompts).toEqual([])
+  updateScriptPrompt({ id: card.id, card })
+  link('reconnecting')
+  update([])
+  expect(useStore.getState().scriptPrompts).toEqual([])
 })
 
 it('scopes Ctrl to one live compact terminal', async () => {

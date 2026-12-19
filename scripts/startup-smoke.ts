@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -16,11 +16,13 @@ async function smoke() {
   const id = randomUUID()
   const current = 'vide-' + id
   const old = 'vide-shell-test-' + id.slice(0, 8)
+  const cold = randomUUID()
+  const shell = join(root, 'test-shell')
   const run = (mode: string) => {
     const result = spawnSync(require('electron'), [__filename, '--user-data-dir=' + root], {
       env: {
         HOME: root,
-        SHELL: '/bin/sh',
+        SHELL: mode === 'resume' ? shell : '/bin/sh',
         PATH: '/usr/bin:/bin',
         VIDE_TEST_PROFILE: root,
         VIDE_TEST_MODE: mode,
@@ -77,11 +79,33 @@ async function smoke() {
       assert.equal(sessions.length, 1)
       assert.equal(sessions[0].pid, before.find((s) => s.name === current)!.pid)
     }
+    const saved = JSON.parse(original)
+    saved.agents.push({ id: cold, workspaceId: 'w', kindId: 'codex', cwd: root, createdAt: 2 })
+    writeFileSync(state, JSON.stringify(saved))
+    writeFileSync(info + '.' + cold + '.resume', randomUUID())
+    writeFileSync(
+      shell,
+      `#!/bin/sh
+case "$2" in
+  "codex --no-daemon resume "*)
+    test -f "$VIDE_BROWSER_INFO" && printf %s "$VIDE_BROWSER_INFO" > resumed-profile
+    exec /bin/cat ;;
+  *) exec /bin/sh "$@" ;;
+esac
+`,
+      { mode: 0o755 }
+    )
+    run('resume')
+    const profile = join(root, 'browser-control.json')
+    assert.equal(readFileSync(join(root, 'resumed-profile'), 'utf8'), profile)
+    assert.ok(!existsSync(profile))
+    mkdirSync(profile)
+    run('control-failure')
     console.log(
-      'Verified upgrade and invalid-state guards, missing checkout refusal, terminal reattachment, silent quit and one draft warning'
+      'Verified upgrade and invalid-state guards, missing checkout refusal, reattachment, quit warnings, cold resume and browser startup failure'
     )
   } finally {
-    for (const name of [old, current]) await request(info, { op: 'kill', name }).catch(() => {})
+    for (const name of [old, current, 'vide-' + cold]) await request(info, { op: 'kill', name }).catch(() => {})
     rmSync(root, { recursive: true, force: true })
   }
 }
@@ -95,6 +119,10 @@ function launch() {
   app.getAppPath = () => process.cwd()
   const done = () => writeFileSync(join(root, mode), 'ok')
   dialog.showErrorBox = (_title, message) => {
+    if (mode === 'control-failure') {
+      assert.match(message, /browser-control\.json/)
+      return done()
+    }
     assert.ok(mode === 'blocked' || mode === 'invalid', message)
     assert.match(message, mode === 'blocked' ? /Older Vide terminals/ : /Invalid or unsupported workspace state/)
     done()
@@ -118,7 +146,16 @@ function launch() {
         run("window.vide.terminalSpawn({workspaceId:'missing',kindId:'shell'})"),
         /Workspace directory/
       )
-      assert.equal(await run('window.vide.stateLoad().then(s=>s.agents.length)'), 1)
+      assert.equal(await run('window.vide.stateLoad().then(s=>s.agents.length)'), mode === 'resume' ? 2 : 1)
+      if (mode === 'silent') {
+        const initial = await run('window.vide.configGet()')
+        const save = (edit: unknown) =>
+          run(`window.vide.configSave(${JSON.stringify(edit)}, ${JSON.stringify(initial)})`)
+        const updated = await save({ ...initial, hideClaudeInputBox: true })
+        assert.equal(updated.hideClaudeInputBox, true)
+        await assert.rejects(save(initial), /changed elsewhere/)
+        assert.equal(await run('window.vide.configReload().then(s => s.hideClaudeInputBox)'), true)
+      }
       if (mode === 'draft') await run('window.machines.drafts(true)')
       win.once('closed', () => {
         assert.equal(warnings, mode === 'draft' ? 1 : 0)

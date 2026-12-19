@@ -14,8 +14,8 @@ keep running if the Worker goes offline.
 3. Check the address in the browser that opens. Enter the eight-character code shown in Vide and the enrollment key. Each code works once and expires after five minutes or five incorrect attempts.
 4. Return to Vide. When the status reads **Connected**, other devices in the network appear in Settings. Access starts off for every device.
 
-**Protocol 4** requires matching Worker, web and desktop builds. The terminal
-and workspace commands changed. Existing device keys and pairings remain valid.
+Use matching Worker, web and desktop builds. See [protocol compatibility](#protocol-compatibility)
+before upgrading. Existing device keys and pairings remain valid.
 
 ## Connect another desktop
 
@@ -142,9 +142,10 @@ membership and live signaling connections. Session traffic bypasses both objects
 
 ### Protocol compatibility
 
-Protocol 7 returns terminal sessions and Chat worker tabs in a single
-`state:load` response. A worker keeps its ID when it switches modes, so
-connected devices can preserve a draft through the switch. Update the
+Protocol 8 includes the original settings in save requests so the host can reject
+stale edits. The host resolves which checkout to use for a new agent. A worker
+keeps its ID when it switches modes, so connected devices can preserve a draft
+through the switch. Update the
 Worker, browser assets and all desktops together. A protocol mismatch blocks
 the connection. If an open tab detects a different host protocol, it stops
 retrying and offers **Reload Vide**. Reloading discards unsent browser drafts.

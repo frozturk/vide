@@ -104,7 +104,9 @@ replies, workspace deletion dialogs and access revocation.
 The test uses the built sandbox preload, real WebRTC and the configured STUN
 server. Signaling runs on localhost with temporary identities and sample data.
 
-Run `npm test` in `relay/` to exercise local signaling and revocation with Miniflare.
+Install dependencies with `npm ci` in both the root and `relay/`. Run `npm test`
+in `relay/` to build the viewer and exercise asset compatibility, local signaling,
+reconnection and revocation with Miniflare.
 
 ## Releases
 

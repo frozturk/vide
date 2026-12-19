@@ -15,6 +15,8 @@ import { attachTerminal } from './services/terminals'
 import { attachPty, canResume, killPty, spawnPty } from './pty'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { cancelScripts } from './lifecycle'
+import * as browser from './browser'
+import * as config from './config'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
@@ -221,6 +223,89 @@ describe('folder projects', () => {
     git('config', 'user.name', 'Vide Test')
     git('commit', '--allow-empty', '-m', 'base')
   }
+
+  it('resolves linked checkout paths on the host for both Git discovery and terminal launch', async () => {
+    initRepository()
+    const { project } = await invoke('project:add', { path: root })
+    const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'task' })
+    const sub = join(workspace.path, 'sub')
+    mkdirSync(sub)
+    vi.stubEnv(process.platform === 'win32' ? 'USERPROFILE' : 'HOME', root)
+    try {
+      for (const path of [workspace.path + '/', sub, '~/.vide/worktrees/task']) {
+        expect(await invoke('git:repoRoot', { cwd: path })).toBe(workspace.path)
+        expect((await invoke('git:worktreeBranches', { cwd: path })).length).toBeGreaterThan(0)
+        const added = await invoke('project:add', { path })
+        expect(added.workspace.id).toBe(workspace.id)
+        const agent = await invoke('terminal:spawn', { kindId: 'shell', workspaceId: added.workspace.id })
+        expect(agent.cwd).toBe(workspace.path)
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    git('worktree', 'add', '-b', 'vide/other', join(root, 'other'))
+    await expect(invoke('project:add', { path: join(root, 'other') })).rejects.toThrow('adopt')
+    const parent = await invoke('project:add', { path: join(root, 'other'), projectOnly: true })
+    expect(parent.project.id).toBe(project.id)
+    expect(mocks.state.projects).toHaveLength(1)
+  })
+
+  it('does not open Main if a registered checkout loses its Git marker', async () => {
+    initRepository()
+    const { project } = await invoke('project:add', { path: root })
+    const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'task' })
+    rmSync(join(workspace.path, '.git'))
+    const path = join(workspace.path, 'sub')
+    mkdirSync(path)
+    await expect(invoke('project:add', { path })).rejects.toThrow('checkout')
+  })
+
+  it('keeps a separate Git directory out of the selected project and its worktrees', async () => {
+    const path = join(root, 'project')
+    git('init', '-b', 'main', '--separate-git-dir=metadata', path)
+    git(
+      '-C',
+      path,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'base'
+    )
+    const { project, workspace } = await invoke('project:add', { path })
+    expect(workspace.path).toBe(path)
+    const task = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'task' })
+    expect(task.workspace.path).toBe(join(path, '.vide', 'worktrees', 'task'))
+    expect((await invoke('project:add', { path: task.workspace.path })).workspace.id).toBe(task.workspace.id)
+  })
+
+  it('keeps browser-only workspaces out of orphan listings and rejects stale orphan actions', async () => {
+    initRepository()
+    const { project } = await invoke('project:add', { path: root })
+    const { workspace, agent } = await invoke('workspace:create', {
+      projectId: project.id,
+      kindId: 'shell',
+      name: 'task'
+    })
+    await invoke('terminal:kill', { agentId: agent.id })
+    const list = () => invoke('git:orphanWorktrees', { cwd: root })
+    expect(await list()).toHaveLength(1)
+    const tabs = vi.spyOn(browser, 'hasBrowserTabs').mockImplementation((id) => id === workspace.id)
+    try {
+      expect(await list()).toEqual([])
+      await expect(invoke('git:deleteOrphan', { path: workspace.path })).rejects.toThrow('managed')
+      await expect(
+        invoke('workspace:adopt', { projectId: project.id, kindId: 'shell', path: workspace.path })
+      ).rejects.toThrow('managed')
+      await invoke('workspace:delete', { workspaceId: workspace.id, branchAction: 'keep' })
+      expect(existsSync(workspace.path)).toBe(false)
+    } finally {
+      tabs.mockRestore()
+    }
+  })
 
   it('prepares and registers a worker checkout without launching a terminal', async () => {
     initRepository()
@@ -504,6 +589,33 @@ describe('folder projects', () => {
     await expect(invoke('project:add', { path: join(root, 'missing') })).rejects.toThrow()
     expect(mocks.state.projects).toHaveLength(0)
   })
+})
+
+it('publishes reloads and refuses to overwrite a newer config from an open Settings form', async () => {
+  const api = wireIpc({} as BrowserWindow)
+  const first = { agentKinds: [], shell: '/bin/sh', relayUrl: 'https://relay.example' }
+  const changed = { ...first, shell: '/bin/zsh' }
+  const current = vi.spyOn(config, 'getConfig').mockReturnValue(first)
+  const notify = vi.fn()
+  registerClient('viewer', notify)
+  try {
+    const expected = await api.invoke('config:get', undefined, 'viewer')
+    vi.mocked(config.reloadConfig).mockImplementationOnce(() => {
+      current.mockReturnValue(changed)
+      return changed
+    })
+    await invoke('config:reload', undefined)
+    expect(notify).toHaveBeenCalledExactlyOnceWith('config:changed', null)
+    const edit = { agentKinds: [], shell: '/bin/bash' }
+    await expect(api.invoke('config:save', { config: edit, expected }, 'viewer')).rejects.toThrow('changed elsewhere')
+    expect(config.saveConfig).not.toHaveBeenCalled()
+    const latest = await api.invoke('config:get', undefined, 'viewer')
+    await api.invoke('config:save', { config: edit, expected: JSON.parse(JSON.stringify(latest)) }, 'viewer')
+    expect(config.saveConfig).toHaveBeenCalledExactlyOnceWith({ ...edit, relayUrl: first.relayUrl })
+  } finally {
+    current.mockRestore()
+    unregisterClient('viewer')
+  }
 })
 
 it('limits enrollment settings to the desktop', () => {

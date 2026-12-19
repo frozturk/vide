@@ -32,7 +32,7 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     onBrowserShortcut: (cb) => on('browser:shortcut', cb),
     configGet: () => invoke('config:get'),
     configReload: () => invoke('config:reload'),
-    configSave: (config) => invoke('config:save', config),
+    configSave: (config, expected) => invoke('config:save', { config, expected }),
     configOpen: () => invoke('config:open'),
     stateLoad: () => invoke('state:load'),
     projectAdd: (req) => invoke('project:add', req),

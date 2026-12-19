@@ -149,6 +149,12 @@ If Codex status is missing or updates the wrong tab, check the following.
 previous version. If any are still running, the new version stops startup and
 leaves those processes running. Reopen the previous version to close them.
 
+Before opening a new terminal, check **Settings → Agent Providers**. Remove
+the old `{prompt}` placeholder from saved commands. Chat delegation and
+recovery require exactly `claude` or `codex --no-daemon` for the corresponding
+built-in provider. **Restore Defaults** replaces all custom providers, so
+edit individual commands to keep your customizations.
+
 **After quitting Vide**, [litemux](https://github.com/frozturk/litemux) keeps
 your processes running in the background. Vide reattaches to open tabs with
 their scrollback on the next launch. Explicitly closing a tab excludes it from

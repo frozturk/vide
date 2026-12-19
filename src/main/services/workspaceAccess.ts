@@ -1,5 +1,5 @@
 import { lstatSync } from 'fs'
-import { resolve } from 'path'
+import { resolve, sep } from 'path'
 
 // Reserve a checkout across awaits (including lifecycle approvals). Other
 // workspaces remain available, and no store transaction spans an await.
@@ -12,6 +12,10 @@ function key(path: string) {
 
 export function samePath(a: string, b: string): boolean {
   return key(a) === key(b)
+}
+
+export function withinCheckout(path: string, checkout: string): boolean {
+  return samePath(path, checkout) || key(path).startsWith(key(checkout) + sep)
 }
 
 // A missing checkout leaves only the inventory record. Propagate permission

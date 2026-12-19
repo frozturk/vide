@@ -116,11 +116,17 @@ export async function startBrowserControl(browser: BrowserManager): Promise<() =
     server.once('error', reject)
     server.listen(0, '127.0.0.1', resolve)
   })
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('Browser control failed to start')
-  endpoint = `http://127.0.0.1:${address.port}`
   const infoPath = join(app.getPath('userData'), runtimeStateFile('browser-control'))
-  writeFileSync(infoPath, JSON.stringify({ endpoint, token, pid: process.pid }), { mode: 0o600 })
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Browser control failed to start')
+    endpoint = `http://127.0.0.1:${address.port}`
+    writeFileSync(infoPath, JSON.stringify({ endpoint, token, pid: process.pid }), { mode: 0o600 })
+  } catch (error) {
+    wss.close()
+    server.close()
+    throw error
+  }
   process.env.VIDE_BROWSER_INFO = infoPath
   return () => {
     for (const ws of wss.clients) ws.close(1001, 'Vide is quitting')

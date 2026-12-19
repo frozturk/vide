@@ -46,6 +46,13 @@ it('stops reconnecting and requests a reload when an open tab uses the wrong pro
   expect(sockets).toHaveLength(1)
 })
 
+it('keeps the viewer mounted while a replacement host restores its grants', async () => {
+  const { sockets } = connect(Promise.resolve(new Response(null, { status: 503 })))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(location.replace).not.toHaveBeenCalled()
+  expect(sockets).toHaveLength(2)
+})
+
 it('retries transient failures on a compatible host', async () => {
   const { sockets } = connect(Promise.resolve(version(PROTOCOL)))
   await vi.advanceTimersByTimeAsync(1000)

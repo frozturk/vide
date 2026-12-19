@@ -1,4 +1,4 @@
-import type { WorkerTab } from '../../shared/chat'
+import type { ChatApproval, WorkerTab } from '../../shared/chat'
 import { reconcileDrafts, agentDrafts } from './drafts'
 import { runtime } from './runtime'
 import type { Agent, AgentStatus, SessionAgent, SpawnRequest } from '../../shared/types'
@@ -62,6 +62,12 @@ export function panelKeyboardRelease(): void {
   kbTimer = setTimeout(() => {
     if (useStore.getState().panel === 'keyboard') useStore.setState({ panel: 'closed' })
   }, 80)
+}
+
+export function updateScriptPrompt({ id, card }: { id: string; card?: ChatApproval }): void {
+  useStore.setState(({ scriptPrompts }) => ({
+    scriptPrompts: card ? [...scriptPrompts, card] : scriptPrompts.filter((item) => item.id !== id)
+  }))
 }
 
 export function openChat(scope = 'all'): void {
@@ -248,15 +254,11 @@ export async function spawnInDir(cwd: string, kindId?: string): Promise<void> {
   const s = useStore.getState()
   const id = kindId ?? s.config?.agentKinds[0]?.id
   if (!id) return useStore.setState({ dialog: { kind: 'settings' } })
-  const added = await window.vide.projectAdd({ path: cwd })
-  const state = useStore.getState()
-  if (!state.projects.some((p) => p.id === added.project.id)) {
-    useStore.setState({
-      projects: [...state.projects, added.project],
-      workspaces: [...state.workspaces, added.workspace]
-    })
+  try {
+    await spawnFromDialog(id, cwd)
+  } catch (error) {
+    alert(error instanceof Error ? error.message : String(error))
   }
-  await spawnAgent({ kindId: id, workspaceId: added.workspace.id })
 }
 
 export function showInterrupted(agentId: string): void {
@@ -456,11 +458,13 @@ export async function spawnFromDialog(
   adoptPath?: string,
   baseBranch?: string
 ): Promise<void> {
-  const added = await window.vide.projectAdd({ path: cwd })
-  let s = useStore.getState()
-  if (!s.projects.some((p) => p.id === added.project.id)) {
-    useStore.setState({ projects: [...s.projects, added.project], workspaces: [...s.workspaces, added.workspace] })
-    s = useStore.getState()
+  const added = await window.vide.projectAdd({ path: cwd, projectOnly: !!(adoptPath || worktreeName?.trim()) })
+  const s = useStore.getState()
+  if (!s.workspaces.some((w) => w.id === added.workspace.id)) {
+    useStore.setState({
+      projects: s.projects.some((p) => p.id === added.project.id) ? s.projects : [...s.projects, added.project],
+      workspaces: [...s.workspaces, added.workspace]
+    })
   }
   if (adoptPath) {
     const error = await adoptWorkspace(added.project.id, adoptPath, kindId)
@@ -469,8 +473,7 @@ export async function spawnFromDialog(
     const error = await createWorkspace(added.project.id, worktreeName.trim(), kindId, baseBranch)
     if (error) alert(`Workspace created, but the agent failed to launch: ${error}`)
   } else {
-    const workspace = s.workspaces.find((w) => w.path === cwd) ?? added.workspace
-    await spawnAgent({ kindId, workspaceId: workspace.id })
+    await spawnAgent({ kindId, workspaceId: added.workspace.id })
   }
 }
 

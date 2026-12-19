@@ -664,6 +664,9 @@ export function getBrowser(): BrowserManager {
   if (!manager) throw new Error('Desktop browser is not available')
   return manager
 }
+export function hasBrowserTabs(id: string): boolean {
+  return manager?.workspaceIds().includes(id) ?? false
+}
 export function removeBrowserWorkspace(id: string): void {
   manager?.removeWorkspace(id)
 }

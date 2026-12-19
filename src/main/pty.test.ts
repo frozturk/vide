@@ -38,6 +38,7 @@ vi.mock('./litemux', () => ({
 
 const {
   attachPty,
+  describeWorker,
   killPty,
   detachAll,
   detachClient,
@@ -134,6 +135,16 @@ it('preserves Codex waiting status across polling, reattachment and menu keys', 
     viewer.mockClear()
     syncPtyMetadata('web-phone')
     expect(viewer).toHaveBeenCalledWith('pty:reply', { agentId: 'question', text: 'Done', at: 123 })
+
+    session.reply = '```ts\nconst two = 2\n```'
+    session.replyAt = 456
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(describeWorker({ id: 'question', kindId: 'codex', workspaceId: 'main', cwd: '/tmp' })).toMatchObject({
+      state: 'idle',
+      reply: '',
+      replyAt: 456
+    })
+    expect(viewer).toHaveBeenCalledWith('pty:reply', { agentId: 'question', text: '', at: 456 })
 
     viewPty('web-phone', 'question')
     await attachPty('web-phone', 'question', 'codex')

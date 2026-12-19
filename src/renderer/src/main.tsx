@@ -79,7 +79,7 @@ function initialSnapshot(): ReturnType<typeof loadSnapshot> {
       },
       () => {
         generation++
-        useStore.setState({ connection: 'reconnecting' })
+        useStore.setState({ connection: 'reconnecting', scriptPrompts: [] })
       }
     )
   })
@@ -120,6 +120,7 @@ async function bootstrap(): Promise<void> {
     workerTabs: persisted.workerTabs
   })
 
+  window.vide.onScriptPrompt(actions.updateScriptPrompt)
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
   window.vide.onTerminalSnapshot?.(async (agentId) => {
     const term = terminals.get(agentId)?.term

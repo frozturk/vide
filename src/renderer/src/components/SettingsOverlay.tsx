@@ -2,7 +2,7 @@ import { defaultProviders } from '../../../shared/providers'
 import { config as schema } from '../../../shared/contracts'
 import { closeDialog } from '../actions'
 import { runtime } from '../runtime'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PairDevice } from './PairDevice'
 import { useStore } from '../store'
 import type { AgentKind, Config, WebInfo } from '../../../shared/types'
@@ -17,6 +17,7 @@ function SettingsInner(): React.JSX.Element {
   const config = useStore((s) => s.config)
   const remoteName = useStore((s) => s.machines.find((m) => m.id !== 'local' && m.id === runtime.machine)?.name)
   const [draft, setDraft] = useState<Config | null>(config)
+  const baseline = useRef(config)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [saved, setSaved] = useState(false)
@@ -24,7 +25,7 @@ function SettingsInner(): React.JSX.Element {
   const close = closeDialog
 
   async function save(): Promise<void> {
-    if (!draft) return
+    if (!draft || !baseline.current || busy) return
     const result = schema.safeParse(draft)
     if (!result.success) {
       setFailure(result.error.issues[0].message)
@@ -33,7 +34,8 @@ function SettingsInner(): React.JSX.Element {
     setBusy(true)
     setFailure('')
     try {
-      const updated = await window.vide.configSave(result.data)
+      const updated = await window.vide.configSave(result.data, baseline.current)
+      baseline.current = updated
       useStore.setState({ config: updated })
       setDraft(updated)
       setSaved(true)
@@ -47,6 +49,7 @@ function SettingsInner(): React.JSX.Element {
 
   function setField<K extends keyof Config>(key: K, value: Config[K]): void {
     if (!draft) return
+    setSaved(false)
     setDraft({ ...draft, [key]: value })
   }
 
@@ -76,7 +79,7 @@ function SettingsInner(): React.JSX.Element {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <fieldset disabled={busy} className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="mb-6">
             <div className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">General</div>
             <div className="flex flex-col gap-4">
@@ -95,7 +98,7 @@ function SettingsInner(): React.JSX.Element {
           {runtime.canManageDevices && <RemoteAccess />}
 
           <AgentProviders kinds={draft.agentKinds} change={(kinds) => setField('agentKinds', kinds)} />
-        </div>
+        </fieldset>
 
         <div className="flex items-center justify-between border-t border-zinc-800 px-6 py-4">
           <span className="text-xs text-zinc-600">

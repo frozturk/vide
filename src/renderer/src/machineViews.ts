@@ -72,7 +72,13 @@ export function installMachines(refreshRemote: () => void): void {
     }
     const online = machineReady(machine)
     const reconnected = online && s.connection !== 'online'
-    useStore.setState({ machines, connection: online ? 'online' : 'reconnecting' })
+    // ICE recovery keeps the host client alive. Only losing the client
+    // cancels its manual script requests.
+    useStore.setState({
+      machines,
+      connection: online ? 'online' : 'reconnecting',
+      scriptPrompts: machine?.status === 'online' ? s.scriptPrompts : []
+    })
     if (reconnected) refreshRemote()
   }
   let received = false

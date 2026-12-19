@@ -14,6 +14,7 @@ import type { DiffResult } from '../../shared/types'
 import { DESKTOP } from '../clients'
 import { checkoutMissing, samePath } from '../services/workspaceAccess'
 import { loadState } from '../state'
+import { projectPath } from '../services/projects'
 
 // Leave room in the shared channel for terminal traffic. Count escaped UTF-8
 // bytes and only omit whole files so the remaining patches are still valid.
@@ -44,9 +45,9 @@ export function gitHandlers() {
     'diff:statusHash': (p) => statusHash(p.cwd),
     'git:log': (p) => gitLog(p.cwd, p.skip),
     'git:summary': (p) => gitSummary(p.cwd),
-    'git:repoRoot': (p) => repoRoot(p.cwd),
+    'git:repoRoot': (p) => repoRoot(projectPath(p.cwd)),
     'git:branches': (p) => listBranches(p.cwd),
-    'git:worktreeBranches': (p) => listWorktreeBranches(p.cwd),
+    'git:worktreeBranches': (p) => listWorktreeBranches(projectPath(p.cwd)),
     'git:checkout': (p) => checkoutBranch(p.cwd, p.branch),
     'git:worktreeStatus': async (p) => {
       const workspace = loadState().workspaces.find((w) => w.id === p.workspaceId)
