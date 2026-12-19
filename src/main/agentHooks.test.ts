@@ -1,9 +1,17 @@
 import { execFileSync } from 'child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
-import { CODEX_EVENTS, hookEntry, mergeHooks, parseState, replyText, stateAfterInput } from './agentHooks'
+import {
+  CODEX_EVENTS,
+  hookEntry,
+  installAgentHooks,
+  mergeHooks,
+  parseState,
+  replyText,
+  stateAfterInput
+} from './agentHooks'
 
 const events = [
   { event: 'Stop', value: 'idle' as const },
@@ -11,6 +19,31 @@ const events = [
 ]
 
 describe('agent hooks', () => {
+  it.skipIf(process.platform === 'win32')(
+    'installs hooks through linked user settings without replacing the links',
+    () => {
+      const home = mkdtempSync(join(tmpdir(), 'vide-linked-hooks-'))
+      try {
+        const files = ['.claude/settings.json', '.codex/hooks.json']
+        for (const file of files) {
+          const [dir, name] = file.split('/')
+          mkdirSync(join(home, dir))
+          writeFileSync(join(home, name), '{"custom":true}')
+          symlinkSync('../' + name, join(home, file))
+        }
+        installAgentHooks('/bin/litemux', '/bin/vide-session-hook', home)
+        for (const file of files) {
+          expect(lstatSync(join(home, file)).isSymbolicLink()).toBe(true)
+          const saved = JSON.parse(readFileSync(join(home, file), 'utf8'))
+          expect(saved.custom).toBe(true)
+          expect(saved.hooks.Stop).toHaveLength(1)
+        }
+      } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    }
+  )
+
   it('replaces the old Codex idle hook without resetting a turn during compaction', () => {
     const old = mergeHooks({}, [{ event: 'SessionStart', value: 'idle' }], '/old/litemux', 'codex')
     const updated = mergeHooks(old, CODEX_EVENTS, '/bin/litemux', 'codex')

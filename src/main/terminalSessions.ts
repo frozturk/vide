@@ -3,7 +3,8 @@ import { isAbsolute, join } from 'path'
 import { app } from 'electron'
 import { taskLaunch } from './agentCommands'
 import { shellArgv } from './platform'
-import type { AgentKind, SessionAgent } from '../shared/types'
+import type { AgentKind, PersistedState } from '../shared/types'
+import { requireAgentCheckout } from './services/workspaceAccess'
 import { terminalId } from '../shared/contracts'
 import { resumeCommand, resumeEnv } from './resume'
 import { ensureServer, listSessions, request } from './litemux'
@@ -93,23 +94,32 @@ export function canResume(agentId: string, kind: AgentKind): boolean {
 // Run once before clients connect. Renderer reloads and web reconnects must
 // only attach, never spawn a second copy of an agent.
 export async function resumeConversations(
-  saved: SessionAgent[],
+  saved: PersistedState,
   kinds: AgentKind[],
   shell: string,
   inventory?: ReadonlySet<string>
 ): Promise<void> {
   const live = inventory ?? (await inspectSessions())
-  const pending = saved.flatMap((agent) => {
+  const pending = saved.agents.flatMap((agent) => {
     if (live.has(sessionName(agent.id))) return []
     const kind = kinds.find((k) => k.id === agent.kindId)
     if (!kind) return []
     const command = resumeCommand(litemuxInfo(), agent.id, kind)
     return command && availableDirectory(agent.cwd) ? [{ agent, kind, command }] : []
   })
-  if (!pending.length) return
-  await ensureServer(nativeBinary('litemux'), litemuxInfo())
+  let started = false
   for (const { agent, kind, command } of pending) {
     const name = sessionName(agent.id)
+    try {
+      await requireAgentCheckout(saved, agent)
+    } catch (error) {
+      console.error('[vide/resume] Invalid checkout', name, error)
+      continue
+    }
+    if (!started) {
+      await ensureServer(nativeBinary('litemux'), litemuxInfo())
+      started = true
+    }
     try {
       await launch(name, agent.cwd, shell, command, resumeEnv(litemuxInfo(), agent.id, kind.id, kind.command))
     } catch (error) {

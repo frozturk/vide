@@ -23,7 +23,7 @@ download failed during installation, retry with `node node_modules/electron/inst
 | `npm run format` | Format TypeScript, JavaScript and CSS across the app, scripts and Worker |
 | `npm run format:check` | Check formatting with the same Prettier rules as CI |
 | `npm test` | Run the Vitest suite |
-| `npm run test:startup` | On macOS, build Vide and check the upgrade guard, real terminal recovery and quit prompts in a temporary profile |
+| `npm run test:startup` | On macOS, build Vide and check startup, terminal recovery and reload, Settings conflicts and quit prompts in a temporary profile |
 | `npm run test:rtc` | Build Vide and exercise desktop and browser WebRTC connections |
 | `npm run build` then `npm start` | Preview the compiled app |
 | `npm run package` | Package for the current platform in `dist/` |

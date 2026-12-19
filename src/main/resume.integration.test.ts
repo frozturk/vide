@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { expect, it, vi } from 'vitest'
+import type { PersistedState } from '../shared/types'
 import { listSessions, request } from './litemux'
 import {
   attachPty,
@@ -64,6 +65,12 @@ it.runIf(available)(
     const log = join(dir, 'launches')
     const kind = { id: 'codex', name: 'Codex', command: 'codex --no-daemon', color: '' }
     const tabs = [randomUUID(), randomUUID()].map((id) => ({ id, kindId: 'codex', cwd: dir, workspaceId: 'w' }))
+    const saved: PersistedState = {
+      version: 2,
+      projects: [{ id: 'p', name: 'Test', rootPath: dir, createdAt: 0 }],
+      workspaces: [{ id: 'w', projectId: 'p', name: 'Main', path: dir, kind: 'main', createdAt: 0 }],
+      agents: tabs
+    }
     const ids = tabs.map(() => randomUUID())
     const names = tabs.map((tab) => sessionName(tab.id))
     const wait = { timeout: 5000 }
@@ -94,13 +101,30 @@ exec /bin/cat
       await vi.waitFor(() => expect(tabs.map((tab) => conversationId(info, tab.id))).toEqual(ids), wait)
       detachAll()
       const before = await listSessions(info)
-      await resumeConversations(tabs, [kind], shell)
+      await resumeConversations(saved, [kind], shell)
       expect(await listSessions(info)).toEqual(before)
       await stop()
-      await resumeConversations([{ ...tabs[0], cwd: join(dir, 'missing') }], [kind], shell)
+      await resumeConversations({ ...saved, agents: [{ ...tabs[0], cwd: join(dir, 'missing') }] }, [kind], shell)
       expect(existsSync(info)).toBe(false)
       expect(conversationId(info, tabs[0].id)).toBe(ids[0])
-      await resumeConversations(tabs, [kind], shell)
+      execFileSync('git', ['init', '-q', dir])
+      const damaged = join(dir, '.vide', 'worktrees', 'task')
+      mkdirSync(damaged, { recursive: true })
+      await resumeConversations(
+        {
+          ...saved,
+          workspaces: [
+            ...saved.workspaces,
+            { id: 'task', projectId: 'p', kind: 'worktree', path: damaged, name: 'Task', createdAt: 0 }
+          ],
+          agents: [{ ...tabs[0], cwd: damaged, workspaceId: 'task' }]
+        },
+        [kind],
+        shell
+      )
+      expect(existsSync(info)).toBe(false)
+      expect(conversationId(info, tabs[0].id)).toBe(ids[0])
+      await resumeConversations(saved, [kind], shell)
       await vi.waitFor(() => {
         const launches = readFileSync(log, 'utf8').trim().split('\n')
         expect(launches).toHaveLength(4)

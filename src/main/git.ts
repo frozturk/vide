@@ -20,6 +20,15 @@ const MAX_FILE_SIZE = 1024 * 1024
 const MAX_COMMITS = 10
 const CONTEXT = 3
 const FULL_CONTEXT = 100000
+// The patch parser needs stable headers even with diff.noprefix or diff.mnemonicPrefix.
+const patchOptions = [
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+  '--submodule=short',
+  '--no-color',
+  '--find-renames',
+  '--no-ext-diff'
+]
 
 async function git(cwd: string, args: string[]): Promise<string> {
   const { stdout } = await exec('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 })
@@ -32,6 +41,14 @@ export async function repoRoot(cwd: string): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+// Folder selection can walk up to a parent repository. Workspace reads must
+// stay at the selected checkout, including when a nested .git file is lost.
+async function checkoutRoot(cwd: string): Promise<string | null> {
+  const out = await git(cwd, ['rev-parse', '--show-prefix', '--show-toplevel']).catch(() => null)
+  if (!out?.startsWith('\n')) return null
+  return resolve(out.slice(1).replace(/\r?\n$/, ''))
 }
 
 export async function mainRepoRoot(cwd: string): Promise<string> {
@@ -148,7 +165,7 @@ export async function createWorktree(
     : suffix
   if (!requested) throw new Error('Workspace name must contain a letter or number')
   await ensureGitignore(root, '.vide/worktrees/')
-  await git(root, ['worktree', 'prune']).catch(() => '')
+  const registered = new Set((await listWorktrees(root)).map((w) => w.path))
   let slug = requested
   let branch = ''
   let path = ''
@@ -157,7 +174,7 @@ export async function createWorktree(
     slug = n === 1 ? requested : `${requested}-${n}`
     branch = `vide/${slug}`
     path = join(root, '.vide', 'worktrees', slug)
-    if (reserved(path)) continue
+    if (registered.has(path) || reserved(path)) continue
     await mkdir(dirname(path), { recursive: true })
     try {
       await git(root, ['worktree', 'add', '-b', branch, path, sha])
@@ -249,30 +266,40 @@ export async function originRepository(cwd: string): Promise<string | null> {
   }
 }
 
+// An unavailable checkout may be on an unmounted volume. Keep its registration
+// intact and reserve its name without offering it as an orphan.
+async function listWorktrees(root: string) {
+  const out = await git(root, ['worktree', 'list', '--porcelain', '-z'])
+  return out
+    .split('\0\0')
+    .filter(Boolean)
+    .map((block) => {
+      const [entry, ...fields] = block.split('\0')
+      if (!entry.startsWith('worktree ')) throw new Error('Invalid Git worktree listing')
+      const prefix = 'branch refs/heads/'
+      return {
+        path: resolve(entry.slice('worktree '.length)),
+        branch: fields.find((s) => s.startsWith(prefix))?.slice(prefix.length) ?? '',
+        prunable: fields.some((s) => s === 'prunable' || s.startsWith('prunable '))
+      }
+    })
+}
+
 export async function orphanWorktrees(cwd: string, livePaths: string[]): Promise<OrphanWorktree[]> {
   const root = await mainRepoRoot(cwd).catch(() => null)
   if (!root) return []
-  try {
-    await git(root, ['worktree', 'prune'])
-  } catch {
-    /* best effort */
-  }
-  const out = await git(root, ['worktree', 'list', '--porcelain'])
   const videDir = join(root, '.vide', 'worktrees') + sep
   const live = new Set(livePaths.map((path) => resolve(path)))
   const result: OrphanWorktree[] = []
-  for (const block of out.split('\n\n')) {
-    const rawPath = block.match(/^worktree (.+)$/m)?.[1]
-    const path = rawPath ? resolve(rawPath) : null
-    const branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? ''
-    if (!path || path === resolve(root) || live.has(path)) continue
+  for (const { path, branch, prunable } of await listWorktrees(root)) {
+    if (prunable || path === resolve(root) || live.has(path)) continue
     if (path.startsWith(videDir) || branch.startsWith('vide/')) result.push({ path, branch })
   }
   return result
 }
 
 export async function statusHash(cwd: string): Promise<string> {
-  const root = await repoRoot(cwd)
+  const root = await checkoutRoot(cwd)
   if (!root) return 'no-repo'
   const out = await git(root, [
     '--no-optional-locks',
@@ -324,7 +351,7 @@ export function getDiff(
 }
 
 export async function gitLog(cwd: string, skip = 0): Promise<GitCommit[]> {
-  const root = await repoRoot(cwd)
+  const root = await checkoutRoot(cwd)
   if (!root) return []
   try {
     const out = await git(root, [
@@ -347,7 +374,7 @@ export async function gitLog(cwd: string, skip = 0): Promise<GitCommit[]> {
 }
 
 async function computeCommitDiff(cwd: string, sha: string, context: number): Promise<DiffResult> {
-  const root = await repoRoot(cwd)
+  const root = await checkoutRoot(cwd)
   if (!root) return { kind: 'no-repo' }
   let base = EMPTY_TREE
   try {
@@ -372,9 +399,7 @@ async function computeCommitDiff(cwd: string, sha: string, context: number): Pro
     base,
     sha,
     `--unified=${context}`,
-    '--no-color',
-    '--find-renames',
-    '--no-ext-diff'
+    ...patchOptions
   ])
   const files: DiffFile[] = splitDiff(diffOut).map((chunk) => ({
     path: chunk.path,
@@ -390,7 +415,7 @@ function parseNameStatus(out: string): Map<string, DiffFile['status']> {
     if (!line) continue
     const parts = line.split('\t')
     const code = parts[0][0]
-    const path = parts[parts.length - 1]
+    const path = gitPath(parts[parts.length - 1])
     if (code === 'A') map.set(path, 'added')
     else if (code === 'D') map.set(path, 'deleted')
     else if (code === 'R') map.set(path, 'renamed')
@@ -411,7 +436,7 @@ async function forkPoint(root: string): Promise<string | null> {
 }
 
 async function computeDiff(cwd: string, context: number, allChanges: boolean, baseSha?: string): Promise<DiffResult> {
-  const root = await repoRoot(cwd)
+  const root = await checkoutRoot(cwd)
   if (!root) return { kind: 'no-repo' }
   const savedBase =
     allChanges && baseSha && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha)
@@ -436,16 +461,7 @@ async function computeDiff(cwd: string, context: number, allChanges: boolean, ba
   const statuses = fork
     ? parseNameStatus(await git(root, ['-c', 'core.quotePath=false', 'diff', '--name-status', '--find-renames', base]))
     : statusByPath
-  const diffOut = await git(root, [
-    '-c',
-    'core.quotePath=false',
-    'diff',
-    base,
-    `--unified=${context}`,
-    '--no-color',
-    '--find-renames',
-    '--no-ext-diff'
-  ])
+  const diffOut = await git(root, ['-c', 'core.quotePath=false', 'diff', base, `--unified=${context}`, ...patchOptions])
   const files: DiffFile[] = splitDiff(diffOut).map((chunk) => ({
     path: chunk.path,
     status: statuses.get(chunk.path) ?? 'modified',
@@ -494,32 +510,43 @@ function xyToStatus(xy: string): DiffFile['status'] {
   return 'modified'
 }
 
-function unquoteGitPath(s: string): string {
-  return s.replace(/\\(\\|"|t|n|[0-7]{1,3})/g, (_m, esc: string) => {
-    if (esc === '\\') return '\\'
-    if (esc === '"') return '"'
-    if (esc === 't') return '\t'
-    if (esc === 'n') return '\n'
-    return String.fromCharCode(parseInt(esc, 8))
-  })
+function gitPath(s: string): string {
+  if (!s.startsWith('"') || !s.endsWith('"')) return s
+  const escapes: Record<string, string> = {
+    '\\': '\\',
+    '"': '"',
+    t: '\t',
+    n: '\n',
+    r: '\r',
+    b: '\b',
+    f: '\f',
+    a: '\x07',
+    v: '\v'
+  }
+  return s
+    .slice(1, -1)
+    .replace(/\\(\\|"|[tnrbfav]|[0-7]{3})/g, (_, esc: string) => escapes[esc] ?? String.fromCharCode(parseInt(esc, 8)))
 }
 
 function chunkPath(text: string): string | undefined {
-  const quoted = text.match(/^\+\+\+ "b\/((?:\\.|[^"\\])*)"$/m) ?? text.match(/^--- "a\/((?:\\.|[^"\\])*)"$/m)
-  if (quoted) return unquoteGitPath(quoted[1])
-  const plus = text.match(/^\+\+\+ b\/(.+?)\t?$/m)?.[1]
-  const minus = text.match(/^--- a\/(.+?)\t?$/m)?.[1]
-  const header = text.match(/^diff --git a\/.+ b\/(.+)$/m)?.[1]
-  return plus ?? minus ?? header
+  // Renames, binary changes and mode-only patches can omit both file markers.
+  const renamed = text.match(/^(?:rename|copy) to (.+)$/m)
+  if (renamed) return gitPath(renamed[1])
+  const marker = text.match(/^\+\+\+ ("?b\/.+?)\t?$/m) ?? text.match(/^--- ("?a\/.+?)\t?$/m)
+  if (marker) return gitPath(marker[1]).slice(2)
+  // With renames handled above, the two names in the header are identical.
+  const header = text.match(/^diff --git ("?)a\/(.+)\1 \1b\/\2\1$/m)
+  if (header) return gitPath(header[1] + header[2] + header[1])
 }
 
 function splitDiff(out: string): { path: string; text: string }[] {
   const chunks: { path: string; text: string }[] = []
   const parts = out.split(/^(?=diff --git )/m)
   for (const text of parts) {
-    if (!text.startsWith('diff --git ')) continue
+    if (!text) continue
     const path = chunkPath(text)
-    if (path) chunks.push({ path, text })
+    if (!path) throw new Error('Could not read the file path in a Git patch')
+    chunks.push({ path, text })
   }
   return chunks
 }
@@ -549,9 +576,11 @@ async function untrackedDiff(root: string, path: string): Promise<DiffFile> {
   }
 }
 
-// One local read per checkout. A missing repository or failed status is unknown.
+// A missing repository or failed status is unknown.
 export async function checkoutStatus(cwd: string) {
-  const status = await git(cwd, [
+  const root = await checkoutRoot(cwd)
+  if (!root) return null
+  const status = await git(root, [
     '--no-optional-locks',
     'status',
     '--porcelain=v2',

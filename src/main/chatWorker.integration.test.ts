@@ -112,7 +112,7 @@ exec /bin/cat
         expect(conversationId(info, agent.id)).toBe(threadId)
         await vi.waitFor(() => expect(existsSync(info)).toBe(false))
         rmSync(stateTemp, { recursive: true })
-        await resumeConversations(loadState().agents, kinds, '/bin/sh')
+        await resumeConversations(loadState(), kinds, '/bin/sh')
         await request(info, { op: 'state', name, value: 'idle' })
         await service.switchMode('p', agent.id, 'chat')
         const chatCommit = loadState().lastHandoffs?.p

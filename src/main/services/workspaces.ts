@@ -25,7 +25,14 @@ import { killPty } from '../pty'
 import { loadState, updateState } from '../state'
 import { parseReferences } from '../taskReferences'
 import { launchTerminal, requireProvider } from './terminals'
-import { checkoutMissing, duringCreation, inUse, samePath, withWorkspace } from './workspaceAccess'
+import {
+  checkoutMissing,
+  duringCreation,
+  inUse,
+  requireWorkspaceCheckout,
+  samePath,
+  withWorkspace
+} from './workspaceAccess'
 
 type Ownership = (id: string, projectId: string) => boolean
 type Busy = (id: string) => boolean
@@ -99,6 +106,7 @@ async function prepareWorkspace(req: WorkspaceCreateRequest, client: string, tar
     let setupError: string | undefined
     try {
       await setup(wt.path)
+      if (target.mode === 'prepare') await requireWorkspaceCheckout(workspace, [project])
     } catch (error) {
       setupError = error instanceof Error ? error.message : 'Setup stopped. Workspace kept.'
     }

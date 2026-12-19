@@ -10,6 +10,7 @@ import { wireIpc } from './ipc'
 import {
   liveCount,
   detachAll,
+  detachClient,
   beginShutdown,
   startTitlePoller,
   monitorTerminalExits,
@@ -92,7 +93,12 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
   registerClient(DESKTOP, (channel, payload) => {
     if (!win.webContents.isDestroyed()) win.webContents.send(channel, payload)
   })
-  win.webContents.on('did-start-loading', () => cancelScripts(DESKTOP))
+  win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (!isMainFrame || isSameDocument) return
+    cancelScripts(DESKTOP)
+    // A new renderer needs fresh screen snapshots from the existing shells.
+    detachClient(DESKTOP)
+  })
   const browser = initBrowser(win)
   let stopBrowserControl: (() => void) | undefined
   win.once('closed', () => {
@@ -105,7 +111,7 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
   stopBrowserControl = await startBrowserControl(browser)
   if (win.isDestroyed()) return stopBrowserControl()
   // Cold-started agents inherit this profile's browser endpoint at launch.
-  await resumeConversations(loadState().agents, cfg.agentKinds, shellPath, live).catch((error) =>
+  await resumeConversations(loadState(), cfg.agentKinds, shellPath, live).catch((error) =>
     console.error('[vide/resume] Could not reach litemux', error)
   )
   if (win.isDestroyed()) return

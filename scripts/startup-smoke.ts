@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -102,7 +103,7 @@ esac
     mkdirSync(profile)
     run('control-failure')
     console.log(
-      'Verified upgrade and invalid-state guards, missing checkout refusal, reattachment, quit warnings, cold resume and browser startup failure'
+      'Verified startup guards, missing checkout refusal, reattachment, reload scrollback, Settings conflicts, quit warnings, cold resume and browser startup failure'
     )
   } finally {
     for (const name of [old, current, 'vide-' + cold]) await request(info, { op: 'kill', name }).catch(() => {})
@@ -111,7 +112,11 @@ esac
 }
 
 function launch() {
-  const { app, dialog } = require('electron') as typeof import('electron')
+  const { app, dialog, ipcMain } = require('electron') as typeof import('electron')
+  process.on('unhandledRejection', (error) => {
+    console.error(error)
+    app.exit(1)
+  })
   const root = process.env.VIDE_TEST_PROFILE!
   const mode = process.env.VIDE_TEST_MODE!
   assert.equal(homedir(), root)
@@ -148,6 +153,35 @@ function launch() {
       )
       assert.equal(await run('window.vide.stateLoad().then(s=>s.agents.length)'), mode === 'resume' ? 2 : 1)
       if (mode === 'silent') {
+        const agentId = process.env.VIDE_TEST_ID!
+        const marker = 'replay-' + randomUUID()
+        const checkScreen = async () => {
+          const id = randomUUID()
+          let found = false
+          const onSnapshot = (_: Electron.IpcMainEvent, reply: { id: string; snapshot?: { lines: string[] } }) => {
+            if (reply.id !== id || !reply.snapshot) return
+            const { lines } = reply.snapshot
+            const first = lines.indexOf(marker)
+            if (first >= 0 && lines.indexOf('end-' + marker) - first >= 150) found = true
+          }
+          ipcMain.on('chat:terminalResult', onSnapshot)
+          try {
+            for (let i = 0; i < 80 && !found; i++) {
+              win.webContents.send('chat:readTerminal', { id, agentId })
+              await wait(50)
+            }
+            assert.ok(found, 'Missing terminal scrollback')
+          } finally {
+            ipcMain.off('chat:terminalResult', onSnapshot)
+          }
+        }
+        const command = `echo ${marker}; i=0; while [ $i -lt 150 ]; do echo $i; i=$((i+1)); done; echo end-${marker}\r`
+        await run(`window.vide.ptyInput('${agentId}', ${JSON.stringify(command)})`)
+        await checkScreen()
+        const loaded = once(win.webContents, 'did-finish-load')
+        win.webContents.reload()
+        await loaded
+        await checkScreen()
         const initial = await run('window.vide.configGet()')
         const save = (edit: unknown) =>
           run(`window.vide.configSave(${JSON.stringify(edit)}, ${JSON.stringify(initial)})`)
@@ -155,6 +189,14 @@ function launch() {
         assert.equal(updated.hideClaudeInputBox, true)
         await assert.rejects(save(initial), /changed elsewhere/)
         assert.equal(await run('window.vide.configReload().then(s => s.hideClaudeInputBox)'), true)
+        const file = join(root, 'config.json')
+        const edited = JSON.stringify({ ...updated, hideClaudeInputBox: false })
+        writeFileSync(file, edited)
+        await assert.rejects(
+          run(`window.vide.configSave(${JSON.stringify(initial)}, ${JSON.stringify(updated)})`),
+          /changed on disk/
+        )
+        assert.equal(readFileSync(file, 'utf8'), edited)
       }
       if (mode === 'draft') await run('window.machines.drafts(true)')
       win.once('closed', () => {

@@ -80,6 +80,10 @@ Open **Settings** from the sidebar or the command palette. To edit
 `config.json` directly, use the shortcuts below. On macOS, the file lives at
 `~/Library/Application Support/vide/config.json`.
 
+After editing the file, use **Reload config** and reopen Settings. Vide refuses
+to save over changes made on disk since the last load. For symlinked settings
+and agent hook files, Vide updates the target and keeps the link intact.
+
 | Action | macOS | Windows |
 | --- | --- | --- |
 | Open config file | `⌘,` | `Ctrl+Shift+,` |

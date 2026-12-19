@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync } from 'fs'
+import { readConfigFile, replaceConfigFile } from './configFile'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 import type { AgentStatus } from '../shared/types'
@@ -131,9 +132,8 @@ export function mergeHooks(
 function installInto(file: string, events: HookEvent[], bin: string, agent: Agent, sessionBin: string): void {
   if (!existsSync(dirname(file))) return
   let config: HookConfig = {}
-  let before = ''
-  if (existsSync(file)) {
-    before = readFileSync(file, 'utf8')
+  const { path, raw: before } = readConfigFile(file)
+  if (before) {
     try {
       config = before.trim() ? JSON.parse(before) : {}
     } catch {
@@ -143,13 +143,10 @@ function installInto(file: string, events: HookEvent[], bin: string, agent: Agen
   }
   const after = JSON.stringify(mergeHooks(config, events, bin, agent, sessionBin), null, 2) + '\n'
   if (after === before) return
-  const tmp = `${file}.vide-tmp`
-  writeFileSync(tmp, after, 'utf8')
-  renameSync(tmp, file)
+  replaceConfigFile(path, after)
 }
 
-export function installAgentHooks(bin: string, sessionBin: string): void {
-  const home = homedir()
+export function installAgentHooks(bin: string, sessionBin: string, home = homedir()): void {
   for (const [file, events, agent] of [
     [join(home, '.claude', 'settings.json'), CLAUDE_EVENTS, 'claude'],
     [join(home, '.codex', 'hooks.json'), CODEX_EVENTS, 'codex']

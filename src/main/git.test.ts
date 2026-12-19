@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
@@ -22,6 +22,110 @@ function git(cwd: string, ...args: string[]): void {
 }
 
 describe('workspace worktrees', () => {
+  it('keeps submodule patches separate from text with diff.submodule=log', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-submodule-'))
+    try {
+      git(root, 'init', '-b', 'main')
+      git(root, 'config', 'user.email', 'vide@example.test')
+      git(root, 'config', 'user.name', 'Vide Test')
+      git(root, 'config', 'diff.submodule', 'log')
+      git(root, 'commit', '--allow-empty', '-m', 'base')
+      const ref = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+      writeFileSync(join(root, 'README.md'), 'docs\n')
+      git(root, 'add', 'README.md')
+      git(root, 'update-index', '--add', '--cacheinfo', '160000', ref, 'tools')
+      git(root, 'commit', '-m', 'add submodule')
+      expect(await getDiff(root, 'HEAD')).toMatchObject({
+        kind: 'ok',
+        files: [
+          { path: 'README.md', hunks: expect.not.stringContaining('Submodule tools') },
+          { path: 'tools', hunks: expect.stringContaining('Subproject commit ' + ref) }
+        ]
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps quoted binary paths, renames and unrelated text patches', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-quoted-'))
+    try {
+      git(root, 'init', '-b', 'main')
+      git(root, 'config', 'user.email', 'vide@example.test')
+      git(root, 'config', 'user.name', 'Vide Test')
+      const binary = 'Photo "Jan".png'
+      const renamed = 'new "name".txt'
+      writeFileSync(join(root, binary), Buffer.from([0, 1]))
+      writeFileSync(join(root, 'normal.txt'), 'before\n')
+      writeFileSync(join(root, 'old.txt'), 'keep\n')
+      git(root, 'add', '.')
+      git(root, 'commit', '-m', 'base')
+      git(root, 'mv', 'old.txt', renamed)
+      writeFileSync(join(root, binary), Buffer.from([0, 2]))
+      writeFileSync(join(root, 'normal.txt'), 'after\n')
+      const files = expect.arrayContaining([
+        expect.objectContaining({ path: binary, status: 'modified' }),
+        expect.objectContaining({ path: renamed, status: 'renamed' }),
+        expect.objectContaining({ path: 'normal.txt', hunks: expect.stringContaining('+after') })
+      ])
+      expect(await getDiff(root)).toMatchObject({ kind: 'ok', files })
+      git(root, 'commit', '-am', 'change')
+      expect(await getDiff(root, 'HEAD')).toMatchObject({ kind: 'ok', files })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps unavailable worktrees registered during discovery and creation', async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'vide-offline-')))
+    try {
+      git(root, 'init', '-b', 'main')
+      git(root, 'config', 'user.email', 'vide@example.test')
+      git(root, 'config', 'user.name', 'Vide Test')
+      git(root, 'commit', '--allow-empty', '-m', 'base')
+      const task = await createWorktree(root, 'workspace', 'task')
+      const other = join(root, 'external')
+      git(root, 'worktree', 'add', '-b', 'unrelated', other)
+      renameSync(task.path, task.path + '-away')
+      renameSync(other, other + '-away')
+      expect(await orphanWorktrees(root, [])).toEqual([])
+      const next = await createWorktree(root, 'workspace', 'task')
+      expect(next.path).not.toBe(task.path)
+      for (const path of [task.path, other]) {
+        renameSync(path + '-away', path)
+        git(path, 'rev-parse', '--show-toplevel')
+      }
+      expect(await orphanWorktrees(root, [next.path])).toEqual([{ path: task.path, branch: task.branch }])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each(['diff.noprefix', 'diff.mnemonicPrefix'])('keeps tracked patches with %s enabled', async (setting) => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-prefix-'))
+    try {
+      git(root, 'init', '-b', 'main')
+      git(root, 'config', 'user.email', 'vide@example.test')
+      git(root, 'config', 'user.name', 'Vide Test')
+      git(root, 'config', setting, 'true')
+      const path = 'file with spaces.txt'
+      writeFileSync(join(root, path), 'original\n')
+      git(root, 'add', path)
+      git(root, 'commit', '-m', 'initial')
+      writeFileSync(join(root, path), 'edited\n')
+      expect(await getDiff(root)).toMatchObject({
+        kind: 'ok',
+        files: [{ path, hunks: expect.stringContaining('+edited') }]
+      })
+      expect(await getDiff(root, 'HEAD')).toMatchObject({
+        kind: 'ok',
+        files: [{ path, hunks: expect.stringContaining('+original') }]
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('uses the committed checkout without copying ignored or untracked files from Main', async () => {
     const root = mkdtempSync(join(tmpdir(), 'vide-checkout-'))
     try {
