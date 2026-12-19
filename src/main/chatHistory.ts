@@ -1,6 +1,6 @@
-import { basename } from 'path'
+import { basename, dirname } from 'path'
 import { randomUUID } from 'crypto'
-import { readFileSync, writeFileSync, renameSync } from 'fs'
+import { readFileSync, writeFileSync, renameSync, statSync } from 'fs'
 import { z } from 'zod'
 import { message, worker, settings } from '../shared/contracts'
 
@@ -54,7 +54,11 @@ export function readHistory(file: string, lastHandoff: string | undefined): Hist
   try {
     history = historySchema.parse(JSON.parse(readFileSync(file, 'utf8')))
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    // Windows also reports ENOENT when a regular file blocks the history directory.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      const parent = statSync(dirname(file), { throwIfNoEntry: false })
+      if (!parent || parent.isDirectory()) return undefined
+    }
     throw new Error(
       'Cannot read chat history for ' +
         basename(file, '.json') +
