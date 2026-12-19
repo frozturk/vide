@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { existsSync, mkdirSync } from 'fs'
+import { mkdirSync } from 'fs'
 import { join } from 'path'
 import {
   ATTACHMENT_LIMIT,
@@ -17,7 +17,7 @@ import {
 import { active, ChatJobs, type Ask, type TrackedJob } from './chatJobs'
 import type { ChatWork } from './shutdown'
 import type { ChatProvider, ChatTurn } from './chatProvider'
-import type { SessionAgent } from '../shared/types'
+import type { PersistedState, SessionAgent } from '../shared/types'
 import { callTool, tools, type Workers } from './chatTools'
 import { ChatReads } from './chatReads'
 import { save, readHistory, commitHandoff, type History } from './chatHistory'
@@ -122,13 +122,14 @@ export class ChatService {
   ) {}
 
   async restore(): Promise<void> {
-    const { projects } = await this.workers.state()
-    for (const scope of ['all', ...projects.map((p) => p.id)]) {
-      if (existsSync(join(this.directory, scope + '.json')))
-        await this.open(scope).catch((error) => {
-          this.unreadable.add(scope)
-          console.error(error)
-        })
+    const state = await this.workers.state()
+    for (const scope of ['all', ...state.projects.map((p) => p.id)]) {
+      try {
+        await this.open(scope, state)
+      } catch (error) {
+        this.unreadable.add(scope)
+        console.error(error)
+      }
     }
   }
 
@@ -165,15 +166,19 @@ export class ChatService {
     }
   }
 
-  private async open(scope: string): Promise<Conversation> {
-    const state = await this.workers.state()
+  private open(scope: string): Promise<Conversation>
+  private open(scope: string, restoring: PersistedState): Promise<Conversation | undefined>
+  private async open(scope: string, restoring?: PersistedState): Promise<Conversation | undefined> {
+    const state = restoring ?? (await this.workers.state())
     const project = scope === 'all' ? undefined : state.projects.find((p) => p.id === scope)
     if ((!project && scope !== 'all') || !/^[\w-]+$/.test(scope)) throw new Error('Project unavailable')
     const existing = this.chats.get(scope)
     if (existing) return existing
-    mkdirSync(this.directory, { recursive: true, mode: 0o700 })
     const file = join(this.directory, scope + '.json')
-    const history = readHistory(file, state.lastHandoffs?.[scope])
+    const saved = readHistory(file, state.lastHandoffs?.[scope])
+    if (!saved && restoring) return
+    if (!saved) mkdirSync(this.directory, { recursive: true, mode: 0o700 })
+    const history: History = saved ?? { messages: [], jobs: [], settings: { summarize: true, native: false } }
     const ask: Ask = (details, signal) =>
       new Promise((resolve) => {
         signal.throwIfAborted()

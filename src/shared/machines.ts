@@ -36,9 +36,9 @@ export function overview(
   state: Inventory,
   pending: Record<string, number> = {},
   describe?: (agent: SessionAgent) => { state: string },
-  browserWorkspaceIds: string[] = [],
-  workers: { agentId: string; scope: string; workspaceId: string }[] = []
+  browserWorkspaceIds: string[] = []
 ): MachineOverview {
+  const workers = state.workerTabs
   const listed = sidebarWorkspaces(state.projects, state.workspaces, [...state.agents, ...workers], browserWorkspaceIds)
   const projectIds = new Set(listed.map((w) => w.projectId))
   const workspaceIds = new Set(listed.map((w) => w.id))

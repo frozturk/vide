@@ -1,3 +1,4 @@
+import { agentDrafts } from './drafts'
 import { runtime } from './runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, Project, Workspace } from '../../shared/types'
@@ -10,11 +11,12 @@ import {
   restoreAgent,
   selectSibling,
   selectWorkspace,
+  updateWorkers,
   syncState
 } from './actions'
 import { dispatch } from './shortcuts'
 import { reportView } from './machineViews'
-import { useStore } from './store'
+import { readyTerminal, useStore } from './store'
 import { activateVisual, createTerminal, refit } from './terminals'
 import { sidebarWorkspaces } from '../../shared/sidebar'
 import { overview } from '../../shared/machines'
@@ -152,6 +154,48 @@ it('only attaches a browser terminal when it is visible, including after a recon
   }
 })
 
+it('waits for the current attachment even after returning to the same terminal', async () => {
+  const previous = window
+  const previousDocument = globalThis.document
+  const pending: ((result: Agent | null) => void)[] = []
+  const terminalAttach = () => new Promise<Agent | null>((resolve) => pending.push(resolve))
+  vi.stubGlobal('window', { vide: { terminalAttach, ptyView: vi.fn() } })
+  vi.stubGlobal('document', { visibilityState: 'visible' })
+  const unsubscribe = useStore.subscribe(reportView)
+  const ready = () => readyTerminal(useStore.getState(), 'a-terminal')
+  const result = agent('a-terminal', 'a-main')
+  try {
+    useStore.setState({ booting: false })
+    expect(ready()).toBeNull()
+    pending.shift()!(result)
+    await Promise.resolve()
+    expect(ready()).toBeTruthy()
+    useStore.setState({ connection: 'reconnecting' })
+    expect(ready()).toBeNull()
+    useStore.setState({ connection: 'online' })
+    applyAgentState('a-terminal', 'idle', null)
+    expect(ready()).toBeNull()
+    useStore.setState({ chatScope: 'all' })
+    useStore.setState({ chatScope: null })
+    pending.shift()!(result)
+    await Promise.resolve()
+    expect(ready()).toBeNull()
+    pending.shift()!(result)
+    await Promise.resolve()
+    expect(ready()).toBeTruthy()
+    applyAgentState('a-terminal', 'disconnected', null)
+    expect(ready()).toBeNull()
+    applyAgentState('a-terminal', 'idle', null)
+    expect(ready()).toBeTruthy()
+    useStore.setState({ chatScope: 'all' })
+    expect(ready()).toBeNull()
+  } finally {
+    unsubscribe()
+    vi.stubGlobal('window', previous)
+    vi.stubGlobal('document', previousDocument)
+  }
+})
+
 it('retains the selected tab if its shell exited while the browser was away', async () => {
   const previous = window
   const previousDocument = globalThis.document
@@ -212,15 +256,21 @@ describe('workspace keyboard navigation', () => {
       workspace('worker', 'chat')
     ]
     const agents = [agent('live', 'running'), agent('orphan', 'removed')]
+    const worker = { workspaceId: 'worker', kindId: 'codex', status: 'idle' as const, title: 'Private job' }
     const summary = overview(
-      { projects, workspaces, agents, version: 2 },
+      {
+        projects,
+        workspaces,
+        agents,
+        version: 2,
+        workerTabs: [
+          { ...worker, scope: 'all', agentId: 'first' },
+          { ...worker, scope: 'chat', agentId: 'second' }
+        ]
+      },
       {},
       undefined,
-      ['browser'],
-      [
-        { scope: 'all', workspaceId: 'worker', agentId: 'first' },
-        { scope: 'chat', workspaceId: 'worker', agentId: 'second' }
-      ]
+      ['browser']
     )
     expect(summary.workspaces.at(-1)?.workers).toEqual([
       { scope: 'all', agentId: 'first' },
@@ -430,6 +480,54 @@ it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent 
   expect(activateVisual).toHaveBeenCalledTimes(1)
 })
 
+it('preserves a draft when a remote handoff changes worker tabs before the terminal inventory arrives', async () => {
+  const previous = window
+  const { projects, workspaces, agents } = useStore.getState()
+  const tab = {
+    scope: 'all',
+    agentId: 'job',
+    workspaceId: 'a-main',
+    title: 'Task',
+    kindId: 'codex',
+    status: 'idle' as const
+  }
+  const native = { projects, workspaces, agents, workerTabs: [tab] }
+  const terminal = {
+    projects,
+    workspaces,
+    agents: [...agents, { ...agent('job', 'a-main'), kindId: 'codex' }],
+    workerTabs: []
+  }
+  const stateLoad = vi
+    .fn()
+    .mockImplementationOnce(async () => {
+      updateWorkers('all', [])
+      return native
+    })
+    .mockResolvedValueOnce(terminal)
+    .mockResolvedValueOnce(native)
+    .mockResolvedValueOnce({ ...native, workerTabs: [] })
+  const drafts = vi.fn()
+  vi.stubGlobal('window', { vide: { stateLoad }, machines: { drafts } })
+  try {
+    updateWorkers('all', [tab])
+    agentDrafts.set('job', 'follow up')
+    await syncState()
+    expect(useStore.getState().workerTabs).toEqual([])
+    await syncState()
+    expect(useStore.getState().agents.some((a) => a.id === 'job')).toBe(true)
+    updateWorkers('all', [tab])
+    await syncState()
+    expect(agentDrafts.get('job').text).toBe('follow up')
+    expect(drafts.mock.calls).toEqual([[true]])
+    await syncState()
+    expect(drafts.mock.calls).toEqual([[true], [false]])
+  } finally {
+    agentDrafts.clear('job')
+    vi.stubGlobal('window', previous)
+  }
+})
+
 it('preserves a newer selection and dialog while a workspace deletion is pending', async () => {
   const previous = window
   let finish!: () => void
@@ -438,6 +536,7 @@ it('preserves a newer selection and dialog while a workspace deletion is pending
   })
   const newer = workspace('new', 'b')
   const persisted = {
+    workerTabs: [],
     projects: [project('b')],
     workspaces: [newer, workspace('b-main', 'b')],
     agents: [agent('b-terminal', 'b-main')]
@@ -472,9 +571,9 @@ it('re-reads a stale inventory when a local terminal opens while loading', async
     .fn()
     .mockImplementationOnce(async () => {
       useStore.setState({ agents: [...agents, added] })
-      return { agents, workspaces, projects }
+      return { agents, workspaces, projects, workerTabs: [] }
     })
-    .mockResolvedValue({ agents: [...agents, added], workspaces, projects })
+    .mockResolvedValue({ agents: [...agents, added], workspaces, projects, workerTabs: [] })
   vi.stubGlobal('window', { vide: { stateLoad } })
   try {
     await syncState()

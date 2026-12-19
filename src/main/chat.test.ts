@@ -857,6 +857,25 @@ it('opens a scoped worker tab with paged history and closes it on terminal hando
   expect(workers.history).toHaveBeenCalledTimes(2)
 })
 
+it('protects registered workspaces when history lookup fails before opening a file', async () => {
+  // A file in place of the directory makes existsSync return false just like EACCES.
+  const path = join(dir, 'history')
+  writeFileSync(path, 'preserve me')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await service.restore()
+  } finally {
+    log.mockRestore()
+  }
+  expect(service.mayHaveWorker('w', 'one')).toBe(true)
+  await expect(service.get('all')).rejects.toThrow('Cannot read chat history')
+  expect(readFileSync(path, 'utf8')).toBe('preserve me')
+  rmSync(path)
+  await service.get('all')
+  await service.get('one')
+  expect(service.mayHaveWorker('w', 'one')).toBe(false)
+})
+
 it('isolates malformed chat history without overwriting it', async () => {
   mkdirSync(join(dir, 'history'))
   const file = join(dir, 'history', 'one.json')

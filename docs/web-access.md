@@ -138,8 +138,9 @@ membership and live signaling connections. Session traffic bypasses both objects
 
 ### Protocol compatibility
 
-Protocol 6 adds worker destinations to the machine sidebar, reports terminal
-disconnections and carries the Git comparison and branch choice. Update the
+Protocol 7 returns terminal sessions and Chat worker tabs in a single
+`state:load` response. A worker keeps its ID when it switches modes, so
+connected devices can preserve a draft through the switch. Update the
 Worker, browser assets and all desktops together. A protocol mismatch blocks
 the connection. Refresh open browser tabs after the deployment. The upgrade
 keeps device keys and direct-only WebRTC transport.

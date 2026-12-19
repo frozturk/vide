@@ -1,21 +1,19 @@
 import type { Machine } from '../../shared/machines'
 import { runtime } from './runtime'
-import { useStore } from './store'
+import { readyTerminal, useStore } from './store'
 import { activateVisual, createTerminal, feedData, terminals, refit } from './terminals'
 import * as actions from './actions'
 
 const current = runtime.machine
 const remote = runtime.remoteDesktop
 
-let viewed: string | null | undefined
-
 export function reportView(): void {
   const s = useStore.getState()
   if (s.booting || s.connection !== 'online') {
-    viewed = undefined
+    if (s.terminalView) useStore.setState({ terminalView: null })
     return
   }
-  if (!s.machineActive && remote && viewed === undefined) return
+  if (!s.machineActive && remote && !s.terminalView) return
   const selected = s.machineActive && !s.chatScope ? s.selectedId : null
   // Mount the selected xterm even when a browser loads in the background.
   // Subscribe to the host only when this view can display its output.
@@ -26,25 +24,40 @@ export function reportView(): void {
   // Electron can still report a newly selected WebContentsView as hidden.
   const visible = remote || document.visibilityState === 'visible'
   const id = visible && selected && s.statuses[selected] !== 'exited' ? selected : null
-  if (id === viewed) return
-  viewed = id
+  if (id === s.terminalView?.id) return
+  // The same terminal can be selected again while an old attach is pending.
+  const pending: string[] = []
+  const view = {
+    id,
+    attached: !!id && runtime.local,
+    deferInput: id && !runtime.local ? (data: string) => pending.push(data) : undefined
+  }
+  useStore.setState({ terminalView: view })
   window.vide.ptyView(id)
   if (!id || runtime.local) return
   void window.vide
     .terminalAttach({ id })
     .then((result) => {
       const current = useStore.getState()
+      if (current.terminalView !== view) return
       if (current.statuses[id] === 'exited' || !current.agents.some((a) => a.id === id)) return
       // Only a host inventory change removes a tab. An exited worktree can
       // still have a useful screen in this renderer.
       if (!result) return actions.applyAgentState(id, 'exited', null)
       if (result.resumeFailed) return actions.showInterrupted(id)
+      useStore.setState({ terminalView: { id, attached: true } })
+      // Only this successful attachment can consume its own early keystrokes.
+      if (readyTerminal(useStore.getState(), id)) {
+        for (const data of pending) window.vide.ptyInput(id, data)
+      }
       // Reattaching after a tab switch must not focus the terminal behind
       // an open palette, search field or dialog.
-      if (viewed === id) refit(id)
+      refit(id)
     })
     .catch(() => {
-      if (viewed === id) feedData(id, '\r\nCould not attach to this machine. Reopen the session to retry.\r\n')
+      if (useStore.getState().terminalView !== view) return
+      useStore.setState({ terminalView: { id, attached: false } })
+      feedData(id, '\r\nCould not attach to this machine. Reopen the session to retry.\r\n')
     })
 }
 

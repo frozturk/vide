@@ -10,7 +10,6 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     chatPushInfo: () => invoke('chat:pushInfo'),
     chatPushSet: (subscription) => invoke('chat:pushSet', subscription),
     chatPending: () => invoke('chat:pending'),
-    chatWorkers: () => invoke('chat:workers'),
     chatWorkerHistory: (scope, agentId, before) => invoke('chat:workerHistory', { scope, agentId, before }),
     chatGet: (scope) => invoke('chat:get', { scope }),
     chatSend: (scope, text, settings, attachments, mode) =>

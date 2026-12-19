@@ -33,7 +33,6 @@ export const channels = {
   'script:decide': command('scriptDecide', obj({ id: text, value: decision }), empty),
   'chat:models': command('chatModels', empty, obj({ id: text, name: text, efforts: text.array() }).array()),
   'chat:pending': command('chatPending', empty, z.record(text, num)),
-  'chat:workers': command('chatWorkers', empty, schema.tab.array()),
   'chat:workerHistory': command(
     'chatWorkerHistory',
     obj({ scope: text, agentId: text, before: text.optional() }),
@@ -90,7 +89,7 @@ export const channels = {
     obj({ workspaceId: text }),
     obj({ dirty: bool, hasOwnCommits: bool, missing: bool.optional() })
   ),
-  'state:load': command('stateLoad', empty, schema.state),
+  'state:load': command('stateLoad', empty, schema.inventory),
   'project:add': command(
     'projectAdd',
     path,

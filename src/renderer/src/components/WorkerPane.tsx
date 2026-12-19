@@ -1,4 +1,4 @@
-import { draftStore } from '../drafts'
+import { agentDrafts } from '../drafts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkerPage, WorkerTab } from '../../../shared/chat'
 import { openChat, selectAgent, syncState, toggleOverlay } from '../actions'
@@ -8,7 +8,6 @@ import { Decision, RichText } from './ChatCards'
 
 const button =
   'rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40'
-const drafts = draftStore('worker')
 
 function Entry({ kind, text }: WorkerPage['events'][number]): React.JSX.Element | null {
   if (kind === 'user')
@@ -38,7 +37,8 @@ export function WorkerPane({ worker }: { worker: WorkerTab }): React.JSX.Element
   const job = snapshot?.jobs.find((j) => j.native && j.agentId === agentId)
   const approvals = snapshot?.approvals.filter((a) => a.agentId === agentId) ?? []
   const busy = ['starting', 'busy', 'waiting'].includes(worker.status)
-  const [text, setText] = useState(drafts.get(agentId) ?? '')
+  const currentDraft = agentDrafts.useDraft(agentId)
+  const { text } = currentDraft
   const [sending, setSending] = useState(false)
   const [page, setPage] = useState<WorkerPage>()
   const [loading, setLoading] = useState(false)
@@ -109,8 +109,7 @@ export function WorkerPane({ worker }: { worker: WorkerTab }): React.JSX.Element
     void act(async () => {
       follow.current = true
       await window.vide.chatWorkerSend(scope, agentId, text)
-      drafts.set(agentId, '')
-      setText('')
+      agentDrafts.sent(agentId, currentDraft)
     })
   }
   const events = page?.preview ? [] : (page?.events ?? [])
@@ -251,8 +250,7 @@ export function WorkerPane({ worker }: { worker: WorkerTab }): React.JSX.Element
             placeholder={busy ? 'Draft a follow-up…' : 'Message this worker…'}
             disabled={sending}
             onChange={(e) => {
-              setText(e.target.value)
-              drafts.set(agentId, e.target.value)
+              agentDrafts.set(agentId, e.target.value)
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

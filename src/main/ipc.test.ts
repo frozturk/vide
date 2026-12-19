@@ -75,7 +75,9 @@ afterEach(() => {
 
 it('keeps handoff commit IDs private to host storage', async () => {
   mocks.state.lastHandoffs = { all: '55f3a5ff-39e3-4f4a-b9c0-498178d24487' }
-  expect(await invoke('state:load', undefined)).not.toHaveProperty('lastHandoffs')
+  const inventory = await invoke('state:load', undefined)
+  expect(inventory).not.toHaveProperty('lastHandoffs')
+  expect(inventory).toMatchObject({ agents: [], workerTabs: [] })
 })
 
 it('merges sequential launches from two clients on the host', async () => {

@@ -148,4 +148,37 @@ async function checkDeletionDialogs() {
   button('Delete Workspace')!.click()
   await waitFor(() => !panel() && !workspaces().length, 'dirty workspace removal')
 }
-Object.assign(window, { checkDeletionDialogs, checkRecovery, checkViewerTerminals })
+async function checkDisconnectedComposer(typeDraft: boolean) {
+  const field = () => document.querySelector<HTMLTextAreaElement>('.dock textarea')
+  await waitFor(() => field()?.placeholder === 'Terminal unavailable', 'mobile terminal disconnect')
+  const input = field()!
+  if (typeDraft) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+    setter?.call(input, 'try again')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  await waitFor(() => !!document.querySelector('.dock [aria-label=Send]:disabled'), 'blocked send while disconnected')
+  if (!document.querySelector('.dock [aria-label=Enter]:disabled')) throw new Error('Terminal keys still active')
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  await new Promise(requestAnimationFrame)
+  if (input.value !== 'try again') throw new Error('Disconnected terminal lost its draft')
+}
+
+async function checkEarlyInput() {
+  await waitFor(() => !!document.activeElement?.matches('.xterm textarea'), 'new terminal focus')
+  const input = document.activeElement!
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', 'echo hello')
+  input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }))
+  // The host processes this read after any prematurely forwarded input.
+  await vide.stateLoad()
+}
+
+Object.assign(window, {
+  checkDeletionDialogs,
+  checkRecovery,
+  checkViewerTerminals,
+  checkDisconnectedComposer,
+  checkEarlyInput
+})

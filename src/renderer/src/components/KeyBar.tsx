@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { useStore } from '../store'
+import { useEffect, useRef } from 'react'
+import { readyTerminal, useStore } from '../store'
 import { terminals } from '../terminals'
 
 type Key = {
@@ -54,32 +54,33 @@ function haptic(): void {
   }
 }
 
-export function KeyBar(): React.JSX.Element | null {
-  const selectedId = useStore((s) => s.selectedId)
+export function KeyBar({ agentId }: { agentId: string }): React.JSX.Element {
+  const view = useStore((s) => readyTerminal(s, agentId))
   const ctrlArmed = useStore((s) => s.ctrlArmed)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  if (!selectedId) return null
 
   const stop = (): void => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
   }
+  useEffect(() => stop, [view])
 
   const fire = (key: Key): void => {
-    const entry = terminals.get(selectedId)
-    if (!entry) return
+    const entry = terminals.get(agentId)
+    if (!entry || !view || readyTerminal(useStore.getState(), agentId) !== view) return
     if (key.action === 'ctrl') return useStore.setState({ ctrlArmed: !useStore.getState().ctrlArmed })
     if (key.action === 'paste') {
       void window.vide.clipboardReadText().then((text) => {
-        if (text) entry.term.paste(text)
+        if (text && readyTerminal(useStore.getState(), agentId) === view) entry.term.paste(text)
       })
       return
     }
     const data = typeof key.send === 'function' ? key.send(entry.term.modes.applicationCursorKeysMode) : key.send
-    if (data) window.vide.ptyInput(selectedId, data)
+    if (data) window.vide.ptyInput(agentId, data)
   }
 
   const press = (key: Key): void => {
+    if (!view) return
     haptic()
     fire(key)
     if (!key.repeat) return
@@ -100,6 +101,7 @@ export function KeyBar(): React.JSX.Element | null {
           return (
             <button
               key={key.aria}
+              disabled={!view}
               aria-label={key.aria}
               aria-pressed={key.action === 'ctrl' ? armed : undefined}
               onPointerDown={(e) => {

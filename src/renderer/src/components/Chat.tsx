@@ -1,9 +1,9 @@
 import { runtime } from '../runtime'
-import { draftStore } from '../drafts'
+import { chatDrafts } from '../drafts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Attach, ChatJobsContext, Decision, JobCard, Options, RichText } from './ChatCards'
 import { chatRows, type CallGroup } from '../chatRows'
-import type { Attachment, ChatSettings, ChatMessage, ChatSnapshot } from '../../../shared/chat'
+import type { ChatSettings, ChatMessage, ChatSnapshot } from '../../../shared/chat'
 import { closeChat, openChat, selectAgent, selectWorker, selectWorkspace, toggleOverlay } from '../actions'
 import { useStore } from '../store'
 import { StatusMark } from './StatusMark'
@@ -275,8 +275,6 @@ function AgentUpdates({ scope }: { scope: string }): React.JSX.Element | null {
   )
 }
 
-const drafts = draftStore('chat')
-
 export function useChatSnapshot(
   scope: string,
   online: boolean,
@@ -359,13 +357,9 @@ export function Chat({
   const [error, setError] = useState('')
   const online = active && connection === 'online'
   const snapshot = useChatSnapshot(scope, online, setError)
-  const [text, setText] = useState(drafts.get(scope) ?? '')
+  const currentDraft = chatDrafts.useDraft(scope)
+  const { text, files } = currentDraft
   const [options, setOptions] = useState<ChatSettings>()
-  const [files, updateFiles] = useState<Attachment[]>(() => drafts.files(scope))
-  function setFiles(next: Attachment[]) {
-    drafts.setFiles(scope, next)
-    updateFiles(next)
-  }
   const settings = options ?? snapshot?.settings ?? {}
   const jobs = snapshot?.jobs ?? []
   const [sending, setSending] = useState(false)
@@ -399,8 +393,7 @@ export function Chat({
   }, [text])
 
   function draft(value: string): void {
-    drafts.set(scope, value)
-    setText(value)
+    chatDrafts.set(scope, value)
   }
   async function act(action: () => Promise<void>): Promise<void> {
     if (sending || !online) return
@@ -426,9 +419,8 @@ export function Chat({
     void act(async () => {
       const action = invert && canSteer ? (mode === 'queue' ? 'steer' : 'queue') : delivery
       await window.vide.chatSend(scope, text, settings, files, action)
-      setFiles([])
+      chatDrafts.sent(scope, currentDraft)
       setOptions(undefined)
-      if (drafts.get(scope) === text) draft('')
       if (startup && !useStore.getState().chatScope && !useStore.getState().agents.length) openChat(scope)
       else if (!compact) input.current?.focus()
     })
@@ -613,7 +605,7 @@ export function Chat({
                 key={i}
                 title="Remove attachment"
                 className="flex shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-2 py-1 text-xs"
-                onClick={() => setFiles(files.filter((_, n) => n !== i))}
+                onClick={() => chatDrafts.removeFile(scope, file)}
               >
                 {file.type === 'image' && <img alt="" className="h-8 w-8 rounded object-cover" src={file.data} />}
                 <span className="max-w-36 truncate">{file.name}</span> ×
@@ -622,7 +614,7 @@ export function Chat({
           </div>
         )}
         <div className="flex items-end gap-2 rounded-[22px] border border-zinc-700 bg-zinc-900 p-2 pl-4 focus-within:border-zinc-500">
-          <Attach files={files} change={setFiles} error={setError} />
+          <Attach add={(added) => chatDrafts.addFiles(scope, added)} error={setError} />
           <textarea
             value={text}
             ref={input}

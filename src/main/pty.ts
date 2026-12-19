@@ -11,7 +11,15 @@ import {
 import { readClaudeHistory } from './chatClaude'
 import { TerminalAttachment } from './terminalAttachment'
 import { ensureServer, listSessions, request } from './litemux'
-import { launch, litemuxInfo, nativeBinary, sessionName, sessionExists, serverAbsent } from './terminalSessions'
+import {
+  launch,
+  requireTerminalDirectory,
+  litemuxInfo,
+  nativeBinary,
+  sessionName,
+  sessionExists,
+  serverAbsent
+} from './terminalSessions'
 export {
   canResume,
   nativeBinary,
@@ -21,7 +29,7 @@ export {
   resumeConversations
 } from './terminalSessions'
 import { broadcast, DESKTOP, post } from './clients'
-import { lastStates, lastTitles, lastReplies, startPolling } from './terminalMetadata'
+import { lastStates, lastTitles, lastReplies, publishActivity, startPolling } from './terminalMetadata'
 import { parseState, stateAfterInput } from './agentHooks'
 
 export function terminalReadTarget(agent: SessionAgent) {
@@ -40,6 +48,7 @@ interface Entry {
   clientId: string
   sessionName: string
   alive: boolean
+  opening: boolean
   exit?: { exitCode: number; resumable: boolean }
   size: Size | null
 }
@@ -72,6 +81,7 @@ export async function spawnPty(
   kindId: string,
   prompt?: string
 ): Promise<void> {
+  requireTerminalDirectory(cwd)
   const name = sessionName(agentId)
   await ensureServer(nativeBinary('litemux'), litemuxInfo())
   await launch(name, cwd, shell, command, resumeEnv(litemuxInfo(), agentId, kindId, command), prompt)
@@ -100,17 +110,24 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
       applySize(agentId)
       sendMetadata(clientId, entry, true)
     },
-    exit(exitCode) {
-      if (shuttingDown || !entry.alive || transfers.get(agentId)?.closing) return
+    exit(code) {
+      if (shuttingDown || !entry.alive || entry.exit || transfers.get(agentId)?.closing) return
+      // An exit frame from any client is authoritative. When inventory
+      // notices the process is gone first, let live sockets drain their frames.
+      if (code === undefined && [...clients.values()].some((e) => e.p.connected)) return p.retry()
+      const exitCode = code ?? -1
       const resumable = exitCode !== 0 && Boolean(conversationId(litemuxInfo(), agentId))
-      entry.exit = { exitCode, resumable }
-      if (clientId !== DESKTOP && clients.has(DESKTOP)) return
+      const exit = { exitCode, resumable }
+      for (const client of clients.values()) {
+        client.exit = exit
+        client.p.stopRecovery()
+      }
       if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
-      broadcast('pty:exit', { agentId, ...entry.exit })
+      broadcast('pty:exit', { agentId, ...exit })
       if (!resumable && onNaturalExit(agentId)) clearPty(agentId)
     }
   })
-  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, size: null }
+  const entry: Entry = { p, agentId, kindId, clientId, sessionName: name, alive: true, opening: true, size: null }
   clients.set(clientId, entry)
   ptys.set(agentId, clients)
   try {
@@ -124,6 +141,8 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
     console.warn('[vide/terminal] Retrying attachment', name, error)
     p.retry()
     return
+  } finally {
+    entry.opening = false
   }
   if (!entry.alive) return
   interrupted.delete(agentId)
@@ -131,7 +150,7 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
 }
 
 function sendMetadata(clientId: string, entry: Entry, recovered = false): void {
-  const { agentId, kindId, exit } = entry
+  const { agentId, exit } = entry
   const title = lastTitles.get(agentId)
   if (title) post(clientId, 'pty:title', { agentId, title })
   const reply = lastReplies.get(agentId)
@@ -140,10 +159,18 @@ function sendMetadata(clientId: string, entry: Entry, recovered = false): void {
     post(clientId, 'pty:exit', { agentId, ...exit })
     return
   }
-  if (!entry.p.connected) {
-    post(clientId, 'pty:state', { agentId, state: 'disconnected', activity: null })
+  // Sidebar sync can borrow another client's session metadata. Socket
+  // connectivity belongs only to the client that opened the attachment.
+  if (entry.clientId === clientId && !entry.p.connected) {
+    // A sidebar sync can arrive during the initial attach. That attempt
+    // reports its own outcome, and has not lost a socket yet.
+    if (!entry.opening) post(clientId, 'pty:state', { agentId, state: 'disconnected', activity: null })
     return
   }
+  sendActivity(clientId, entry, recovered)
+}
+
+function sendActivity(clientId: string, { agentId, kindId }: Entry, recovered = false): void {
   const state = parseState(lastStates.get(agentId) ?? '', kindId)
   // A reconnected viewer may still show an earlier exit for this ID if
   // the host resumed it. Shells without hooks start in the idle state.
@@ -192,7 +219,7 @@ export function writePty(clientId: string, agentId: string, data: string): void 
   if (next) {
     lastStates.set(agentId, next)
     void request(litemuxInfo(), { op: 'state', name: e.sessionName, value: next }).catch(() => {})
-    broadcast('pty:state', { agentId, ...parseState(next, e.kindId)! })
+    publishActivity(ptys, agentId, parseState(next, e.kindId)!)
   }
 }
 
@@ -222,7 +249,13 @@ export function viewPty(clientId: string, agentId: string | null): void {
   views.set(clientId, agentId)
   if (previous) {
     // A hidden remote tab must not become the primary terminal responder.
-    if (clientId !== DESKTOP) detachFrom(previous, clientId)
+    if (clientId !== DESKTOP) {
+      const entry = entryOf(clientId, previous)
+      // Detaching cancels recovery. Replace a socket-specific warning with
+      // the session's last activity even if the shell never emits another hook.
+      if (entry && !entry.opening && !entry.exit && !entry.p.connected) sendActivity(clientId, entry)
+      detachFrom(previous, clientId)
+    }
     applySize(previous)
   }
   if (agentId) applySize(agentId)
@@ -295,6 +328,7 @@ export function finishCodexTransfer(agentId: string, committed: boolean) {
 export async function resumeCodexPty(agent: SessionAgent, threadId: string, shell: string): Promise<void> {
   const info = litemuxInfo()
   const name = sessionName(agent.id)
+  requireTerminalDirectory(agent.cwd)
   const kind = codex
   await ensureServer(nativeBinary('litemux'), info)
   if (agent.kindId !== kind.id || (await listSessions(info)).some((s) => s.name === name))
