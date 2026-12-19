@@ -14,11 +14,11 @@ import {
   type WorkerPage,
   type WorkerTab
 } from '../shared/chat'
-import { active, ChatJobs, type Ask, type TrackedJob } from './chatJobs'
+import { active, ChatJobs, type Ask, type TrackedJob, type WorkerHost } from './chatJobs'
 import type { ChatWork } from './shutdown'
 import type { ChatProvider, ChatTurn } from './chatProvider'
 import type { PersistedState, SessionAgent } from '../shared/types'
-import { callTool, tools, type Workers } from './chatTools'
+import { callTool, tools } from './chatTools'
 import { ChatReads } from './chatReads'
 import { save, readHistory, commitHandoff, type History } from './chatHistory'
 
@@ -116,7 +116,7 @@ export class ChatService {
   constructor(
     private directory: string,
     private scratch: string,
-    private workers: Workers,
+    private workers: WorkerHost,
     private changed: (event: ChatUpdate) => void,
     readonly provider: ChatProvider
   ) {}
@@ -200,7 +200,6 @@ export class ChatService {
         this.notify(scope, c, undefined, 'input')
       })
     const tracker = new ChatJobs(
-      scope,
       history.jobs,
       this.workers,
       this.provider,

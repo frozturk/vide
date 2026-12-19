@@ -2,7 +2,8 @@ import type { WorkerTab } from '../../shared/chat'
 import { reconcileDrafts, agentDrafts } from './drafts'
 import { runtime } from './runtime'
 import type { Agent, AgentStatus, SessionAgent, SpawnRequest } from '../../shared/types'
-import { useStore } from './store'
+import { selectedWorkerTab, useStore } from './store'
+import { reconcileInventory, type WorkerChanges } from './inventory'
 import { switchQueue, terminalNavigation, workspaceNavigation, workspaceTerminals } from './workspaceNavigation'
 import {
   activateVisual,
@@ -91,6 +92,7 @@ export function selectAgent(id: string, via: 'keyboard' | 'click'): void {
   useStore.setState({
     chatScope: null,
     selectedId: id,
+    selectedWorkerId: null,
     selectedWorkspaceId: agent.workspaceId,
     unread,
     drawerOpen: false
@@ -111,6 +113,16 @@ export function selectWorker(agentId: string): void {
     drawerOpen: false,
     searchOpen: false
   })
+}
+
+export async function switchWorker(scope: string, agentId: string, destination: 'chat' | 'terminal'): Promise<void> {
+  const fromChat = useStore.getState().chatScope
+  await window.vide.chatSwitch(scope, agentId, destination)
+  await syncState()
+  // Inventory follows a selected tab automatically. Only the explicit action
+  // in a Chat card should leave Chat, and only while that card's chat is open.
+  if (destination === 'terminal' && fromChat === scope && useStore.getState().chatScope === scope)
+    selectAgent(agentId, 'click')
 }
 
 export function selectWorkspace(id: string, via: 'keyboard' | 'click'): void {
@@ -217,6 +229,7 @@ function addAgent(agent: Agent, select = true): void {
     agents,
     chatScope: null,
     selectedId: agent.id,
+    selectedWorkerId: null,
     selectedWorkspaceId: agent.workspaceId,
     statuses,
     unread,
@@ -311,10 +324,20 @@ export function dropAgent(agentId: string): void {
 }
 
 // A Chat event may supersede the corresponding part of an in-flight snapshot.
-const workerUpdates = new Map<string, number>()
+let reading: WorkerChanges | undefined
 export function updateWorkers(scope: string, workers: WorkerTab[]) {
-  workerUpdates.set(scope, (workerUpdates.get(scope) ?? 0) + 1)
-  useStore.setState((s) => ({ workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers] }))
+  reading?.scopes.add(scope)
+  useStore.setState((s) => ({
+    selectedWorkerId: s.selectedWorkerId ?? selectedWorkerTab(s)?.agentId ?? null,
+    workerTabs: [...s.workerTabs.filter((w) => w.scope !== scope), ...workers]
+  }))
+}
+
+export function updateWorkerActivity(scope: string, agentId: string, activity: string) {
+  reading?.activity.set(agentId, activity)
+  useStore.setState((s) => ({
+    workerTabs: s.workerTabs.map((w) => (w.scope === scope && w.agentId === agentId ? { ...w, activity } : w))
+  }))
 }
 
 let syncing: Promise<void> = Promise.resolve()
@@ -324,39 +347,36 @@ export function syncState(): Promise<void> {
     .then(async () => {
       // A local operation can finish while a remote snapshot is in flight.
       // Retry the read before applying it if the local inventory changed.
-      const previousUpdates = new Map(workerUpdates)
-      let before = useStore.getState()
-      let persisted = await window.vide.stateLoad()
-      while (
-        before.agents !== useStore.getState().agents ||
-        before.workspaces !== useStore.getState().workspaces ||
-        before.projects !== useStore.getState().projects
-      ) {
+      let before, current, persisted
+      do {
+        reading = { scopes: new Set(), activity: new Map() }
         before = useStore.getState()
         persisted = await window.vide.stateLoad()
-      }
-      const changed = (scope: string) => previousUpdates.get(scope) !== workerUpdates.get(scope)
-      const newer = useStore.getState().workerTabs.filter((w) => changed(w.scope))
-      const workerTabs = [...persisted.workerTabs.filter((w) => !changed(w.scope)), ...newer]
-      reconcileDrafts({ ...persisted, workerTabs: [...persisted.workerTabs, ...newer] })
+        current = useStore.getState()
+      } while (
+        before.agents !== current.agents ||
+        before.workspaces !== current.workspaces ||
+        before.projects !== current.projects
+      )
+      const { state, draftOwners } = reconcileInventory(current, persisted, reading)
+      reading = undefined
+      reconcileDrafts(draftOwners)
+      useStore.setState(state)
       const ids = new Set(persisted.agents.map((a) => a.id))
-      for (const agent of useStore.getState().agents) if (!ids.has(agent.id)) dropAgent(agent.id)
-      useStore.setState({ projects: persisted.projects, workspaces: persisted.workspaces, workerTabs })
+      for (const agent of current.agents) if (!ids.has(agent.id)) dropAgent(agent.id)
       const have = new Set(useStore.getState().agents.map((a) => a.id))
       for (const saved of persisted.agents) {
         if (have.has(saved.id)) continue
         await restoreAgent(saved, false).catch((err) => console.error('agent sync failed', saved, err))
       }
       const s = useStore.getState()
-      if (s.chatScope && s.chatScope !== 'all' && !s.projects.some((p) => p.id === s.chatScope)) openChat()
-      if (s.selectedWorkspaceId && !s.workspaces.some((w) => w.id === s.selectedWorkspaceId)) {
-        const previous = before.workspaces.find((w) => w.id === s.selectedWorkspaceId)
-        const next = s.workspaces.find((w) => w.projectId === previous?.projectId) ?? s.workspaces[0]
-        if (next) selectWorkspace(next.id, 'click')
-        else useStore.setState({ selectedWorkspaceId: null, selectedId: null })
-      }
+      if (s.selectedId && s.selectedId === state.selectedId && s.selectedId !== current.selectedId && !s.chatScope)
+        activateVisual(s.selectedId)
     })
-    .catch((err) => console.error('state sync failed', err))
+    .catch((err) => {
+      reading = undefined
+      console.error('state sync failed', err)
+    })
   return syncing
 }
 
@@ -469,14 +489,12 @@ export async function requestDeleteWorkspace(workspaceId?: string): Promise<void
   const s = useStore.getState()
   const workspace = s.workspaces.find((w) => w.id === (workspaceId ?? s.selectedWorkspaceId))
   if (!workspace || workspace.kind === 'main') return
-  try {
-    const info = await window.vide.worktreeStatus(workspace.id)
-    useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: workspace.id, ...info } })
-  } catch {
-    useStore.setState({
-      dialog: { kind: 'delete-workspace', workspaceId: workspace.id, dirty: true, hasOwnCommits: !!workspace.branch }
-    })
-  }
+  const info = await window.vide
+    .worktreeStatus(workspace.id)
+    .catch(() => ({ dirty: true, hasOwnCommits: !!workspace.branch }))
+  const current = useStore.getState()
+  if (current.dialog !== s.dialog || !current.workspaces.some((w) => w.id === workspace.id)) return
+  useStore.setState({ dialog: { kind: 'delete-workspace', workspaceId: workspace.id, ...info } })
 }
 
 export async function confirmDeleteWorkspace(deleteBranch: boolean): Promise<void> {

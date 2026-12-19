@@ -11,7 +11,7 @@ import {
   type Job,
   type McpIssue
 } from '../../../shared/chat'
-import { selectAgent, selectWorker, selectWorkspace, syncState, toggleOverlay } from '../actions'
+import { selectAgent, selectWorker, selectWorkspace, switchWorker, toggleOverlay } from '../actions'
 import { useStore } from '../store'
 import { ChatAlerts } from './ChatAlerts'
 
@@ -240,9 +240,7 @@ export function JobCard({
     setError('')
     try {
       if (terminal) {
-        await window.vide.chatSwitch(scope, job.agentId, 'terminal')
-        await syncState()
-        selectAgent(job.agentId, 'click')
+        await switchWorker(scope, job.agentId, 'terminal')
       } else {
         await window.vide.chatWorkerSend(scope, job.agentId, reply)
         setReply('')

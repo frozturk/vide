@@ -179,6 +179,14 @@ export async function worktreeStatus(path: string, baseSha?: string, branch?: st
   return { dirty, hasOwnCommits: tip.trim() !== baseSha }
 }
 
+export async function requireUnlockedWorktree(path: string): Promise<void> {
+  const gitDir = (await git(path, ['rev-parse', '--absolute-git-dir'])).trim()
+  const lock = await lstat(join(gitDir, 'locked')).catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (lock) throw new Error('Git has locked this worktree. Unlock it before deleting the workspace.')
+}
+
 export async function removeWorktree(opts: {
   path: string
   branch?: string

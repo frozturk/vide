@@ -1,6 +1,8 @@
+import { randomUUID } from 'crypto'
 import { samePath, withWorkspace } from './services/workspaceAccess'
 import type { ChatApproval, ChatSettings, ChatUpdate, Job } from '../shared/chat'
-import type { SessionAgent, Workspace } from '../shared/types'
+import type { SessionAgent, Workspace, WorkspaceCreateRequest } from '../shared/types'
+import type { ScriptChat } from './lifecycle'
 import type { ChatProvider } from './chatProvider'
 import type { Workers } from './chatTools'
 
@@ -13,13 +15,16 @@ export function active(job: Job): boolean {
 
 export type Ask = (card: Omit<ChatApproval, 'id'>, signal: AbortSignal) => Promise<string | boolean>
 
+export interface WorkerHost extends Workers {
+  prepare(req: WorkspaceCreateRequest, chat: ScriptChat): Promise<{ workspace: Workspace; launchError?: string }>
+}
+
 export class ChatJobs {
   private runs = new Map<string, AbortController>()
 
   constructor(
-    private scope: string,
     readonly jobs: TrackedJob[],
-    private workers: Workers,
+    private workers: WorkerHost,
     private provider: ChatProvider,
     private ask: Ask,
     private changed: (alert?: ChatUpdate['alert']) => void,
@@ -86,10 +91,16 @@ export class ChatJobs {
         const latest = info.replyAt && info.replyAt > job.baseline ? info : job
         return { ...info, task, runStatus: job.status, reply: latest.reply, replyAt: latest.replyAt }
       },
-      start: async (req, prompt, _owner, chat) => {
-        const managed = req.kindId === 'codex' && !!settings.native
-        const result = await this.workers.start(req, prompt, managed ? this.scope : undefined, chat)
-        if (result.agent) this.track(group, result.agent, result.workspace, prompt, settings, managed, 0)
+      start: async (req, prompt, chat) => {
+        if (req.kindId === 'codex' && settings.native) {
+          const { workspace, launchError } = await this.workers.prepare(req, chat)
+          if (launchError) return { workspace, launchError }
+          const agent = { id: randomUUID(), workspaceId: workspace.id, cwd: workspace.path, kindId: req.kindId }
+          this.track(group, agent, workspace, prompt, settings, true, 0)
+          return { workspace, agent }
+        }
+        const result = await this.workers.start(req, prompt, chat)
+        if (result.agent) this.track(group, result.agent, result.workspace, prompt, settings, false, 0)
         return result
       },
       // Hold the same reservation as teardown until the job is visible to busy().

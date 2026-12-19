@@ -130,7 +130,17 @@ export const state = z
 // A worker can move between Chat and a terminal without changing its ID.
 // Renderers need both lists from the same main-process turn.
 export const inventory = state.safeExtend({ workerTabs: tab.array() })
-export const persistedState = state.safeExtend({ lastHandoffs: z.record(text, z.uuid()).optional() })
+// Startup uses these IDs to decide which running terminals to keep.
+export const terminalId = z.guid()
+export const persistedState = state
+  .safeExtend({
+    agents: session.extend({ id: terminalId }).array(),
+    lastHandoffs: z.record(text, z.uuid()).optional()
+  })
+  .refine(({ projects, workspaces }) => {
+    const mains = workspaces.filter((w) => w.kind === 'main')
+    return mains.length === projects.length && new Set(mains.map((w) => w.projectId)).size === projects.length
+  }, 'Each project must have exactly one Main workspace')
 export const recent = z.array(z.object({ path: text, lastUsed: num }))
 export const diff = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('no-repo') }),

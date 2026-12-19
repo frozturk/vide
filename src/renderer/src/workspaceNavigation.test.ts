@@ -7,16 +7,22 @@ import {
   confirmDeleteWorkspace,
   createWorkspace,
   dropAgent,
+  openChat,
   requestClose,
+  requestDeleteWorkspace,
   restoreAgent,
+  selectAgent,
+  selectWorker,
   selectSibling,
   selectWorkspace,
+  switchWorker,
   updateWorkers,
+  updateWorkerActivity,
   syncState
 } from './actions'
 import { dispatch } from './shortcuts'
 import { reportView } from './machineViews'
-import { readyTerminal, useStore } from './store'
+import { interaction, readyTerminal, useStore } from './store'
 import { activateVisual, createTerminal, refit } from './terminals'
 import { sidebarWorkspaces } from '../../shared/sidebar'
 import { overview } from '../../shared/machines'
@@ -480,17 +486,19 @@ it('opens a chat-only workspace from shortcuts and keeps mixed tabs independent 
   expect(activateVisual).toHaveBeenCalledTimes(1)
 })
 
+const workerTab = {
+  scope: 'all',
+  agentId: 'job',
+  workspaceId: 'a-main',
+  title: 'Task',
+  kindId: 'codex',
+  status: 'idle' as const
+}
+
 it('preserves a draft when a remote handoff changes worker tabs before the terminal inventory arrives', async () => {
   const previous = window
   const { projects, workspaces, agents } = useStore.getState()
-  const tab = {
-    scope: 'all',
-    agentId: 'job',
-    workspaceId: 'a-main',
-    title: 'Task',
-    kindId: 'codex',
-    status: 'idle' as const
-  }
+  const tab = workerTab
   const native = { projects, workspaces, agents, workerTabs: [tab] }
   const terminal = {
     projects,
@@ -511,19 +519,150 @@ it('preserves a draft when a remote handoff changes worker tabs before the termi
   vi.stubGlobal('window', { vide: { stateLoad }, machines: { drafts } })
   try {
     updateWorkers('all', [tab])
+    selectWorker('job')
     agentDrafts.set('job', 'follow up')
     await syncState()
     expect(useStore.getState().workerTabs).toEqual([])
     await syncState()
     expect(useStore.getState().agents.some((a) => a.id === 'job')).toBe(true)
+    expect(useStore.getState()).toMatchObject({
+      selectedId: 'job',
+      selectedWorkerId: null,
+      selectedWorkspaceId: 'a-main'
+    })
     updateWorkers('all', [tab])
     await syncState()
+    expect(useStore.getState()).toMatchObject({
+      selectedId: null,
+      selectedWorkerId: 'job',
+      selectedWorkspaceId: 'a-main'
+    })
     expect(agentDrafts.get('job').text).toBe('follow up')
     expect(drafts.mock.calls).toEqual([[true]])
     await syncState()
     expect(drafts.mock.calls).toEqual([[true], [false]])
   } finally {
     agentDrafts.clear('job')
+    vi.stubGlobal('window', previous)
+  }
+})
+
+it.each(['chat', 'another tab'])('does not steal focus when a handoff finishes behind %s', async (destination) => {
+  const previous = window
+  const { projects, workspaces, agents } = useStore.getState()
+  const job = {
+    scope: 'all',
+    agentId: 'job',
+    workspaceId: 'a-main',
+    kindId: 'codex',
+    status: 'idle' as const,
+    title: 'Task'
+  }
+  updateWorkers('all', [job])
+  selectWorker('job')
+  const stateLoad = async () => {
+    updateWorkers('all', [])
+    if (destination === 'chat') openChat()
+    else selectAgent('a-terminal', 'click')
+    vi.mocked(activateVisual).mockClear()
+    return { projects, workspaces, agents: [...agents, agent('job', 'a-main')], workerTabs: [] }
+  }
+  vi.stubGlobal('window', { vide: { stateLoad, chatSwitch: vi.fn() } })
+  try {
+    await switchWorker('all', job.agentId, 'terminal')
+    expect(useStore.getState()).toMatchObject(
+      destination === 'chat' ? { chatScope: 'all', selectedId: 'job' } : { chatScope: null, selectedId: 'a-terminal' }
+    )
+    expect(activateVisual).not.toHaveBeenCalled()
+  } finally {
+    vi.stubGlobal('window', previous)
+  }
+})
+
+it.each(['all', 'b'])(
+  'opens a terminal from a Chat card only if still in the initiating Chat (now %s)',
+  async (scope) => {
+    const previous = window
+    const { projects, workspaces, agents } = useStore.getState()
+    openChat('all')
+    const stateLoad = async () => {
+      openChat(scope)
+      return { projects, workspaces, agents: [...agents, agent('job', 'a-main')], workerTabs: [] }
+    }
+    vi.stubGlobal('window', { vide: { stateLoad, chatSwitch: vi.fn() } })
+    try {
+      await switchWorker('all', 'job', 'terminal')
+      expect(useStore.getState()).toMatchObject(
+        scope === 'all' ? { chatScope: null, selectedId: 'job' } : { chatScope: 'b', selectedId: 'a-terminal' }
+      )
+    } finally {
+      vi.stubGlobal('window', previous)
+    }
+  }
+)
+
+it('retains the latest worker activity during a read without losing other workers or changing focus', async () => {
+  const previous = window
+  const { projects, workspaces, agents } = useStore.getState()
+  const job = {
+    scope: 'all',
+    agentId: 'job',
+    workspaceId: 'a-main',
+    kindId: 'codex',
+    status: 'busy' as const,
+    title: 'Task'
+  }
+  updateWorkers('all', [job])
+  selectWorker('job')
+  const stateLoad = async () => {
+    updateWorkerActivity('all', job.agentId, 'Editing')
+    useStore.setState({ selectedWorkspaceId: 'b-main', selectedId: 'b-terminal', chatScope: 'all' })
+    return { projects, workspaces, agents, workerTabs: [job, { ...job, agentId: 'second' }] }
+  }
+  vi.stubGlobal('window', { vide: { stateLoad } })
+  try {
+    await syncState()
+    expect(useStore.getState()).toMatchObject({
+      workerTabs: [{ agentId: 'job', activity: 'Editing' }, { agentId: 'second' }],
+      selectedId: 'b-terminal',
+      chatScope: 'all'
+    })
+    expect(activateVisual).not.toHaveBeenCalled()
+  } finally {
+    vi.stubGlobal('window', previous)
+  }
+})
+
+it('clears only removed project prompts and invalid dialogs, including delayed status replies', async () => {
+  const previous = window
+  const { agents, workspaces, projects } = useStore.getState()
+  const stateLoad = async () => ({
+    projects: projects.slice(1),
+    workspaces: workspaces.slice(1),
+    agents: agents.slice(1),
+    workerTabs: []
+  })
+  let finish!: () => void
+  const worktreeStatus = () =>
+    new Promise<void>((resolve) => {
+      finish = resolve
+    })
+  vi.stubGlobal('window', { vide: { stateLoad, worktreeStatus } })
+  try {
+    const request = requestDeleteWorkspace('a-main')
+    useStore.setState({
+      chatPending: { all: 1, a: 2, b: 3 },
+      lastChat: 'a',
+      dialog: { kind: 'delete-workspace', workspaceId: 'a-main', dirty: true, hasOwnCommits: false }
+    })
+    await syncState()
+    expect(useStore.getState().chatPending).toEqual({ all: 1, b: 3 })
+    expect(useStore.getState().lastChat).toBe('all')
+    expect(interaction(useStore.getState())).toBe('terminal')
+    finish()
+    await request
+    expect(useStore.getState().dialog).toBeNull()
+  } finally {
     vi.stubGlobal('window', previous)
   }
 })

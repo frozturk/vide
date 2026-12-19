@@ -50,6 +50,8 @@ jobs:
       - run: npm test
       - run: npm run test:rtc
         if: runner.os == 'macOS'
+      - run: npm run test:startup
+        if: runner.os == 'macOS'
       - run: npm run package -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

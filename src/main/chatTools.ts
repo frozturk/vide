@@ -115,8 +115,7 @@ export interface Workers {
   start(
     req: WorkspaceCreateRequest,
     prompt: string,
-    owner?: string,
-    chat?: ScriptChat
+    chat: ScriptChat
   ): Promise<{ workspace: Workspace; agent?: SessionAgent; launchError?: string }>
 }
 
@@ -337,7 +336,6 @@ export async function callTool(ctx: Context, tool: string, args: unknown): Promi
       const result = await workers.start(
         { projectId: project.id, kindId, name, ...(references.length ? { references } : {}) },
         task,
-        undefined,
         ctx.scriptChat
       )
       const { workspace, agent, launchError } = result

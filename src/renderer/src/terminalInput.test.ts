@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Agent } from '../../shared/types'
 import { applyAgentState, selectAgent } from './actions'
-import { reportView } from './machineViews'
+import { installMachines, reportView } from './machineViews'
+import type { Machine } from '../../shared/machines'
 import { useStore } from './store'
 import { disposeTerminal, terminals } from './terminals'
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null })
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener() {} }) })
+  vi.stubGlobal('window', {
+    machines: { current: 'remote' },
+    matchMedia: () => ({ matches: false, addEventListener() {} })
+  })
   vi.stubGlobal('document', { visibilityState: 'visible' })
   vi.stubGlobal('requestAnimationFrame', () => 0)
 })
@@ -38,7 +42,7 @@ beforeEach(() => {
         new Promise<Agent>((resolve) => pending.push(() => resolve(agents.find((a) => a.id === id)!)))
     }
   })
-  useStore.setState({ ...useStore.getInitialState(), agents, booting: false }, true)
+  useStore.setState({ ...useStore.getInitialState(), agents, booting: false, machineActive: true }, true)
   unsubscribe = useStore.subscribe(reportView)
 })
 
@@ -114,6 +118,36 @@ it('never replays input from an abandoned view or a previous connection', async 
   term.input('current')
   while (pending.length) await attach()
   expect(writes.mock.calls).toEqual([['one', 'current']])
+})
+
+it('pauses input on a recovering desktop link until the selected terminal reattaches', async () => {
+  const peer: Machine = { id: 'remote', name: 'Remote', status: 'online' }
+  const refresh = vi.fn()
+  let update!: (machines: Machine[]) => void
+  Object.assign(window.machines!, {
+    list: async () => [peer],
+    onList: (listener: typeof update) => {
+      update = listener
+    },
+    onSelect: vi.fn(),
+    ready: vi.fn()
+  })
+  installMachines(refresh)
+  const link = (status: 'direct' | 'reconnecting') => {
+    update([{ ...peer, links: { route: { status } } }])
+  }
+  selectAgent('one', 'click')
+  await attach()
+  const term = terminals.get('one')!.term
+  link('reconnecting')
+  term.input('offline')
+  expect(useStore.getState().terminalView).toBeNull()
+  link('direct')
+  expect(refresh).toHaveBeenCalledOnce()
+  term.input('new')
+  expect(writes).not.toHaveBeenCalled()
+  await attach()
+  expect(writes.mock.calls).toEqual([['one', 'new']])
 })
 
 it('scopes Ctrl to one live compact terminal', async () => {

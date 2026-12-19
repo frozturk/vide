@@ -75,14 +75,36 @@ async function openDraft() {
   const hasDrafts = startMachines(win, async () => overview)
   const group = fixture.group!
   group.scope('A')
-  group.roster([{ ...peer, invited: true }], vi.fn(), vi.fn())
+  const write = vi.fn()
+  group.roster([{ ...peer, invited: true }], write, vi.fn())
   group.receive(peer.session, { t: 'overview', value: overview })
   await fixture.handlers.get('machines:select')!({ sender }, { machine: peer.id })
   const guest = { sender: fixture.guest }
   fixture.listeners.get('machines:ready')!(guest)
   fixture.listeners.get('machines:drafts')!(guest, true)
-  return { group, hasDrafts, guest, overview }
+  return { group, hasDrafts, guest, overview, write }
 }
+
+it('blocks terminal input during ICE recovery without closing the view or cancelling reads', async () => {
+  const { group, hasDrafts, guest, write } = await openDraft()
+  const input = (data: string) => fixture.listeners.get('machines:send')!(guest, 'pty:input', { agentId: 'a', data })
+  const read = fixture.handlers.get('machines:invoke')!(guest, 'config:get')
+  group.link(peer.id, peer.session, { status: 'reconnecting' })
+  input('lost')
+  expect(write).toHaveBeenCalledOnce()
+  expect(hasDrafts()).toBe(true)
+  group.link(peer.id, peer.session, { status: 'direct' })
+  group.receive(peer.session, { t: 'result', id: write.mock.calls[0][1].id, ok: true, value: { agentKinds: [] } })
+  await expect(read).resolves.toEqual({ agentKinds: [] })
+  input('new')
+  expect(write).toHaveBeenCalledTimes(2)
+  expect(write).toHaveBeenLastCalledWith(peer.session, {
+    t: 'send',
+    ch: 'pty:input',
+    arg: { agentId: 'a', data: 'new' }
+  })
+  expect(fixture.guest.close).not.toHaveBeenCalled()
+})
 
 it('retains the guest and quit warning across signaling loss and peer session changes', async () => {
   const { group, hasDrafts, guest, overview } = await openDraft()

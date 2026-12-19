@@ -2,7 +2,7 @@ import { hasKey, remoteEvents } from '../shared/channels'
 import { overview } from '../shared/contracts'
 import { RemoteRequests } from '../shared/remoteRequests'
 import { decodePtyFrame } from '../shared/ptyFrame'
-import type { Machine, MachineOverview } from '../shared/machines'
+import { machineReady, type Machine, type MachineOverview } from '../shared/machines'
 import type { Packet, Peer, PeerWrite } from './relay'
 import { openRemoteClient } from './web'
 
@@ -90,6 +90,7 @@ export class MachineConnection {
   }
 
   send(ch: string, arg: unknown): void {
+    if (ch === 'pty:input' && !machineReady(this.machine)) return
     if (!this.closed && this.machine.status === 'online') this.write({ t: 'send', ch, arg })
   }
 

@@ -147,14 +147,7 @@ async function bootstrap(): Promise<void> {
   )
 
   window.vide.onChatChanged(({ scope, pending, workers, activity }) => {
-    if (activity) {
-      useStore.setState((s) => ({
-        workerTabs: s.workerTabs.map((w) =>
-          w.scope === scope && w.agentId === activity.agentId ? { ...w, activity: activity.label } : w
-        )
-      }))
-      return
-    }
+    if (activity) return actions.updateWorkerActivity(scope, activity.agentId, activity.label)
     if (workers) actions.updateWorkers(scope, workers)
     const s = useStore.getState()
     if ((s.chatPending[scope] ?? 0) !== pending)

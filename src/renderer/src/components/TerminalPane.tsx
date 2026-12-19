@@ -2,9 +2,8 @@ import { runtime } from '../runtime'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WorkerPane } from './WorkerPane'
 import {
-  openChat,
   selectWorker,
-  syncState,
+  switchWorker,
   openAddTerminalDialog,
   openSpawnDialog,
   requestClose,
@@ -72,10 +71,7 @@ export function TerminalPane(): React.JSX.Element {
             return
           setSwitching(true)
           try {
-            const scope = await window.vide.chatSwitch(projectId, selectedId, 'chat')
-            await syncState()
-            if (useStore.getState().workerTabs.some((w) => w.agentId === selectedId)) selectWorker(selectedId)
-            else openChat(scope)
+            await switchWorker(projectId, selectedId, 'chat')
           } catch (e) {
             alert(String(e))
           } finally {

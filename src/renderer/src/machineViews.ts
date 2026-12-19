@@ -1,6 +1,6 @@
-import type { Machine } from '../../shared/machines'
+import { machineReady, type Machine } from '../../shared/machines'
 import { runtime } from './runtime'
-import { readyTerminal, useStore } from './store'
+import { readyTerminal, selectedAgent, useStore } from './store'
 import { activateVisual, createTerminal, feedData, terminals, refit } from './terminals'
 import * as actions from './actions'
 
@@ -14,13 +14,12 @@ export function reportView(): void {
     return
   }
   if (!s.machineActive && remote && !s.terminalView) return
-  const selected = s.machineActive && !s.chatScope ? s.selectedId : null
+  // Inventory can select a handoff before its terminal has been restored.
+  const agent = s.machineActive && !s.chatScope ? selectedAgent(s) : null
+  const selected = agent?.id ?? null
   // Mount the selected xterm even when a browser loads in the background.
   // Subscribe to the host only when this view can display its output.
-  if (selected && !runtime.local && !terminals.has(selected)) {
-    const agent = s.agents.find((a) => a.id === selected)
-    if (agent) createTerminal(selected, agent.kindId)
-  }
+  if (agent && !runtime.local && !terminals.has(agent.id)) createTerminal(agent.id, agent.kindId)
   // Electron can still report a newly selected WebContentsView as hidden.
   const visible = remote || document.visibilityState === 'visible'
   const id = visible && selected && s.statuses[selected] !== 'exited' ? selected : null
@@ -71,7 +70,7 @@ export function installMachines(refreshRemote: () => void): void {
       useStore.setState({ machines })
       return
     }
-    const online = machine?.status === 'online'
+    const online = machineReady(machine)
     const reconnected = online && s.connection !== 'online'
     useStore.setState({ machines, connection: online ? 'online' : 'reconnecting' })
     if (reconnected) refreshRemote()

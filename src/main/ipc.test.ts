@@ -9,9 +9,10 @@ import { remoteDiff } from './ipc/git'
 import { configFor } from './ipc/desktop'
 import { chat, readTerminal } from './chatRuntime'
 import { removeProject } from './services/projects'
+import { createWorkspace } from './services/workspaces'
 import { wireIpc } from './ipc'
 import { attachTerminal } from './services/terminals'
-import { attachPty, canResume, spawnPty } from './pty'
+import { attachPty, canResume, killPty, spawnPty } from './pty'
 import { DESKTOP, registerClient, unregisterClient } from './clients'
 import { cancelScripts } from './lifecycle'
 
@@ -212,14 +213,72 @@ describe('conversation recovery', () => {
 })
 
 describe('folder projects', () => {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim()
+
+  function initRepository() {
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'vide@example.test')
+    git('config', 'user.name', 'Vide Test')
+    git('commit', '--allow-empty', '-m', 'base')
+  }
+
+  it('prepares and registers a worker checkout without launching a terminal', async () => {
+    initRepository()
+    const { project } = await invoke('project:add', { path: root })
+    const request = { projectId: project.id, kindId: 'claude', name: 'prepare' }
+    const result = await createWorkspace(request, DESKTOP, { mode: 'prepare' })
+    expect(result).toEqual({ workspace: mocks.state.workspaces[1] })
+    expect(existsSync(result.workspace.path)).toBe(true)
+    expect(mocks.state.agents).toEqual([])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+
+  it('handles a locked worktree and publishes only confirmed stops if deletion fails partway', async () => {
+    initRepository()
+    const { project } = await invoke('project:add', { path: root })
+    const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'task' })
+    const workspaceId = workspace.id
+    const second = await invoke('terminal:spawn', { workspaceId, kindId: 'shell' })
+    const untouched = await invoke('terminal:spawn', { workspaceId: mocks.state.workspaces[0].id, kindId: 'shell' })
+    const remove = () => invoke('workspace:delete', { workspaceId, branchAction: 'keep' })
+    const caller = vi.fn()
+    const viewer = vi.fn()
+    registerClient(DESKTOP, caller)
+    registerClient('viewer', viewer)
+    try {
+      git('worktree', 'lock', workspace.path)
+      await expect(remove()).rejects.toThrow('locked')
+      expect(killPty).not.toHaveBeenCalled()
+      expect(caller).not.toHaveBeenCalled()
+      git('worktree', 'unlock', workspace.path)
+
+      vi.mocked(killPty).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Kill failed'))
+      await expect(remove()).rejects.toThrow('Kill failed')
+      expect(mocks.state.agents.map((a) => a.id)).toEqual([second.id, untouched.id])
+      expect(caller).toHaveBeenCalledExactlyOnceWith('state:changed', null)
+      expect(viewer).toHaveBeenCalledExactlyOnceWith('state:changed', null)
+
+      vi.mocked(killPty).mockImplementationOnce(async () => {
+        git('worktree', 'lock', workspace.path)
+      })
+      await expect(remove()).rejects.toThrow()
+      expect(mocks.state.agents.map((a) => a.id)).toEqual([untouched.id])
+      expect(mocks.state.workspaces).toContainEqual(workspace)
+      expect(caller).toHaveBeenCalledTimes(2)
+      expect(viewer).toHaveBeenCalledTimes(2)
+      git('worktree', 'unlock', workspace.path)
+      await remove()
+      expect(mocks.state.workspaces).not.toContainEqual(workspace)
+      expect(killPty).toHaveBeenCalledTimes(3)
+    } finally {
+      unregisterClient('viewer')
+    }
+  })
+
   it.runIf(process.platform !== 'win32')(
     'waits for setup before launch and preserves the workspace when teardown fails',
     async () => {
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
-      git('init', '-b', 'main')
-      git('config', 'user.email', 'vide@example.test')
-      git('config', 'user.name', 'Vide Test')
-      git('commit', '--allow-empty', '-m', 'base')
+      initRepository()
       const { project } = await invoke('project:add', { path: root })
       mkdirSync(join(root, '.vide'))
       const config = join(root, '.vide/config.json')
@@ -269,9 +328,7 @@ describe('folder projects', () => {
   )
 
   it('reserves saved paths until forgotten and refuses ambiguous checkout ownership', async () => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git('init', '-b', 'main')
-    git('-c', 'user.name=Vide', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-m', 'base')
+    initRepository()
     const { project } = await invoke('project:add', { path: root })
     const create = (kindId = 'shell') => invoke('workspace:create', { projectId: project.id, kindId, name: 'repeat' })
     await expect(create('removed')).rejects.toThrow('Unknown agent')
@@ -292,11 +349,7 @@ describe('folder projects', () => {
   })
 
   it('checks the named branch and honors explicit keep even when the branch is at its starting point', async () => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git('init', '-b', 'main')
-    git('config', 'user.email', 'vide@example.test')
-    git('config', 'user.name', 'Vide Test')
-    git('commit', '--allow-empty', '-m', 'base')
+    initRepository()
     const { project } = await invoke('project:add', { path: root })
     const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'test' })
     git('-C', workspace.path, 'switch', '-c', 'another')
@@ -313,11 +366,7 @@ describe('folder projects', () => {
     { commit: true, detach: true, approve: false, kept: true },
     { commit: true, detach: false, approve: true, kept: false }
   ])('separates discarding files from branch approval %o', async ({ commit, detach, approve, kept }) => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git('init', '-b', 'main')
-    git('config', 'user.email', 'vide@example.test')
-    git('config', 'user.name', 'Vide Test')
-    git('commit', '--allow-empty', '-m', 'base')
+    initRepository()
     const { project } = await invoke('project:add', { path: root })
     const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'feature' })
     writeFileSync(join(workspace.path, 'file'), 'change')
@@ -338,11 +387,7 @@ describe('folder projects', () => {
   it.each(['feature/base', 'refs/remotes/origin/base'])(
     'creates from %s and preserves the current checkout',
     async (baseBranch) => {
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-      git('init', '-b', 'main')
-      git('config', 'user.email', 'vide@example.test')
-      git('config', 'user.name', 'Vide Test')
-      git('commit', '--allow-empty', '-m', 'initial')
+      initRepository()
       const mainSha = git('rev-parse', 'HEAD')
       git('checkout', '-b', 'feature/base')
       git('commit', '--allow-empty', '-m', 'base branch commit')
@@ -392,11 +437,7 @@ describe('folder projects', () => {
   it.runIf(process.platform !== 'win32')(
     'requires explicit discard approval for local files, including changes made by teardown',
     async () => {
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
-      git('init', '-b', 'main')
-      git('config', 'user.email', 'vide@example.test')
-      git('config', 'user.name', 'Vide Test')
-      git('commit', '--allow-empty', '-m', 'base')
+      initRepository()
       const path = join(root, '.vide/worktrees/task')
       git('worktree', 'add', '-b', 'vide/task', path)
       const file = join(path, 'local')
