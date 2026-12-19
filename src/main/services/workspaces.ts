@@ -7,7 +7,7 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceDeleteRequest
 } from '../../shared/types'
-import { removeBrowserWorkspace } from '../browser'
+import { hasBrowserTabs, removeBrowserWorkspace } from '../browser'
 import { broadcast } from '../clients'
 import { getConfig } from '../config'
 import {
@@ -115,6 +115,7 @@ function active(workspace: Workspace, mayHaveWorker: Ownership) {
   return (
     workspace.kind === 'main' ||
     workspace.setupFailed ||
+    hasBrowserTabs(workspace.id) ||
     mayHaveWorker(workspace.id, workspace.projectId) ||
     loadState().agents.some((a) => a.workspaceId === workspace.id)
   )

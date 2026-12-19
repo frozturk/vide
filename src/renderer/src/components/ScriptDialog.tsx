@@ -1,33 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ChatApproval } from '../../../shared/chat'
+import { useEffect, useRef } from 'react'
+import { updateScriptPrompt } from '../actions'
 import { useStore } from '../store'
 import { Decision } from './ChatCards'
 
 // Manual workspace operations stay on the initiating device. Chat delegates
 // show the same card in their conversation instead.
 export function ScriptDialog(): React.JSX.Element | null {
-  const [cards, setCards] = useState<ChatApproval[]>([])
+  const card = useStore((s) => s.scriptPrompts[0])
   const dialog = useRef<HTMLDialogElement>(null)
   const reconnecting = useStore((s) => s.connection === 'reconnecting')
-  useEffect(
-    () =>
-      window.vide.onScriptPrompt(({ id, card }) => {
-        setCards((items) => (card ? [...items, card] : items.filter((item) => item.id !== id)))
-      }),
-    []
-  )
-  useEffect(() => {
-    if (reconnecting) setCards([])
-  }, [reconnecting])
-  const card = cards[0]
   useEffect(() => {
     if (card) dialog.current?.showModal()
   }, [card])
   if (!card) return null
   const decide = (value: string | boolean) => {
-    void window.vide
-      .scriptDecide(card.id, value)
-      .catch(() => setCards((items) => items.filter((item) => item.id !== card.id)))
+    if (useStore.getState().connection !== 'online') return
+    void window.vide.scriptDecide(card.id, value).catch(() => updateScriptPrompt({ id: card.id }))
   }
   return (
     <dialog
@@ -44,7 +32,7 @@ export function ScriptDialog(): React.JSX.Element | null {
           <h3 className="font-medium">{card.title}</h3>
           <p className="my-4 whitespace-pre-wrap text-sm text-zinc-300 [overflow-wrap:anywhere]">{card.text}</p>
           <div className="flex justify-end gap-3 text-sm">
-            <button autoFocus onClick={() => decide(false)}>
+            <button autoFocus disabled={reconnecting} onClick={() => decide(false)}>
               Cancel
             </button>
             <button

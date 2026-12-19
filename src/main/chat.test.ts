@@ -127,6 +127,19 @@ it('starts workers and sends follow-ups directly without a Vide approval', async
   service.stop('all')
 })
 
+it('finishes a terminal follow-up even when the new reply has no plain-text preview', async () => {
+  const started = pendingTurn()
+  workers.describe = () => ({ state: 'idle', reply: 'Previous reply', replyAt: 123 })
+  await service.send('one', 'follow up', { summarize: false })
+  await (await started).call('vide_send', { agentId: 'one', prompt: 'Just give me a code block' })
+  workers.describe = () => ({ state: 'busy' })
+  await service.tick()
+  workers.describe = () => ({ state: 'idle', reply: '', replyAt: 456 })
+  await service.tick()
+  expect((await service.get('one')).jobs[0]).toMatchObject({ status: 'finished', reply: '' })
+  service.stop('one')
+})
+
 it('rejects a follow-up when the target changes during the call', async () => {
   const started = pendingTurn()
   await service.send('one', 'follow up')

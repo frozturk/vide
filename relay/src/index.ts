@@ -35,6 +35,7 @@ interface Host {
   name: string
   session: string
   allowed: string[]
+  accessReady: boolean
   protocol: string
 }
 const HASH = /^[a-f0-9]{64}$/
@@ -196,6 +197,7 @@ export class Instance extends DurableObject<Env> {
         name: d.name,
         session,
         allowed: [],
+        accessReady: false,
         protocol: url.searchParams.get('v') ?? ''
       } satisfies Host)
       await this.publish()
@@ -215,6 +217,9 @@ export class Instance extends DurableObject<Env> {
     const host = this.socket('host:' + target)
     if (!host) return deny(503)
     const h: Host = host.deserializeAttachment()
+    // A replacement session has no grants until the host publishes its list.
+    // A 403 here would tell open viewers to leave and discard their drafts.
+    if (!h.accessReady) return deny(503)
     if (!h.allowed.includes(id)) return deny(403)
     if (path === 'ping' || !path) return new Response(null, { status: 204, headers: { 'x-vide-protocol': h.protocol } })
     if (path !== 'ws' || !upgrade) return deny()
@@ -257,7 +262,8 @@ export class Instance extends DurableObject<Env> {
     if (!msg) return
     if (msg.t === 'access') {
       const allowed = msg.ids
-      if (JSON.stringify(allowed) === JSON.stringify(h.allowed)) return
+      if (h.accessReady && JSON.stringify(allowed) === JSON.stringify(h.allowed)) return
+      h.accessReady = true
       h.allowed = allowed
       ws.serializeAttachment(h)
       for (const client of this.ctx.getWebSockets('target:' + h.id)) {

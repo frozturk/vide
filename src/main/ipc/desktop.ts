@@ -1,4 +1,5 @@
 import type { Handlers } from '../../shared/channels'
+import { isDeepStrictEqual } from 'util'
 import { clipboard, dialog, shell, type BrowserWindow } from 'electron'
 import type { Config } from '../../shared/types'
 import { DESKTOP } from '../clients'
@@ -17,8 +18,11 @@ export function desktopHandlers(win: BrowserWindow) {
   return {
     'config:get': (_, clientId) => configFor(getConfig(), clientId),
     'config:reload': (_, clientId) => configFor(reloadConfig(), clientId),
-    'config:save': (config: Config, clientId) => {
-      saveConfig({ ...configFor(config, clientId), relayUrl: getConfig().relayUrl })
+    'config:save': ({ config, expected }, clientId) => {
+      const current = getConfig()
+      if (!isDeepStrictEqual(configFor(current, clientId), configFor(expected, clientId)))
+        throw new Error('Settings changed elsewhere. Reopen Settings to review the latest values before saving.')
+      saveConfig({ ...configFor(config, clientId), relayUrl: current.relayUrl })
       return configFor(getConfig(), clientId)
     },
     'config:open': async () => {

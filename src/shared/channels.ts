@@ -78,8 +78,13 @@ export const channels = {
     obj({ workspaceId: text.nullable(), visible: bool, x: num, y: num, width: num, height: num })
   ),
   'config:get': command('configGet', empty, schema.config),
-  'config:reload': command('configReload', empty, schema.config),
-  'config:save': command('configSave', schema.config, schema.config, 'config:changed'),
+  'config:reload': command('configReload', empty, schema.config, 'config:changed'),
+  'config:save': command(
+    'configSave',
+    obj({ config: schema.config, expected: schema.config }),
+    schema.config,
+    'config:changed'
+  ),
   'config:open': local('configOpen', empty),
   'terminal:spawn': command('terminalSpawn', obj({ kindId: text, workspaceId: text }), schema.agent, 'state:changed'),
   'terminal:attach': command('terminalAttach', obj({ id: text }), schema.agent.nullable()),
@@ -92,7 +97,7 @@ export const channels = {
   'state:load': command('stateLoad', empty, schema.inventory),
   'project:add': command(
     'projectAdd',
-    path,
+    path.extend({ projectOnly: bool.optional() }),
     obj({ project: schema.project, workspace: schema.workspace }),
     'state:changed'
   ),

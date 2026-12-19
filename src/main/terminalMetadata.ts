@@ -41,9 +41,9 @@ async function pollTitles(ptys: Sources, save: SaveTitles): Promise<void> {
     const entry = [...clients.values()].find((e) => !e.exit && e.p.connected)
     const session = entry && sessions.get(entry.sessionName)
     if (!session) continue
-    const text = session.replyAt > (lastReplies.get(agentId)?.at ?? 0) ? replyText(session.reply) : null
-    if (text) {
-      const reply = { text, at: session.replyAt }
+    if (session.replyAt > (lastReplies.get(agentId)?.at ?? 0)) {
+      // Completion belongs to the Stop event even when the preview strips all of its text.
+      const reply = { text: replyText(session.reply) ?? '', at: session.replyAt }
       lastReplies.set(agentId, reply)
       broadcast('pty:reply', { agentId, ...reply })
     }

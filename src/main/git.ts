@@ -1,7 +1,7 @@
 import { appendFile, lstat, mkdir, readFile, stat } from 'fs/promises'
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
-import { dirname, join, resolve, sep } from 'path'
+import { basename, dirname, join, resolve, sep } from 'path'
 import { promisify } from 'util'
 import type {
   DiffFile,
@@ -28,15 +28,31 @@ async function git(cwd: string, args: string[]): Promise<string> {
 
 export async function repoRoot(cwd: string): Promise<string | null> {
   try {
-    return resolve((await git(cwd, ['rev-parse', '--show-toplevel'])).trim())
+    return resolve((await git(cwd, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, ''))
   } catch {
     return null
   }
 }
 
-async function mainRepoRoot(cwd: string): Promise<string> {
-  const common = (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()
-  return dirname(resolve(cwd, common))
+export async function mainRepoRoot(cwd: string): Promise<string> {
+  const dirs = await git(cwd, [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-dir',
+    '--git-common-dir',
+    '--show-toplevel'
+  ])
+  const paths = dirs.replace(/\r?\n$/, '').split(/\r?\n/)
+  if (paths.length !== 3 || paths.some((path) => !path)) throw new Error('Could not identify the Git checkout')
+  const [dir, common, checkout] = paths
+  if (dir === common) return resolve(checkout)
+  if (basename(common) === '.git') return dirname(resolve(common))
+
+  // Submodules can set core.worktree. With --separate-git-dir, Git may
+  // only know the metadata location. Verify the enclosing project in that case.
+  const candidate = (await repoRoot(common)) ?? (await repoRoot(dirname(checkout)))
+  if (candidate && (await git(candidate, ['rev-parse', '--absolute-git-dir'])).trimEnd() === common) return candidate
+  throw new Error('Could not identify the main Git checkout')
 }
 
 export async function projectRootOf(cwd: string): Promise<string> {

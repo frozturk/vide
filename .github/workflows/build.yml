@@ -19,7 +19,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: relay/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            relay/package-lock.json
+      - run: npm ci
+        working-directory: .
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

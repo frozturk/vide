@@ -28,6 +28,7 @@ export interface VideStore {
   chatScope: string | null
   lastChat: string
   chatPending: Record<string, number>
+  scriptPrompts: import('../../shared/chat').ChatApproval[]
   booting: boolean
   config: Config | null
   projects: Project[]
@@ -73,6 +74,7 @@ export const useStore = create<VideStore>(() => ({
   selectedWorkerId: null,
   lastChat: 'all',
   chatPending: {},
+  scriptPrompts: [],
   booting: true,
   config: null,
   projects: [],

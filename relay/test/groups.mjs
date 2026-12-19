@@ -1,5 +1,6 @@
 import { PROTOCOL, readToHost, readToViewer } from '../../src/shared/protocol.ts'
 import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { randomBytes, createHash } from 'node:crypto'
@@ -42,7 +43,7 @@ async function until(fn) {
   }
   assert.fail('Timed out waiting for ' + fn)
 }
-function setup(t, config = access) {
+function setup(t, config = access, assets = async (req) => new Response(new URL(req.url).pathname)) {
   const options = (bindings) =>
     convertV4MiniflareOptions({
       modules: true,
@@ -57,7 +58,7 @@ function setup(t, config = access) {
         assert.equal(req.url, issuer + '/cdn-cgi/access/certs')
         return Response.json(jwks)
       },
-      serviceBindings: { ASSETS: async (req) => new Response(new URL(req.url).pathname) }
+      serviceBindings: { ASSETS: assets }
     })
   const mf = new Miniflare(options(config))
   const redeploy = (bindings) => mf.setOptions(options(bindings))
@@ -200,6 +201,51 @@ test('isolates networks and routes only signaling after a directional grant', as
   assert.deepEqual(other.messages, [])
 })
 
+test('a replaced host stays temporarily unavailable until it restores viewer access', async (t) => {
+  const { host, phone, request, create } = setup(t)
+  const { key } = await create('A')
+  const desk = await host('desktop', key)
+  const viewer = await phone(key)
+  const ping = async () => (await request('/i/' + desk.id + '/ping', { cookie: viewer.cookie })).status
+  desk.send({ t: 'access', ids: [viewer.id] })
+  await until(async () => (await ping()) === 204)
+  const replacement = await request('/host?v=' + PROTOCOL, { authorization: desk.authorization, upgrade: 'websocket' })
+  assert.equal(replacement.status, 101)
+  replacement.webSocket.accept()
+  assert.equal(await ping(), 503)
+  replacement.webSocket.send(JSON.stringify({ t: 'access', ids: [viewer.id] }))
+  await until(async () => (await ping()) === 204)
+  replacement.webSocket.send(JSON.stringify({ t: 'access', ids: [] }))
+  await until(async () => (await ping()) === 403)
+})
+
+test('serves the built viewer for a matching host and rejects an incompatible bundle', async (t) => {
+  let mismatch = false
+  const { host, phone, request, create } = setup(t, access, async (req) => {
+    const path = new URL(req.url).pathname
+    if (mismatch && path === '/app/protocol.txt') return new Response(String(PROTOCOL + 1))
+    return new Response(await readFile('public' + path))
+  })
+  const { key } = await create('A')
+  const desk = await host('desktop', key)
+  const viewer = await phone(key)
+  desk.send({ t: 'access', ids: [viewer.id] })
+  await until(async () => (await viewer.devices()).hosts[0].allowed)
+  const path = '/i/' + desk.id + '/'
+  const open = () => request(path, { cookie: viewer.cookie }, { redirect: 'manual' })
+  const res = await open()
+  assert.equal(res.status, 200)
+  const html = await res.text()
+  assert.match(html, /id="root"/)
+  const entry = html.match(/<script[^>]+src="\.\/(assets\/[^"]+\.js)"/)?.[1]
+  assert.ok(entry)
+  const scriptResponse = await request(path + entry, { cookie: viewer.cookie })
+  assert.equal(scriptResponse.status, 200)
+  assert.equal(await scriptResponse.text(), await readFile('public/app/' + entry, 'utf8'))
+  mismatch = true
+  assert.equal((await open()).status, 409)
+})
+
 test('phone is a viewer only, denied until allowed and disconnected on revocation', async (t) => {
   const { host, phone, request, admin, create } = setup(t)
   const { id: networkId, key: a } = await create('A')
@@ -211,7 +257,9 @@ test('phone is a viewer only, denied until allowed and disconnected on revocatio
   const headers = { origin, cookie: viewer.cookie, upgrade: 'websocket' }
   const path = '/i/' + desk.id + '/ws?v=' + PROTOCOL
   assert.equal((await request('/host', headers)).status, 401)
-  assert.equal((await request(path, headers)).status, 403)
+  assert.equal((await request(path, headers)).status, 503)
+  desk.send({ t: 'access', ids: [] })
+  await until(async () => (await request(path, headers)).status === 403)
   desk.send({ t: 'access', ids: [viewer.id] })
   await until(async () => (await viewer.devices()).hosts[0].allowed)
   assert.equal((await request(path, { ...headers, origin: 'https://other.example' })).status, 403)

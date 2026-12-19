@@ -15,6 +15,7 @@ import {
   selectWorker,
   selectSibling,
   selectWorkspace,
+  spawnFromDialog,
   switchWorker,
   updateWorkers,
   updateWorkerActivity,
@@ -81,6 +82,23 @@ beforeEach(() => {
     },
     true
   )
+})
+
+it('uses the checkout resolved by the host even when a different local path string matches', async () => {
+  const previous = window
+  const { projects, workspaces } = useStore.getState()
+  const linked = workspace('linked', 'a')
+  const projectAdd = async () => ({ project: projects[0], workspace: linked })
+  const terminalSpawn = vi.fn(async () => agent('new', linked.id))
+  vi.stubGlobal('window', { vide: { projectAdd, terminalSpawn } })
+  try {
+    await spawnFromDialog('shell', workspaces[0].path)
+    expect(terminalSpawn).toHaveBeenCalledWith({ kindId: 'shell', workspaceId: linked.id })
+    expect(useStore.getState().selectedWorkspaceId).toBe(linked.id)
+    expect(useStore.getState().workspaces).toContainEqual(linked)
+  } finally {
+    vi.stubGlobal('window', previous)
+  }
 })
 
 it('only lists computers this device can open, regardless of reverse access', () => {

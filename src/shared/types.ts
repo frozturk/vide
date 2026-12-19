@@ -46,6 +46,7 @@ export interface AttachRequest {
 
 export interface ProjectAddRequest {
   path: string
+  projectOnly?: boolean
 }
 
 export interface WorkspaceCreateRequest {
@@ -181,7 +182,7 @@ export interface VideApi {
 
   configGet(): Promise<Config>
   configReload(): Promise<Config>
-  configSave(config: Config): Promise<Config>
+  configSave(config: Config, expected: Config): Promise<Config>
   configOpen(): Promise<void>
   stateLoad(): Promise<Inventory>
   projectAdd(req: ProjectAddRequest): Promise<{ project: Project; workspace: Workspace }>

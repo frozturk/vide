@@ -1,7 +1,7 @@
 import type { Handlers } from '../../shared/channels'
 import { currentInventory, removeProjectChat, workspaceBusy, mayHaveWorker } from '../chatRuntime'
 import { loadRecent, recordRecent } from '../recent'
-import { addProject, removeProject } from '../services/projects'
+import { addProject, projectPath, removeProject } from '../services/projects'
 import { attachTerminal, closeTerminal, spawnTerminal } from '../services/terminals'
 import { adoptWorkspace, createWorkspace, deleteOrphan, deleteWorkspace, listOrphans } from '../services/workspaces'
 import { loadState } from '../state'
@@ -30,7 +30,7 @@ export function workspacesHandlers() {
     'workspace:create': (req, client) => opened(createWorkspace(req, client)),
     'workspace:adopt': (req, client) => opened(adoptWorkspace(req, client, mayHaveWorker)),
     'workspace:delete': (req, client) => deleteWorkspace(req, client, workspaceBusy),
-    'git:orphanWorktrees': (p) => listOrphans(p.cwd, mayHaveWorker),
+    'git:orphanWorktrees': (p) => listOrphans(projectPath(p.cwd), mayHaveWorker),
     'git:deleteOrphan': (p, client) => deleteOrphan(p.path, client, workspaceBusy, mayHaveWorker)
   } satisfies Partial<Handlers>
 }
