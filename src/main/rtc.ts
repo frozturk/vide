@@ -22,6 +22,7 @@ function readEvent(value: unknown): RtcEvent | undefined {
         break
       case 'reset':
       case 'failed':
+      case 'unanswered':
       case 'recovering':
       case 'recovered':
         return { t }

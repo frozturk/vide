@@ -31,6 +31,7 @@ type LinkStatus = 'connecting' | 'verifying' | 'waiting' | 'direct' | 'reconnect
 export interface LinkState {
   status: LinkStatus
   code?: string
+  reason?: 'no-answer'
 }
 export interface PairOptions {
   local: Endpoint

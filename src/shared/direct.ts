@@ -5,6 +5,7 @@ import type { Signal } from './protocol'
 interface Options extends Omit<PairOptions, 'fail' | 'send' | 'authenticated'> {
   signal(signal: Signal): void
   command(cmd: RtcCommand): void
+  offersUnanswered?(): void
 }
 
 // Pairing runs in Electron main (or the viewer itself). Only the ephemeral
@@ -17,6 +18,7 @@ export class Direct {
   private blocked = false
   private offerer = false
   private retries = 0
+  private unanswered = 0
   constructor(private options: Options) {}
 
   start(offerer: boolean, retry = false) {
@@ -36,6 +38,7 @@ export class Direct {
   retry() {
     if (this.closed || this.blocked) return
     this.retries = 0
+    this.unanswered = 0
     this.restart()
   }
   private restart() {
@@ -73,12 +76,16 @@ export class Direct {
       case 'data':
         return this.pairing?.receive(event.body)
       case 'failed':
-        this.reset({ status: 'failed' })
-        // Only the offerer schedules retries. Leave restrictive networks at
-        // a stable error after two attempts until the user chooses Retry.
-        if (this.offerer && this.retries < 2 && !this.closed && !this.blocked) {
-          this.timer = setTimeout(() => this.restart(), 2000 * 2 ** this.retries++)
+      case 'unanswered':
+        this.unanswered = event.t === 'unanswered' ? this.unanswered + 1 : 0
+        this.reset(event.t === 'unanswered' ? { status: 'failed', reason: 'no-answer' } : { status: 'failed' })
+        // Only the offerer drives recovery, so the two ends don't race.
+        if (!this.offerer || this.closed || this.blocked) return
+        if (this.retries >= 2) {
+          if (this.unanswered >= 2) this.options.offersUnanswered?.()
+          return
         }
+        this.timer = setTimeout(() => this.restart(), 2000 * 2 ** this.retries++)
         return
       case 'reset':
         return this.reset({ status: 'connecting' })
@@ -97,8 +104,10 @@ export class Direct {
           state: (next) => {
             this.state = next
             clearTimeout(this.timer)
-            if (next.status === 'direct') this.retries = 0
-            else this.timer = setTimeout(() => this.reject(), 300000)
+            if (next.status === 'direct') {
+              this.retries = 0
+              this.unanswered = 0
+            } else this.timer = setTimeout(() => this.reject(), 300000)
             state(next)
           }
         })

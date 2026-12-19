@@ -43,8 +43,13 @@ processes and browser panes stay on their respective computers.
 ### Direct connections
 
 Vide uses Cloudflare STUN to discover reachable addresses. A connection attempt
-times out after 15 seconds. Vide retries automatically and you can choose
-**Retry**. Some mobile, corporate and guest networks block direct connections.
+times out after 15 seconds. Vide retries twice automatically. If a previously
+connected desktop does not answer either retry, the desktop that initiated
+the connection refreshes its relay session once. It skips this step when it
+has other peer connections. Both devices keep their existing pairing.
+
+If the connection still fails, check that both devices are awake and online,
+then choose **Retry**. Some mobile, corporate and guest networks block direct connections.
 Try another network or put both devices on the same Wi-Fi. There is no TURN
 or WebSocket fallback.
 

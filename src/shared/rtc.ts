@@ -12,7 +12,7 @@ export type RtcEvent =
   | { t: 'signal'; signal: Signal }
   | { t: 'data'; body: Body }
   | { t: 'open'; token: string; local: string; remote: string }
-  | { t: 'reset' | 'failed' | 'recovering' | 'recovered' }
+  | { t: 'reset' | 'failed' | 'unanswered' | 'recovering' | 'recovered' }
 
 function fingerprint(description: RTCSessionDescription | null): string {
   const values = description?.sdp.match(/^a=fingerprint:.*$/gm)
@@ -86,17 +86,22 @@ export class RtcLink {
     this.pending = []
     pc?.close()
   }
-  private failed() {
+  private failed(reason: 'failed' | 'unanswered' = 'failed') {
     if (this.closed) return
     const notify = !this.offerer && this.authenticated
     this.clear()
-    this.emit({ t: 'failed' })
+    this.emit({ t: reason })
     if (notify) this.emit({ t: 'signal', signal: { kind: 'retry', attempt: this.attempt } })
   }
   private async start(requestOffer: boolean) {
     this.clear()
     this.emit({ t: 'reset' })
-    this.timer = setTimeout(() => this.failed(), 15000)
+    this.timer = setTimeout(() => {
+      // Only a published offer that timed out before an answer indicates
+      // missing signaling. ICE can fail even after both descriptions arrive.
+      const unanswered = this.offerer && this.described && !this.pc?.remoteDescription
+      this.failed(unanswered ? 'unanswered' : 'failed')
+    }, 15000)
     if (this.offerer) {
       this.attempt = crypto.randomUUID()
       const pc = this.create()

@@ -21,6 +21,7 @@ function connection(offerer: boolean) {
 }
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 it('bounds retries on a blocked network and allows a manual restart', () => {
@@ -75,5 +76,43 @@ it('requests a fresh offer on manual retry even when the answerer never saw the 
   link.run({ t: 'retry' })
   await vi.advanceTimersByTimeAsync(0)
   expect(signals.at(-1)).toEqual({ t: 'signal', signal: { kind: 'request-offer' } })
+  link.run({ t: 'close' })
+})
+
+it('distinguishes an unanswered offer from a timeout after the peer answered', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal(
+    'RTCPeerConnection',
+    class {
+      localDescription?: RTCSessionDescriptionInit
+      remoteDescription?: RTCSessionDescriptionInit
+      createDataChannel() {
+        return {}
+      }
+      createOffer() {
+        return { type: 'offer', sdp: 'local' }
+      }
+      setLocalDescription(description: RTCSessionDescriptionInit) {
+        this.localDescription = description
+      }
+      setRemoteDescription(description: RTCSessionDescriptionInit) {
+        this.remoteDescription = description
+      }
+      close() {}
+    }
+  )
+  const events: RtcEvent[] = []
+  const link = new RtcLink(true, (event) => events.push(event))
+  link.run({ t: 'start', offerer: true, requestOffer: false })
+  await vi.advanceTimersByTimeAsync(15000)
+  expect(events.at(-1)).toEqual({ t: 'unanswered' })
+
+  link.run({ t: 'retry' })
+  await vi.advanceTimersByTimeAsync(0)
+  const offer = events.at(-1)
+  if (offer?.t !== 'signal' || offer.signal.kind !== 'offer') throw new Error('Expected a new offer')
+  link.run({ t: 'signal', signal: { kind: 'answer', attempt: offer.signal.attempt, sdp: 'remote' } })
+  await vi.advanceTimersByTimeAsync(15000)
+  expect(events.at(-1)).toEqual({ t: 'failed' })
   link.run({ t: 'close' })
 })

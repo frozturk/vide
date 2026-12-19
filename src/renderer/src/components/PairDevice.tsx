@@ -15,7 +15,10 @@ export function PairDevice({ link, confirm, reject, retry }: Props) {
     reconnecting: 'Reconnecting…',
     verifying: 'Compare this code on both devices in Remote access. Confirm only if they match.',
     waiting: 'Waiting for confirmation on the other device…',
-    failed: 'Direct connection failed. This network may block peer-to-peer connections. Try another network.',
+    failed:
+      link.reason === 'no-answer'
+        ? 'No answer from the other device. Check that Vide is open there, then retry.'
+        : 'Direct connection failed. Check that both devices are awake and online, then retry.',
     changed: 'Device key changed. Access blocked. Remove the affected device and enroll it again.',
     rejected: 'Device verification failed or was cancelled.'
   }[status]

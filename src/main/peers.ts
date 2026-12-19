@@ -28,7 +28,7 @@ export function peerConnections(
   identity: RelayIdentity,
   group: RelayGroup,
   send: (msg: FromHost) => void,
-  failed: () => void,
+  reconnectRelay: () => void,
   online: () => void
 ) {
   const { base, id } = identity
@@ -50,16 +50,25 @@ export function peerConnections(
   }
   const attach = (peer: Peer, route: string, retry = false) => {
     const viewer = peer.role === 'viewer'
+    let wasConnected = false
     const transport = randomUUID()
     const bridge = (rtc ??= rtcView((target, event) => {
       for (const link of links.values()) if (link.transport === target) return link.direct.event(event)
-    }, failed))
+    }, reconnectRelay))
     const direct = new Direct({
       identity: keys,
       local: { id, session: localSession },
       remote: { id: peer.id, session: route },
       command: (cmd) => bridge.command(transport, cmd),
       signal: (signal) => send({ t: 'signal', to: route, signal }),
+      offersUnanswered: () => {
+        // A new relay session replaces every route. Protect other peers and
+        // require a verified connection before another refresh can happen.
+        if (viewer || !wasConnected || links.size !== 1 || links.get(route)?.direct !== direct) return
+        wasConnected = false
+        console.warn('[vide/relay] No answer to either desktop retry, refreshing the signaling session')
+        reconnectRelay()
+      },
       receive: (body) => {
         if (!viewer) return group.receive(route, body)
         if (!(body instanceof Uint8Array) && permitted.has(peer.id)) {
@@ -73,6 +82,7 @@ export function peerConnections(
         const link = links.get(route)
         if (!link || link.direct !== direct) return
         link.state = state
+        if (state.status === 'direct') wasConnected = true
         if (viewer) {
           if (state.status === 'direct' && permitted.has(peer.id)) {
             link.client ??= openRemoteClient((body) => direct.write(body), peer.id)
