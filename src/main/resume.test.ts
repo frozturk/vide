@@ -1,6 +1,6 @@
 import { execFileSync } from 'child_process'
 import { randomUUID } from 'crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -70,11 +70,17 @@ it('only resumes exact, validated IDs in the matching runtime and never replays 
 
 it.runIf(existsSync(binary))('records just the latest conversation ID and ignores unrelated hooks', () => {
   const env = { ...process.env, LITEMUX_SESSION: 'vide-claude-test', ...resumeEnv(info, tab, 'claude', 'claude') }
-  const record = (kind: string, id: string) =>
-    execFileSync(binary, [kind], {
-      env,
-      input: JSON.stringify({ session_id: id, prompt: 'private' })
-    })
+  const record = (kind: string, id: string) => {
+    // An unrelated hook exits before reading stdin. A pipe can race that exit and report EPIPE.
+    const file = join(dir, 'input.json')
+    writeFileSync(file, JSON.stringify({ session_id: id, prompt: 'private' }))
+    const input = openSync(file, 'r')
+    try {
+      execFileSync(binary, [kind], { env, stdio: [input, 'pipe', 'pipe'] })
+    } finally {
+      closeSync(input)
+    }
+  }
   record('codex', randomUUID())
   expect(resumeCommand(info, tab, claude)).toBeNull()
   record('claude', randomUUID())
