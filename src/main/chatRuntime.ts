@@ -23,7 +23,7 @@ import {
 } from './pty'
 import { isDevelopmentRuntime } from './runtime'
 import { loadState, updateState, saveWorkspaceReferences } from './state'
-import { withWorkspace } from './services/workspaceAccess'
+import { requireAgentCheckout, withWorkspace } from './services/workspaceAccess'
 import { createWorkspace } from './services/workspaces'
 import { notifyChat } from './web'
 
@@ -82,6 +82,7 @@ export function chat(): ChatService {
       send: sendWorkerMessage,
       transfer: (agent, scope, commit, threadId) =>
         withWorkspace(agent.cwd, async () => {
+          await requireAgentCheckout(loadState(), agent)
           const cfg = getConfig()
           if (!cfg.agentKinds.some((k) => k.id === 'codex' && acceptsPrompt(k)))
             throw new Error('Switching requires the built-in Codex command')

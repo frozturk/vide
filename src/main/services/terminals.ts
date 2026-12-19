@@ -6,7 +6,7 @@ import { getConfig } from '../config'
 import { defaultShell } from '../platform'
 import { attachPty, canResume, killPty, markInterrupted, spawnPty } from '../pty'
 import { loadState, updateState } from '../state'
-import { withWorkspace } from './workspaceAccess'
+import { requireWorkspaceCheckout, withWorkspace } from './workspaceAccess'
 
 function projectRootFor(workspaceId: string, cwd: string) {
   const { projects, workspaces } = loadState()
@@ -30,7 +30,7 @@ export async function launchTerminal(
   const kind = requireProvider(kindId)
   if (prompt && !acceptsPrompt(kind)) throw new Error('Unsupported worker command')
   const cwd = workspace.path
-  const projectRoot = projectRootFor(workspace.id, cwd)
+  const projectRoot = await requireWorkspaceCheckout(workspace, loadState().projects)
   const id = randomUUID()
   const title = kind.name || kindId
   const shell = getConfig().shell ?? defaultShell()

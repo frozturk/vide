@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,33 @@ it('loads only known preferences without editing the saved file', () => {
   writeFileSync(configPath(), JSON.stringify(saved))
   expect(reloadConfig()).not.toHaveProperty('custom')
   expect(JSON.parse(readFileSync(configPath(), 'utf8'))).toEqual(saved)
+})
+
+it('preserves direct edits, invalid reloads and external removals while Settings is open', () => {
+  const initial = reloadConfig()
+  for (const raw of ['{"agentKinds":[]}', '{']) {
+    writeFileSync(configPath(), raw)
+    if (raw === '{') expect(() => reloadConfig()).toThrow('Fix the configuration')
+    expect(() => saveConfig(initial)).toThrow('changed on disk')
+    expect(readFileSync(configPath(), 'utf8')).toBe(raw)
+  }
+  rmSync(configPath())
+  expect(() => saveConfig(initial)).toThrow('changed on disk')
+  writeFileSync(configPath(), '{"agentKinds":[]}')
+  saveConfig({ ...reloadConfig(), shell: 'updated' })
+  expect(reloadConfig().shell).toBe('updated')
+})
+
+it.skipIf(process.platform === 'win32')('updates the linked configuration while keeping the symlink', () => {
+  const target = join(mock.userData, 'managed.json')
+  writeFileSync(target, '{"agentKinds":[]}')
+  symlinkSync('managed.json', configPath())
+  saveConfig({ ...reloadConfig(), shell: 'updated' })
+  expect(lstatSync(configPath()).isSymbolicLink()).toBe(true)
+  expect(JSON.parse(readFileSync(target, 'utf8')).shell).toBe('updated')
+  rmSync(target)
+  expect(() => reloadConfig()).toThrow()
+  expect(lstatSync(configPath()).isSymbolicLink()).toBe(true)
 })
 
 describe('Codex terminal isolation', () => {

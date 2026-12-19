@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { samePath, withWorkspace } from './services/workspaceAccess'
+import { requireAgentCheckout, withWorkspace } from './services/workspaceAccess'
 import type { ChatApproval, ChatSettings, ChatUpdate, Job } from '../shared/chat'
 import type { SessionAgent, Workspace, WorkspaceCreateRequest } from '../shared/types'
 import type { ScriptChat } from './lifecycle'
@@ -106,9 +106,8 @@ export class ChatJobs {
       // Hold the same reservation as teardown until the job is visible to busy().
       send: (agent, prompt) =>
         withWorkspace(agent.cwd, async () => {
-          const workspace = (await this.workers.state()).workspaces.find((w) => w.id === agent.workspaceId)
+          const workspace = await requireAgentCheckout(await this.workers.state(), agent)
           if (this.switching.has(agent.id)) throw new Error('Switch in progress')
-          if (!workspace || !samePath(workspace.path, agent.cwd)) throw new Error('Workspace no longer exists')
           if (otherJobs().some((j) => j.native && j.agentId === agent.id))
             throw new Error('Continue in the original chat')
           const managed = !!native(agent.id)

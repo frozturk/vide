@@ -1,5 +1,7 @@
 import { lstatSync } from 'fs'
 import { resolve, sep } from 'path'
+import type { PersistedState, Project, SessionAgent, Workspace } from '../../shared/types'
+import { mainRepoRoot, repoRoot } from '../git'
 
 // Reserve a checkout across awaits (including lifecycle approvals). Other
 // workspaces remain available, and no store transaction spans an await.
@@ -16,6 +18,26 @@ export function samePath(a: string, b: string): boolean {
 
 export function withinCheckout(path: string, checkout: string): boolean {
   return samePath(path, checkout) || key(path).startsWith(key(checkout) + sep)
+}
+
+// Without its .git file a nested checkout silently inherits Main's repository.
+// Check both roots before starting work, while allowing plain folder projects.
+export async function requireWorkspaceCheckout(workspace: Workspace, projects: Project[]) {
+  const project = projects.find((p) => p.id === workspace.projectId)
+  if (!project) throw new Error('Project no longer exists')
+  if (workspace.kind === 'worktree') {
+    const checkout = await repoRoot(workspace.path)
+    if (!checkout || !samePath(checkout, workspace.path) || !samePath(await mainRepoRoot(checkout), project.rootPath))
+      throw new Error('Workspace directory is missing or no longer a valid Git checkout. Repair it before continuing.')
+  }
+  return project.rootPath
+}
+
+export async function requireAgentCheckout(state: PersistedState, agent: SessionAgent) {
+  const workspace = state.workspaces.find((w) => w.id === agent.workspaceId)
+  if (!workspace || !samePath(workspace.path, agent.cwd)) throw new Error('Workspace no longer exists')
+  await requireWorkspaceCheckout(workspace, state.projects)
+  return workspace
 }
 
 // A missing checkout leaves only the inventory record. Propagate permission

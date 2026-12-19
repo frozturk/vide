@@ -255,9 +255,22 @@ describe('folder projects', () => {
     const { project } = await invoke('project:add', { path: root })
     const { workspace } = await invoke('workspace:create', { projectId: project.id, kindId: 'shell', name: 'task' })
     rmSync(join(workspace.path, '.git'))
+    writeFileSync(join(root, 'main-only.txt'), 'Main changes')
+    const cwd = workspace.path
+    expect(await invoke('diff:get', { cwd: root })).toMatchObject({
+      files: expect.arrayContaining([expect.objectContaining({ path: 'main-only.txt' })])
+    })
+    for (const query of [{ cwd }, { cwd, allChanges: true }, { cwd, ref: 'HEAD' }])
+      expect(await invoke('diff:get', query)).toEqual({ kind: 'no-repo' })
+    expect(await invoke('git:log', { cwd })).toEqual([])
+    expect(await invoke('git:summary', { cwd })).toMatchObject({ branch: null })
+    expect(await invoke('diff:statusHash', { cwd })).toBe('no-repo')
     const path = join(workspace.path, 'sub')
     mkdirSync(path)
     await expect(invoke('project:add', { path })).rejects.toThrow('checkout')
+    vi.mocked(spawnPty).mockClear()
+    await expect(invoke('terminal:spawn', { workspaceId: workspace.id, kindId: 'shell' })).rejects.toThrow('checkout')
+    expect(spawnPty).not.toHaveBeenCalled()
   })
 
   it('keeps a separate Git directory out of the selected project and its worktrees', async () => {

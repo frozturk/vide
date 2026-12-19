@@ -150,6 +150,19 @@ it('rejects a follow-up when the target changes during the call', async () => {
   expect(workers.send).not.toHaveBeenCalled()
 })
 
+it('does not send a follow-up to a worktree that lost its Git checkout', async () => {
+  const started = pendingTurn()
+  await service.send('one', 'follow up')
+  const { call } = await started
+  const path = join(dir, 'one', '.vide', 'worktrees', 'task')
+  mkdirSync(path, { recursive: true })
+  state.workspaces.push({ id: 'task', name: 'Task', projectId: 'one', kind: 'worktree', path, createdAt: 1 })
+  state.agents.push({ id: 'worker', workspaceId: 'task', kindId: 'codex', cwd: path })
+  await expect(call('vide_send', { agentId: 'worker', prompt: 'run tests' })).rejects.toThrow('Git checkout')
+  expect(workers.send).not.toHaveBeenCalled()
+  service.stop('one')
+})
+
 it('binds provider approvals to their chat and never replays requests on restart', async () => {
   const started = pendingTurn()
   await service.send('one', 'check the issue')
