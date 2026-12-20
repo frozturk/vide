@@ -8,6 +8,7 @@ import type { BrowserManager } from './browser'
 import { browserUrl, deadline } from './browser-policy'
 import { PaneCdp, type CdpPage } from './browser-cdp'
 import { loadState } from './state'
+import { fileShares } from './pty'
 import { runtimeStateFile } from './runtime'
 
 function authorizedBrowserRequest(req: IncomingMessage, token: string): boolean {
@@ -35,7 +36,7 @@ export async function startBrowserControl(browser: BrowserManager): Promise<() =
         res.end(JSON.stringify((await loadState()).workspaces))
         return
       }
-      if (req.method !== 'POST' || url.pathname !== '/command') {
+      if (req.method !== 'POST' || !['/command', '/share'].includes(url.pathname)) {
         res.writeHead(404).end('{}')
         return
       }
@@ -47,6 +48,24 @@ export async function startBrowserControl(browser: BrowserManager): Promise<() =
           res.writeHead(413).end('{}')
           return
         }
+      }
+      // Publishing is local-only. Peers can request an existing offer by ID.
+      if (url.pathname === '/share') {
+        const { agentId, path } = JSON.parse(body)
+        if (!loadState().agents.some((agent) => agent.id === agentId)) throw new Error('Terminal unavailable')
+        if (path === null) {
+          fileShares.clear(agentId)
+          res.end(JSON.stringify({ result: 'Stopped sharing files from this terminal.' }))
+        } else {
+          await fileShares.add(agentId, path)
+          res.end(
+            JSON.stringify({
+              result:
+                'Sharing this file and future edits with approved devices for 30 minutes. Run vide unshare to stop.'
+            })
+          )
+        }
+        return
       }
       const { workspaceId: requested, cwd, tabId, action, value, since } = JSON.parse(body)
       if (

@@ -1,3 +1,4 @@
+import { FileShares } from './fileShares'
 import { codex } from '../shared/providers'
 import type { SessionAgent } from '../shared/types'
 import {
@@ -61,6 +62,7 @@ interface Size {
 let shuttingDown = false
 const ptys = new Map<string, Map<string, Entry>>()
 const views = new Map<string, string | null>()
+export const fileShares = new FileShares(views)
 const applied = new Map<string, Size>()
 const transfers = new Map<string, { edited: boolean; closing: boolean }>()
 
@@ -123,6 +125,7 @@ async function attachInternal(clientId: string, agentId: string, name: string, k
         client.p.stopRecovery()
       }
       if (exitCode === 0) forgetConversation(litemuxInfo(), agentId)
+      fileShares.clear(agentId)
       broadcast('pty:exit', { agentId, ...exit })
       if (!resumable && onNaturalExit(agentId)) clearPty(agentId)
     }
@@ -258,7 +261,10 @@ export function viewPty(clientId: string, agentId: string | null): void {
     }
     applySize(previous)
   }
-  if (agentId) applySize(agentId)
+  if (agentId) {
+    fileShares.sync(clientId, agentId)
+    applySize(agentId)
+  }
 }
 
 export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>): Promise<void> {
@@ -273,6 +279,7 @@ export async function killPty(agent: Pick<SessionAgent, 'id' | 'kindId' | 'cwd'>
 }
 
 function clearPty(agentId: string, keepResume = false): void {
+  fileShares.clear(agentId)
   const clients = ptys.get(agentId)
   interrupted.delete(agentId)
   if (!keepResume) forgetConversation(litemuxInfo(), agentId)

@@ -1,5 +1,5 @@
 import { statSync } from 'fs'
-import { isAbsolute, join } from 'path'
+import { delimiter, dirname, isAbsolute, join } from 'path'
 import { app } from 'electron'
 import { taskLaunch } from './agentCommands'
 import { shellArgv } from './platform'
@@ -81,6 +81,9 @@ export async function launch(
   // The directory may have disappeared while starting the server.
   requireTerminalDirectory(cwd)
   const env = { ...sessionEnv(buildEnv()), ...capture }
+  env.VIDE_TERMINAL_ID = name.slice(sessionPrefix().length)
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH'
+  env[pathKey] = [dirname(nativeBinary('session-hook')), env[pathKey]].filter(Boolean).join(delimiter)
   const task = prompt ? taskLaunch(command, prompt) : undefined
   if (task) Object.assign(env, task.env)
   const argv = task?.argv ?? shellArgv(shell, command)

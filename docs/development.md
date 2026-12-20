@@ -4,7 +4,7 @@
 
 Vide uses Electron, electron-vite, React 19, TypeScript, Tailwind CSS v4,
 Zustand, xterm.js, and `@git-diff-view/react`. The terminal server
-[litemux](https://github.com/frozturk/litemux) and the [session hook](../session-hook)
+[litemux](https://github.com/frozturk/litemux), the [session hook](../session-hook) and the [terminal CLI](../session-hook/src/bin/vide.rs)
 are written in Rust.
 
 ## Local setup
@@ -16,8 +16,8 @@ download failed during installation, retry with `node node_modules/electron/inst
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Build both Rust binaries and start Electron with hot reload |
-| `npm run build:litemux` | Build both native binaries without starting Vide |
+| `npm run dev` | Build the Rust binaries and start Electron with hot reload |
+| `npm run build:litemux` | Build the native binaries without starting Vide |
 | `npm run test:litemux` | Run the litemux Rust tests |
 | `npm run typecheck` | Check the main process and renderer |
 | `npm run format` | Format TypeScript, JavaScript and CSS across the app, scripts and Worker |

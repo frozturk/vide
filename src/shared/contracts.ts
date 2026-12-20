@@ -3,6 +3,11 @@ import { z } from 'zod'
 const text = z.string()
 const bool = z.boolean()
 const num = z.number()
+export const sharedFileName = text
+  .min(1)
+  .max(255)
+  .regex(/^[^/\\\p{Cc}\p{Cf}]+$/u)
+  .refine((name) => name !== '.' && name !== '..')
 export const settings = z.object({
   model: text.optional(),
   effort: text.optional(),

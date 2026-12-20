@@ -211,6 +211,8 @@ export interface VideApi {
   openInIde(path: string): Promise<void>
   openFileInIde(fileUrl: string, location?: string): Promise<void>
   openExternal(url: string): Promise<void>
+  onSharesChanged(cb: (event: { agentId: string; files: import('./fileShares').FileOffer[] }) => void): () => void
+  readShare(id: string, offset: number): Promise<import('./fileShares').FileChunk>
   fileUrls(cwd: string, paths: string[]): Promise<(string | null)[]>
   pickDirectory(): Promise<string | null>
   clipboardReadText(): Promise<string>

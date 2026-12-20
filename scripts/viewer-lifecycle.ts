@@ -1,6 +1,6 @@
-import { BrowserWindow } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { createServer } from 'node:http'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -8,6 +8,9 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { peerConnections, type RelayGroup } from '../src/main/peers'
 import { makeKeys } from '../src/main/deviceKeys'
 import { configureRemote } from '../src/main/web'
+import { fileShares, viewPty } from '../src/main/pty'
+import { parseInput } from '../src/shared/channels'
+import { FILE_CHUNK_BYTES } from '../src/shared/fileShares'
 import { post } from '../src/main/clients'
 import { PROTOCOL, readFromViewer } from '../src/shared/protocol'
 
@@ -104,16 +107,24 @@ export async function viewerLifecycle() {
   let holdAttach = false
   let finishAttach: (() => void) | undefined
   let viewerId = ''
+  let reads = 0
   configureRemote({
     blocked: new Set(),
     send(channel, arg, client) {
       viewerId = client
+      if (channel === 'pty:view' && arg && typeof arg === 'object' && 'agentId' in arg)
+        viewPty(client, typeof arg.agentId === 'string' ? arg.agentId : null)
       if (channel === 'pty:sync' && state.agents.length > 2)
         post(client, 'pty:exit', { agentId: 'offline', exitCode: 0 })
       if (channel === 'pty:input') inputs.push(arg)
       if (channel === 'pty:sync') post(client, 'pty:state', { agentId: 'shell-1', state: 'waiting', activity: null })
     },
-    async invoke(channel, arg) {
+    async invoke(channel, arg, client) {
+      if (channel === 'shares:read') {
+        reads++
+        const { id, offset } = parseInput(channel, arg)
+        return fileShares.read(client, id, offset)
+      }
       if (channel === 'state:load') {
         if (++snapshotCount === 1)
           return new Promise((resolve) => {
@@ -274,6 +285,30 @@ export async function viewerLifecycle() {
     await until(() => evaluate("!document.querySelector('.dock textarea')"), 'wide terminal')
     browser.setContentSize(420, 820)
     await until(composerReady, 'composer draft after remount')
+
+    const report = join(app.getPath('userData'), 'report.txt')
+    writeFileSync(report, 'old')
+    await fileShares.add('shell-0', report)
+    await until(() => evaluate("document.body.innerText.includes('Shared files')"), 'mobile file offer')
+    await evaluate(
+      "Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Shared files')).click()"
+    )
+    await until(() => evaluate("document.body.innerText.includes('report.txt')"), 'file metadata')
+    assert.equal(reads, 0)
+    writeFileSync(report, 'x'.repeat(FILE_CHUNK_BYTES - 1) + '🍀')
+    await evaluate(
+      "Array.from(document.querySelectorAll('.sheet-panel button')).find(b => b.textContent === 'View').click()"
+    )
+    await until(
+      () => evaluate("document.querySelector('.sheet-panel pre')?.textContent.endsWith('🍀')"),
+      'shared file preview'
+    )
+    assert.equal(reads, 2)
+    assert.equal(await evaluate("document.querySelector('.sheet-panel a').download"), 'report.txt')
+    fileShares.clear('shell-0')
+    await until(() => evaluate("!document.querySelector('.sheet-panel pre')"), 'withdrawn offer')
+    await evaluate("document.querySelector('.sheet-panel button').click()")
+    console.log('Verified opt-in mobile file preview and withdrawal over WebRTC')
 
     // Let RTC reconnect and metadata arrive before the PTY is writable.
     const beforeAttach = inputs.length

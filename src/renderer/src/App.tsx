@@ -14,6 +14,7 @@ import { CommandPalette } from './components/CommandPalette'
 import { Spinner } from './components/Spinner'
 import { KeyBar } from './components/KeyBar'
 import { BrowserPane } from './components/BrowserPane'
+import { SharesDialog } from './components/SharedFiles'
 import { Composer } from './components/Composer'
 
 const DiffOverlay = lazy(() => import('./components/DiffOverlay').then((m) => ({ default: m.DiffOverlay })))
@@ -80,6 +81,7 @@ export default function App(): React.JSX.Element {
           <DiffOverlay />
         </Suspense>
       )}
+      <SharesDialog />
       <SpawnDialog />
       <CloseDialog />
       <ScriptDialog />

@@ -7,10 +7,15 @@ import * as actions from './actions'
 const current = runtime.machine
 const remote = runtime.remoteDesktop
 
+function resetShares() {
+  const dialog = useStore.getState().dialog
+  return { sharedFiles: [], dialog: dialog?.kind === 'shares' ? null : dialog }
+}
+
 export function reportView(): void {
   const s = useStore.getState()
   if (s.booting || s.connection !== 'online') {
-    if (s.terminalView) useStore.setState({ terminalView: null })
+    if (s.terminalView) useStore.setState({ terminalView: null, ...resetShares() })
     return
   }
   if (!s.machineActive && remote && !s.terminalView) return
@@ -31,7 +36,7 @@ export function reportView(): void {
     attached: !!id && runtime.local,
     deferInput: id && !runtime.local ? (data: string) => pending.push(data) : undefined
   }
-  useStore.setState({ terminalView: view })
+  useStore.setState({ terminalView: view, ...resetShares() })
   window.vide.ptyView(id)
   if (!id || runtime.local) return
   void window.vide

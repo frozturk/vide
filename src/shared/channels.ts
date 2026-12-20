@@ -1,3 +1,4 @@
+import { FILE_CHUNK_BYTES, MAX_FILE_BYTES, MAX_SHARES } from './fileShares'
 import { z } from 'zod'
 import type { VideApi } from './types'
 import * as schema from './contracts'
@@ -150,6 +151,11 @@ export const channels = {
   'open:ide': local('openInIde', path),
   'open:ideFile': local('openFileInIde', obj({ url: text, location: text.optional() })),
   'open:external': local('openExternal', url),
+  'shares:read': command(
+    'readShare',
+    obj({ id: z.uuid(), offset: z.int().min(0).max(MAX_FILE_BYTES) }),
+    obj({ data: text.max((FILE_CHUNK_BYTES / 3) * 4), size: z.int().min(0).max(MAX_FILE_BYTES), version: z.uuid() })
+  ),
   'files:urls': command('fileUrls', obj({ cwd: text, paths: text.array() }), text.nullable().array()),
   'dialog:pickDirectory': local('pickDirectory', empty),
   'clipboard:readText': local('clipboardReadText', empty),
@@ -210,6 +216,7 @@ type Events = {
   'pty:title': 'onPtyTitle'
   'pty:state': 'onPtyState'
   'pty:reply': 'onPtyReply'
+  'shares:changed': 'onSharesChanged'
   'state:changed': 'onStateChanged'
   'recent:changed': 'onRecentChanged'
   'config:changed': 'onConfigChanged'
@@ -225,6 +232,17 @@ export const remoteEvents: { [K in keyof Events]: z.ZodType<EventPayloads[K]> } 
   'pty:exit': obj({ agentId: text, exitCode: num, resumable: bool.optional() }),
   'pty:title': obj({ agentId: text, title: text }),
   'pty:state': obj({ agentId: text, state: schema.status, activity: text.nullable() }),
+  'shares:changed': obj({
+    agentId: text,
+    files: obj({
+      id: z.uuid(),
+      name: schema.sharedFileName,
+      size: z.int().min(0).max(MAX_FILE_BYTES),
+      expiresAt: z.int().positive()
+    })
+      .array()
+      .max(MAX_SHARES)
+  }),
   'pty:reply': obj({ agentId: text, text, at: num }),
   'state:changed': z.null().transform(() => undefined),
   'recent:changed': schema.recent,

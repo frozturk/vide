@@ -9,6 +9,7 @@ type OverlayState = 'none' | 'diff'
 
 export type DialogState =
   | { kind: 'settings' }
+  | { kind: 'shares' }
   | { kind: 'palette' }
   | { kind: 'spawn' }
   | { kind: 'new-workspace' }
@@ -55,6 +56,7 @@ export interface VideStore {
   compact: boolean
   drawerOpen: boolean
   connection: 'online' | 'reconnecting'
+  sharedFiles: import('../../shared/fileShares').FileOffer[]
   terminalView: { id: string | null; attached: boolean; deferInput?: (data: string) => void } | null
   ctrlArmed: boolean
 }
@@ -104,6 +106,7 @@ export const useStore = create<VideStore>(() => ({
   compact: compactQuery.matches,
   drawerOpen: false,
   connection: 'online',
+  sharedFiles: [],
   terminalView: null,
   ctrlArmed: false
 }))

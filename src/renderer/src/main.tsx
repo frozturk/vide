@@ -121,6 +121,9 @@ async function bootstrap(): Promise<void> {
   })
 
   window.vide.onScriptPrompt(actions.updateScriptPrompt)
+  window.vide.onSharesChanged(({ agentId, files }) => {
+    if (useStore.getState().terminalView?.id === agentId) useStore.setState({ sharedFiles: files })
+  })
   window.vide.onPtyData(({ agentId, data }) => feedData(agentId, data))
   window.vide.onTerminalSnapshot?.(async (agentId) => {
     const term = terminals.get(agentId)?.term

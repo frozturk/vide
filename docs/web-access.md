@@ -29,8 +29,8 @@ and disable access. The **Connected · P2P** status means the session is ready.
 On the other desktop, choose a terminal or chat from the workspace sidebar.
 Select the computer name in the top bar to return to your own sessions.
 Access is one-way. To control both computers from each other, grant access
-on both. Each desktop uses its own installed interface. Files, accounts,
-processes and browser panes stay on their respective computers.
+on both. Each desktop uses its own installed interface. Accounts, processes and browser panes stay on their respective computers.
+You can [share a file](#share-a-file-from-a-terminal) from a terminal.
 
 ## On a phone or another computer
 
@@ -40,7 +40,35 @@ processes and browser panes stay on their respective computers.
 4. Tap **Open** next to the computer on the relay home page.
 5. Compare the eight digits with the code shown in desktop Settings. Select **Codes match** on both devices only if they agree.
 
-### Direct connections
+## Share a file from a terminal
+
+In a new Vide terminal on the host, run the following command. An agent in
+that terminal can run it too.
+
+```sh
+vide share "reports/test results.pdf"
+```
+
+On an approved device, open **Terminals**, select the same terminal and
+choose **Shared files**. The list shows the name, size and expiry. Choose
+**View** to fetch the latest contents over the encrypted P2P connection.
+Vide previews UTF-8 text (first 512 KiB), PNG, JPEG, GIF, WebP and PDFs
+where the browser supports them. Choose **Download** to save a copy.
+
+- Each offer is available to **all approved devices** that open that terminal.
+  It expires after 30 minutes, when the terminal closes or when Vide quits.
+  Run `vide unshare` to withdraw all offers from the current terminal.
+  Copies already received stay with the recipient.
+- Vide shares a file path on the host. Edits and replacements at that location
+  are visible the next time someone chooses **View**. If the file changes
+  during transfer, reopen it to try again.
+- The host reads from disk on demand in 192 KiB chunks. The viewer assembles
+  the file in the browser. The limit is 8 MiB per file and 32 active offers
+  per host. Files never pass through the relay.
+- Use an updated host and web app. Open a fresh terminal if the existing
+  shell predates the update and cannot find `vide`.
+
+## Direct connections
 
 Vide uses Cloudflare STUN to discover reachable addresses. A connection attempt
 times out after 15 seconds. Vide retries twice automatically. If a previously

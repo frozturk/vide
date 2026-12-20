@@ -8,7 +8,7 @@ import { chatHandlers } from './ipc/chat'
 import { desktopHandlers } from './ipc/desktop'
 import { gitHandlers } from './ipc/git'
 import { workspacesHandlers } from './ipc/workspaces'
-import { resizePty, syncPtyMetadata, viewPty, writePty } from './pty'
+import { fileShares, resizePty, syncPtyMetadata, viewPty, writePty } from './pty'
 
 const senders: { [K in keyof Sends]: (arg: Sends[K], client: string) => void } = {
   'pty:input': (p, client) => writePty(client, p.agentId, p.data),
@@ -24,6 +24,7 @@ const terminalResult = z.object({
 const sendParsers: { [K in keyof Sends]: z.ZodType<Sends[K]> } = sends
 export function wireIpc(win: BrowserWindow) {
   const handlers: Handlers = {
+    'shares:read': ({ id, offset }, client) => fileShares.read(client, id, offset),
     ...browserHandlers(),
     ...chatHandlers(),
     ...desktopHandlers(win),

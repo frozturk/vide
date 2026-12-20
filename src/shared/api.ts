@@ -61,6 +61,8 @@ export function createApi(invoke: Invoke, send: Send, on: Subscribe): VideApi {
     openInIde: (path) => invoke('open:ide', { path }),
     openFileInIde: (url, location) => invoke('open:ideFile', { url, location }),
     openExternal: (url) => invoke('open:external', { url }),
+    onSharesChanged: (cb) => on('shares:changed', cb),
+    readShare: (id, offset) => invoke('shares:read', { id, offset }),
     fileUrls: (cwd, paths) => invoke('files:urls', { cwd, paths }),
     pickDirectory: () => invoke('dialog:pickDirectory'),
     clipboardReadText: () => invoke('clipboard:readText'),

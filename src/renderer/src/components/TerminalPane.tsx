@@ -14,6 +14,7 @@ import { selectedWorkerTab, useStore } from '../store'
 import { attachTerminal } from '../terminals'
 import { workspaceTerminals } from '../workspaceNavigation'
 import { AgentIcon } from './AgentIcon'
+import { SharesButton } from './SharedFiles'
 import { SearchBar } from './SearchBar'
 import { Chat } from './Chat'
 import { basename } from '../util'
@@ -125,6 +126,7 @@ export function TerminalPane(): React.JSX.Element {
                 )
               })}
             </div>
+            <SharesButton />
             {switchChat}
             <button
               onClick={openAddTerminalDialog}
@@ -150,6 +152,7 @@ export function TerminalPane(): React.JSX.Element {
     <div className="relative h-full w-full">
       {selectedWorkspaceId && (
         <div className="no-scrollbar absolute inset-x-0 top-0 flex h-8 items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-zinc-900 px-2">
+          <SharesButton />
           {workerTabs}
           {workspaceAgents.map((agent) => {
             const kind = config?.agentKinds.find((k) => k.id === agent.kindId)

@@ -60,7 +60,9 @@ Vide uses WebRTC to connect your phone or another computer directly to your desk
 
 ### Vide on multiple computers
 
-[Pair two desktops](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Files and processes stay on the computer running the session.
+[Pair two desktops](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Processes stay on the computer running the session.
+
+Run `vide share report.pdf` in a Vide terminal to [offer a file](docs/web-access.md#share-a-file-from-a-terminal). On another approved device, open the same terminal and choose **Shared files → View**.
 
 ### Vide on your phone
 

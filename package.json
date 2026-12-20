@@ -38,7 +38,9 @@
         "to": ".",
         "filter": [
           "vide-session-hook",
-          "vide-session-hook.exe"
+          "vide-session-hook.exe",
+          "vide",
+          "vide.exe"
         ]
       },
       {

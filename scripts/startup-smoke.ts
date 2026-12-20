@@ -89,7 +89,7 @@ async function smoke() {
       `#!/bin/sh
 case "$2" in
   "codex --no-daemon resume "*)
-    test -f "$VIDE_BROWSER_INFO" && printf %s "$VIDE_BROWSER_INFO" > resumed-profile
+    vide share state.json && vide unshare && printf %s "$VIDE_BROWSER_INFO" > resumed-profile
     exec /bin/cat ;;
   *) exec /bin/sh "$@" ;;
 esac
@@ -217,6 +217,10 @@ function launch() {
           /changed on disk/
         )
         assert.equal(readFileSync(file, 'utf8'), edited)
+      }
+      if (mode === 'resume') {
+        for (let i = 0; i < 80 && !existsSync(join(root, 'resumed-profile')); i++) await wait(50)
+        assert.ok(existsSync(join(root, 'resumed-profile')), 'Resumed terminal could not run vide share and unshare')
       }
       if (mode === 'draft') await run('window.machines.drafts(true)')
       win.once('closed', () => {
