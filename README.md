@@ -88,3 +88,7 @@ cd vide
 npm ci
 npm run dev
 ```
+
+## License
+
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)
