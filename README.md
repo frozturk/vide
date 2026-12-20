@@ -38,15 +38,31 @@ On Windows, use <kbd>Ctrl</kbd> + <kbd>Shift</kbd> in place of <kbd>⌘</kbd>.
 
 ## When several agents are running
 
+**Coordinate workers in [Vide Chat](docs/chat.md#track-tasks-and-review-results).** Ask Vide to split a request into parallel tasks. Each new worker gets its own Git worktree. Follow progress, answer questions, and open diffs from the same conversation.
+
+![Vide Chat showing the quick-search result, map-layers waiting for input, and trip-export still working](docs/assets/orchestration.png)
+
 **Find the next question.** The sidebar shows what Claude Code and Codex are doing, flags **Needs input**, and marks unread replies. Press <kbd>⌘E</kbd> to cycle through terminals, starting with recent status changes. Vide installs [status hooks](docs/workspaces.md#status-and-hooks) at startup. Review and trust Vide’s entries in Codex’s `/hooks` menu when prompted.
 
 **Pick up where you left off.** Quit Vide with tabs open and [litemux](https://github.com/frozturk/litemux) keeps the terminals running. Reopen Vide to reconnect with scrollback intact. Closing a tab ends that terminal and keeps its workspace.
 
-## Vide on multiple computers
+## Workspace browser
 
-[Pair desktops over WebRTC](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Files and processes stay on the computer running the session.
+Start your dev server in a shell tab, click **Browser**, and enter its local URL to test the app alongside your agent’s terminal. Each workspace [remembers its own browser tabs](docs/browser.md#tabs-and-sign-ins).
 
-## Vide on your phone
+![A map app showing recent places in Vide’s browser beside the code diff for the search shortcut](docs/assets/browser.png)
+
+## End-to-end encrypted remote access
+
+Vide uses WebRTC to connect your phone or another computer directly to your desktop. This peer-to-peer connection carries terminal input and output, chats, and diffs with end-to-end encryption. The [relay](docs/web-access.md#cloudflare-relay) handles discovery, signaling, and access changes.
+
+![A phone and desktop exchanging data over a direct, end-to-end encrypted WebRTC connection](docs/assets/webrtc.png)
+
+### Vide on multiple computers
+
+[Pair two desktops](docs/web-access.md#connect-another-desktop) to see shared sessions in one workspace sidebar. Each computer chooses who has access. Select a terminal or chat to use it in the same window. Files and processes stay on the computer running the session.
+
+### Vide on your phone
 
 Open the workspace drawer to see who needs input, reply in the same terminal you left open on desktop, and review the diff from your phone.
 
