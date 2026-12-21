@@ -9,6 +9,7 @@ import { loadState } from './state'
 import { browserPartition, browserUrl, chromeHeaders, chromeUserAgent, deadline } from './browser-policy'
 import { parseViewport, snapshot, type PageOutline } from './browser-agent'
 import { BrowserDebugger } from './browser-debugger'
+import { BrowserDownloads } from './browser-downloads'
 import { interact, outlineText, parseRun, type Step } from './browser-steps'
 import { isDevelopmentRuntime, runtimeStateFile } from './runtime'
 
@@ -37,6 +38,10 @@ interface Tab {
 
 export class BrowserManager {
   readonly events = new EventEmitter()
+  readonly downloads = new BrowserDownloads((workspaceId, items) => {
+    if (!this.stopped && !this.win.isDestroyed() && !this.win.webContents.isDestroyed())
+      this.win.webContents.send('browser:downloads', { workspaceId, items })
+  })
   private tabs = new Map<string, Tab>()
   private active = new Map<string, string>()
   private layout: BrowserLayout | null = null
@@ -459,6 +464,7 @@ export class BrowserManager {
   }
   removeWorkspace(workspaceId: string): void {
     for (const t of [...this.tabs.values()]) if (t.workspaceId === workspaceId) this.close(workspaceId, t.id)
+    this.downloads.removeWorkspace(workspaceId)
   }
   acquire(workspaceId: string, id: string): { wc: Electron.WebContents; release: () => void } {
     const t = this.tab(workspaceId, id)
@@ -490,10 +496,22 @@ export class BrowserManager {
     t.debugger?.close()
     return this.acquire(workspaceId, id)
   }
-  private watched = new Set<string>()
+  private watched = new Map<string, Electron.Session>()
+  private onDownload = (event: Electron.Event, item: Electron.DownloadItem, wc: Electron.WebContents): void => {
+    // Worktrees of a project share a session. Attribute each download by its initiating view.
+    const tab = wc && [...this.tabs.values()].find((t) => t.wc === wc)
+    if (!tab) return event.preventDefault()
+    try {
+      this.downloads.start(tab.workspaceId, tab.id, item)
+    } catch (error) {
+      event.preventDefault()
+      console.error('[browser] could not start download', error)
+    }
+  }
   private prepareSession(ses: Electron.Session, partition: string): void {
     if (this.watched.has(partition)) return
-    this.watched.add(partition)
+    this.watched.set(partition, ses)
+    ses.on('will-download', this.onDownload)
     ses.setUserAgent(chromeUserAgent(ses.getUserAgent()))
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/browser-tab.js') })
     ses.webRequest.onBeforeSendHeaders(({ url, requestHeaders }, callback) =>
@@ -647,6 +665,9 @@ export class BrowserManager {
   }
   stop(): void {
     this.stopped = true
+    for (const ses of this.watched.values()) ses.off('will-download', this.onDownload)
+    this.watched.clear()
+    this.downloads.stop()
     clearTimeout(this.saveTimer)
     this.flush()
     for (const t of this.tabs.values()) this.disposeView(t)

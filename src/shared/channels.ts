@@ -70,6 +70,15 @@ export const channels = {
   'chat:reset': command('chatReset', scope, empty),
   'chat:decide': command('chatDecide', obj({ scope: text, id: text, allow: decision }), empty),
   'browser:snapshot': local('browserSnapshot', empty),
+  'browser:downloads': local('browserDownloads', obj({ workspaceId: text })),
+  'browser:download': local(
+    'browserDownload',
+    obj({
+      workspaceId: text,
+      action: z.enum(['cancel', 'open', 'show', 'clear']),
+      id: z.uuid().optional()
+    })
+  ),
   'browser:open': local('browserOpen', obj({ workspaceId: text, url: text.optional() })),
   'browser:select': local('browserSelect', browserTab),
   'browser:close': local('browserClose', browserTab),
@@ -210,6 +219,7 @@ type Events = {
   'script:prompt': 'onScriptPrompt'
   'chat:changed': 'onChatChanged'
   'browser:state': 'onBrowserState'
+  'browser:downloads': 'onBrowserDownloads'
   'browser:shortcut': 'onBrowserShortcut'
   'pty:data': 'onPtyData'
   'pty:exit': 'onPtyExit'
@@ -227,6 +237,7 @@ export const remoteEvents: { [K in keyof Events]: z.ZodType<EventPayloads[K]> } 
   'script:prompt': obj({ id: text, card: schema.approval.optional() }),
   'chat:changed': schema.update,
   'browser:state': z.never(),
+  'browser:downloads': z.never(),
   'browser:shortcut': z.never(),
   'pty:data': obj({ agentId: text, data: z.union([text, z.instanceof(Uint8Array)]) }),
   'pty:exit': obj({ agentId: text, exitCode: num, resumable: bool.optional() }),

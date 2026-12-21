@@ -90,7 +90,10 @@ export async function startBrowserControl(browser: BrowserManager): Promise<() =
       const workspaceId = workspace.id
       let result: unknown
       if (action === 'list') result = browser.snapshot().tabs.filter((t) => t.workspaceId === workspaceId)
-      else if (action === 'open') result = await browser.open(workspaceId, value)
+      else if (action === 'downloads') {
+        if (tabId !== undefined && typeof tabId !== 'string') throw new Error('Invalid download tab')
+        result = browser.downloads.list(workspaceId, tabId)
+      } else if (action === 'open') result = await browser.open(workspaceId, value)
       else {
         if (typeof tabId !== 'string') throw new Error('tabId is required')
         // Validate ownership even for endpoint discovery.

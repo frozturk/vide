@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BrowserManager } from './browser'
 
 const mocks = vi.hoisted(() => ({ views: [] as any[], hosts: [] as any[], failAttach: false }))
-vi.mock('fs', () => ({ readFileSync: vi.fn(), writeFileSync: vi.fn(), renameSync: vi.fn() }))
+vi.mock('fs', () => ({
+  readFileSync: vi.fn(() => '[]'),
+  writeFileSync: vi.fn(),
+  renameSync: vi.fn(),
+  lstatSync: vi.fn()
+}))
 vi.mock('./state', () => ({ loadState: async () => ({ workspaces: [{ id: 'workspace', projectId: 'project' }] }) }))
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('events')
@@ -90,6 +95,8 @@ vi.mock('electron', async () => {
     session: {
       fromPartition: (partition: string) => ({
         partition,
+        on: vi.fn(),
+        off: vi.fn(),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         getUserAgent: () => '',
@@ -128,6 +135,26 @@ afterEach(() => {
   mocks.failAttach = false
   browser.stop()
   vi.useRealTimers()
+})
+
+it('registers downloads once per project session and keeps the originating tab ID after closing', async () => {
+  const first = await browser.open('workspace')
+  const second = await browser.open('workspace')
+  const session = mocks.views[0].options.webPreferences.session
+  const listener = session.on.mock.calls.find(([event]: string[]) => event === 'will-download')[1]
+  const item = Object.assign(new EventEmitter(), {
+    getFilename: () => 'export.csv',
+    getTotalBytes: () => 10,
+    getReceivedBytes: () => 10,
+    setSavePath: vi.fn()
+  })
+  listener({}, item, mocks.views[1].contents)
+  browser.close('workspace', second.id)
+  item.emit('done', {}, 'completed')
+  expect(browser.downloads.list('workspace', first.id)).toEqual([])
+  expect(browser.downloads.list('workspace', second.id)).toMatchObject([{ filename: 'export.csv', state: 'completed' }])
+  browser.stop()
+  expect(session.off).toHaveBeenCalledWith('will-download', listener)
 })
 
 describe('browser recovery', () => {

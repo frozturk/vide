@@ -115,6 +115,8 @@ export interface WorktreeBranch {
   name: string
 }
 
+export type BrowserDownload = import('zod').infer<typeof import('./contracts').browserDownload>
+export type DownloadAction = 'cancel' | 'open' | 'show' | 'clear'
 export interface BrowserTab {
   id: string
   workspaceId: string
@@ -170,6 +172,9 @@ export interface VideApi {
   onChatChanged(cb: (update: import('./chat').ChatUpdate) => void): () => void
 
   browserSnapshot(): Promise<BrowserSnapshot>
+  browserDownloads(workspaceId: string): Promise<BrowserDownload[]>
+  browserDownload(workspaceId: string, action: DownloadAction, id?: string): Promise<void>
+  onBrowserDownloads(cb: (update: { workspaceId: string; items: BrowserDownload[] }) => void): () => void
   browserOpen(workspaceId: string, url?: string): Promise<BrowserTab>
   browserSelect(workspaceId: string, tabId: string): Promise<void>
   browserClose(workspaceId: string, tabId: string): Promise<void>

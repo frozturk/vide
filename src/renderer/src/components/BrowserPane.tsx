@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSnapshot } from '../../../shared/types'
 import { browserObscured, useStore } from '../store'
 import { Resizer } from './Resizer'
+import { DownloadsPanel, useBrowserDownloads } from './BrowserDownloads'
 import { browserLoadError, type BrowserShortcut } from '../../../shared/browser-shortcuts'
 import { dispatch } from '../shortcuts'
 
@@ -23,6 +24,9 @@ export function BrowserPane(): React.JSX.Element | null {
   const tabs = snapshot.tabs.filter((t) => t.workspaceId === workspaceId)
   const active = tabs.find((t) => t.id === snapshot.active[workspaceId ?? ''])
   const visible = runtime.canBrowseWorkspace && open && !!workspaceId
+  const [showDownloads, setShowDownloads] = useState(false)
+  const downloads = useBrowserDownloads(visible ? workspaceId : null)
+  const downloading = downloads.items.some((item) => item.state === 'progressing')
   const run = (operation: Promise<unknown>): void => {
     setError(null)
     void operation.catch((err) => setError(String(err.message ?? err)))
@@ -225,11 +229,39 @@ export function BrowserPane(): React.JSX.Element | null {
             <path d="M7 12.5h2" strokeLinecap="round" />
           </svg>
         </button>
+        <button
+          type="button"
+          title={downloading ? 'Download in progress' : 'Downloads'}
+          aria-label="Downloads"
+          aria-expanded={showDownloads}
+          className={`relative rounded p-1 ${showDownloads ? 'bg-zinc-700 text-zinc-100' : ''}`}
+          onClick={() => setShowDownloads(!showDownloads)}
+        >
+          <svg
+            aria-hidden="true"
+            className="h-3.5 w-3.5"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M8 1.5V10m-3.5-3.5L8 10l3.5-3.5M2 11v2.5h12V11" />
+          </svg>
+          {downloading && <span className="absolute right-0 top-0 h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />}
+        </button>
         <button type="button" title="Developer tools" onClick={() => command('devtools')}>
           ⌥
         </button>
       </form>
-      {error && !active?.error && (
+      {showDownloads && (
+        <DownloadsPanel
+          {...downloads}
+          act={(action, id) => run(window.vide.browserDownload(workspaceId!, action, id))}
+        />
+      )}
+      {error && (!active?.error || showDownloads) && (
         <div role="alert" className="bg-red-950 px-3 py-2 text-xs text-red-300">
           {error}
         </div>

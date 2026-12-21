@@ -123,6 +123,39 @@ current directory. For inputs that accept multiple files, pass each path as a
 separate argument. Check the page after selection. Some sites upload immediately
 and others require a separate submit step.
 
+### Downloading files
+
+When a website starts a download, Vide saves the file to the system Downloads
+folder without a dialog. Duplicate names get a number, such as `report (1).pdf`.
+Use **Downloads** in the browser toolbar to see progress, cancel a transfer,
+open a file or show it in its folder. Each workspace keeps its active downloads
+and up to 200 finished entries across tabs. **Clear history** keeps files on disk.
+Downloads still running when Vide quits appear as interrupted after restart.
+
+The CLI can retrieve a file even if the initiating tab has closed. For an export,
+list downloads before clicking and use the newest ID as a starting point.
+
+```sh
+node scripts/browser.mjs downloads --tab TAB_ID
+node scripts/browser.mjs click --tab TAB_ID @s12e3
+node scripts/browser.mjs download wait --tab TAB_ID --after PREVIOUS_ID
+node scripts/browser.mjs download save --id DOWNLOAD_ID --out ./report.pdf
+```
+
+Replace the click ref with one from the latest snapshot. If the first list was
+empty, omit `--after PREVIOUS_ID`. With `--after`, the command waits for the
+first download started after that ID, even if it already finished. Without it,
+the command selects the newest download or waits for the first one.
+Use `download wait --id DOWNLOAD_ID` for a specific transfer. The default
+timeout is 60 seconds. Pass `--timeout 120000` for two minutes.
+
+The wait result includes the ID, filename and save path. The save command
+copies a completed file to a new path relative to the CLI's current directory.
+It refuses to overwrite an existing file. Run `downloads` without `--tab` to
+find downloads from any tab in this workspace, including popups.
+For a Playwright click, use these same CLI commands to track and copy the file.
+Vide's CDP connection does not implement Playwright's download events.
+
 ### Playwright
 
 The `cdp` command returns an endpoint and authentication headers. A Playwright

@@ -8,6 +8,17 @@ export const sharedFileName = text
   .max(255)
   .regex(/^[^/\\\p{Cc}\p{Cf}]+$/u)
   .refine((name) => name !== '.' && name !== '..')
+export const browserDownload = z.object({
+  id: z.uuid(),
+  workspaceId: text,
+  tabId: text,
+  filename: sharedFileName,
+  savePath: text,
+  state: z.enum(['progressing', 'completed', 'cancelled', 'interrupted']),
+  receivedBytes: num,
+  totalBytes: num,
+  startedAt: num
+})
 export const settings = z.object({
   model: text.optional(),
   effort: text.optional(),

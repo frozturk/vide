@@ -12,7 +12,7 @@ The CLI is bundled beside this skill at `scripts/browser.mjs`. Resolve that path
 ## Workflow
 
 1. Run `list` to find the current worktree's tabs. Workspace selection uses the current directory; if it cannot resolve it, run `workspaces` and supply `--workspace ID`.
-2. Reuse a suitable tab or `open http://localhost:PORT` (or `open ./file.html` for a local file). Pass `--tab ID` explicitly on every later command.
+2. Reuse a suitable tab or `open http://localhost:PORT` (or `open ./file.html` for a local file). Pass `--tab ID` explicitly on later tab commands.
 3. Run `snapshot --tab ID` to see the controls. Use `run` for one action or several predictable steps. Pass each step as a quoted argument or pipe one step per line on stdin. Use the actual refs from the latest outline.
 
 ```sh
@@ -21,6 +21,12 @@ node browser.mjs run --tab ID --since s13 'fill @s13e1 hello world' 'press Enter
 ```
 
 4. Read the automatic final snapshot before deciding what to do next. When you need new information, end the sequence. After navigation, only wait for expected text or finish the run. Check visual results with `screenshot --out FILE`, or use `console`, `network [URL_PART]` and `eval`.
+
+## Downloads
+
+Vide saves downloads automatically in the system Downloads folder. Before clicking a download link with the CLI or Playwright, run `downloads --tab ID` and note the first download ID. After clicking, run `download wait --tab ID --after PREVIOUS_ID`. Omit `--after PREVIOUS_ID` if the list was empty. Without it, wait returns the newest download, which could be an earlier file. The default timeout is 60 seconds. Use `--timeout MS` to change it.
+
+Use the returned `savePath` or copy the completed file with `download save --id DOWNLOAD_ID --out FILE`. Existing files are never overwritten by this command. For popups or timeouts, check `downloads` across the workspace before clicking again. Use `download wait --id DOWNLOAD_ID` to follow a specific transfer. Use these commands for Playwright downloads too, since the CDP connection does not provide Playwright download events.
 
 ## Rules
 

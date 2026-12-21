@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -30,6 +31,8 @@ Actions: workspaces, list, open URL|FILE, navigate URL|FILE, back, forward, relo
          close, select, snapshot, run [STEP...], click REF, hover REF, fill REF TEXT, type TEXT,
          press KEY, scroll up|down|left|right [PIXELS], scroll REF,
          upload REF FILE..., wait TEXT, viewport WIDTHxHEIGHT|off,
+         downloads [--tab ID], download wait --tab ID [--after DOWNLOAD_ID] [--timeout MS],
+         download wait --id DOWNLOAD_ID, download save --id DOWNLOAD_ID --out FILE,
          eval JAVASCRIPT, screenshot --out FILE, console, network [URL_PART], cdp
 Workspace defaults to the closest workspace containing the current directory.
 Tab defaults to the last listed tab. cdp prints endpoint and authentication headers.
@@ -65,7 +68,14 @@ working in another project, keeping your current directory in that workspace.
 5. Inspect with eval, console, network, or screenshot --out /tmp/vide-page.png.
    network [URL_PART] lists the tab's recent requests with status codes.
    viewport 390x844 renders the tab at phone size; viewport off restores it.
-6. For anything the commands above cannot do, run --tab TAB_ID cdp and parse
+6. Downloads save automatically to the system Downloads folder. Before clicking,
+   run downloads --tab TAB_ID and note the first ID. After clicking, run
+   download wait --tab TAB_ID --after PREVIOUS_ID (omit --after if the list
+   was empty). Without --after, wait uses the latest download or waits for
+   the first. Default timeout is 60000 ms. Use download save --id ID --out FILE
+   to copy it without overwriting. Run downloads without --tab for all tabs
+   in this workspace, including closed tabs and popups.
+7. For anything the commands above cannot do, run --tab TAB_ID cdp and parse
    the returned JSON directly in a Playwright script. It contains a private
    access token; do not echo it into chat, logs, or committed files.
 
@@ -135,24 +145,69 @@ TROUBLESHOOTING
     if (!response.ok) throw new Error(data.error ?? 'Browser command failed')
     return data.result
   }
-  const selected = ['open', 'list'].includes(action) ? undefined : (tabId ?? (await command('list')).at(-1)?.id)
-  if (!['open', 'list'].includes(action) && !selected) throw new Error('Open a tab first')
-  if (action === 'run' && !args.length && process.stdin.isTTY)
-    throw new Error('Pass one command per argument or pipe commands to run on stdin')
-  let value = args.join(' ')
-  if (action === 'run') value = args.length ? args.join('\n') : readFileSync(0, 'utf8')
-  if (action === 'upload') value = [args[0], ...args.slice(1).map((file) => resolve(file))].join('\n')
-  if (['open', 'navigate'].includes(action) && args.length === 1 && existsSync(args[0]))
-    value = pathToFileURL(resolve(args[0])).href
-  const result = await command(action, selected, value || undefined)
-  if (action === 'screenshot') {
-    if (!out) throw new Error('screenshot requires --out FILE')
-    writeFileSync(out, Buffer.from(result.base64, 'base64'))
-    console.log(out)
-  } else if (action === 'cdp')
-    console.log(JSON.stringify({ ...result, headers: { Authorization: headers.Authorization } }, null, 2))
-  else if (typeof result === 'string' && action !== 'eval') console.log(result)
-  else console.log(JSON.stringify(result, null, 2))
+  async function download() {
+    const subcommand = args.shift()
+    let id = option('--id')
+    const after = option('--after')
+    const timeout = Number(option('--timeout') ?? 60_000)
+    if (args.length || !['save', 'wait'].includes(subcommand)) throw new Error('Use download wait or download save')
+    if (subcommand === 'save' && (!id || !out || after)) throw new Error('Use download save --id ID --out FILE')
+    if (!tabId && !id) throw new Error('download wait requires --tab TAB_ID or --id DOWNLOAD_ID')
+    if (after && id) throw new Error('Use either --after or --id')
+    if (!Number.isSafeInteger(timeout) || timeout <= 0) throw new Error('--timeout must be positive milliseconds')
+    const until = Date.now() + timeout
+    while (true) {
+      const rows = await command('downloads', tabId)
+      let row
+      if (id) {
+        row = rows.find((item) => item.id === id)
+        if (!row) throw new Error('Download not found in this workspace or tab')
+      } else if (after) {
+        const index = rows.findIndex((item) => item.id === after)
+        if (index < 0) throw new Error('Previous download not found. Check downloads before retrying.')
+        row = rows[index - 1]
+      } else row = rows[0]
+      if (row) {
+        // Stay with this transfer even if another download starts while we wait.
+        id = row.id
+        if (row.state === 'completed') {
+          if (!lstatSync(row.savePath, { throwIfNoEntry: false })?.isFile())
+            throw new Error('Downloaded file is unavailable')
+          if (subcommand === 'save') {
+            copyFileSync(row.savePath, out, constants.COPYFILE_EXCL)
+            console.log(out)
+          } else console.log(JSON.stringify(row, null, 2))
+          break
+        }
+        if (row.state !== 'progressing' || subcommand === 'save') throw new Error(`Download ${id} is ${row.state}`)
+      }
+      const remaining = until - Date.now()
+      if (remaining <= 0) throw new Error('Timed out waiting for download. Check downloads before retrying.')
+      await sleep(Math.min(remaining, 250))
+    }
+  }
+  if (action === 'downloads') console.log(JSON.stringify(await command('downloads', tabId), null, 2))
+  else if (action === 'download') await download()
+  else {
+    const selected = ['open', 'list'].includes(action) ? undefined : (tabId ?? (await command('list')).at(-1)?.id)
+    if (!['open', 'list'].includes(action) && !selected) throw new Error('Open a tab first')
+    if (action === 'run' && !args.length && process.stdin.isTTY)
+      throw new Error('Pass one command per argument or pipe commands to run on stdin')
+    let value = args.join(' ')
+    if (action === 'run') value = args.length ? args.join('\n') : readFileSync(0, 'utf8')
+    if (action === 'upload') value = [args[0], ...args.slice(1).map((file) => resolve(file))].join('\n')
+    if (['open', 'navigate'].includes(action) && args.length === 1 && existsSync(args[0]))
+      value = pathToFileURL(resolve(args[0])).href
+    const result = await command(action, selected, value || undefined)
+    if (action === 'screenshot') {
+      if (!out) throw new Error('screenshot requires --out FILE')
+      writeFileSync(out, Buffer.from(result.base64, 'base64'))
+      console.log(out)
+    } else if (action === 'cdp')
+      console.log(JSON.stringify({ ...result, headers: { Authorization: headers.Authorization } }, null, 2))
+    else if (typeof result === 'string' && action !== 'eval') console.log(result)
+    else console.log(JSON.stringify(result, null, 2))
+  }
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1
