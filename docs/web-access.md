@@ -71,10 +71,12 @@ where the browser supports them. Choose **Download** to save a copy.
 ## Direct connections
 
 Vide uses Cloudflare STUN to discover reachable addresses. A connection attempt
-times out after 15 seconds. Vide retries twice automatically. If a previously
-connected desktop does not answer either retry, the desktop that initiated
-the connection refreshes its relay session once. It skips this step when it
-has other peer connections. Both devices keep their existing pairing.
+times out after 15 seconds. Vide keeps retrying with increasing delays, up to
+30 seconds, while the other device answers. It stops after two unanswered
+retries in a row. If the other device is a previously connected desktop, the
+desktop that initiated the connection then refreshes its relay session once.
+It skips this step when it has other peer connections. Both devices keep their
+existing pairing.
 
 If the connection still fails, check that both devices are awake and online,
 then choose **Retry**. Some mobile, corporate and guest networks block direct connections.
@@ -114,7 +116,9 @@ signaling and web app delivery. It sees device names, network addresses and
 connection timing. Terminal input and output, workspace inventories, chats and
 diffs travel directly between verified peers. The signaling connection stays
 open for presence and access changes. If it drops, Vide closes the direct
-channel and reconnects through signaling. Vide authenticates each channel
+channel and reconnects through signaling. Desktops check the signaling
+connection every 10 seconds, after waking from sleep and when their network
+addresses change. Vide authenticates each channel
 by signing fresh challenges bound to both device IDs, signaling sessions and
 DTLS fingerprints. Perform the first code comparison on the devices themselves.
 

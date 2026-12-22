@@ -24,14 +24,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('bounds retries on a blocked network and allows a manual restart', () => {
-  const { direct, command, state } = connection(true)
-  for (let i = 0; i < 3; i++) {
+it('keeps retrying with capped backoff while the peer answers', () => {
+  const { direct, command } = connection(true)
+  for (const delay of [500, 2000, 4000, 8000, 16000, 30000, 30000]) {
+    command.mockClear()
     direct.event({ t: 'failed' })
+    vi.advanceTimersByTime(delay - 1)
+    expect(command).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(command).toHaveBeenCalledExactlyOnceWith({ t: 'retry' })
+  }
+  direct.close()
+})
+
+it('stops retrying when the peer closed the link and allows a manual restart', () => {
+  const { direct, command, state } = connection(true)
+  for (const t of ['failed', 'unanswered', 'unanswered'] as const) {
+    direct.event({ t })
     vi.advanceTimersByTime(60000)
   }
   expect(command.mock.calls.map(([cmd]) => cmd.t)).toEqual(['start', 'retry', 'retry'])
-  expect(state).toHaveBeenLastCalledWith({ status: 'failed' })
+  expect(state).toHaveBeenLastCalledWith({ status: 'failed', reason: 'no-answer' })
   direct.retry()
   expect(command).toHaveBeenCalledTimes(4)
   direct.event({ t: 'failed' })

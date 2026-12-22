@@ -1,3 +1,5 @@
+import { powerMonitor } from 'electron'
+import { networkInterfaces } from 'os'
 import { WebSocket } from 'ws'
 import { PROTOCOL, readToHost, type FromHost } from '../shared/protocol'
 import type { Packet } from '../shared/pairing'
@@ -18,6 +20,14 @@ export function setRelayGroup(group: RelayGroup | undefined): void {
   desktops = group
 }
 
+const addresses = () =>
+  Object.values(networkInterfaces())
+    .flatMap((items) => items ?? [])
+    .filter((item) => !item.internal)
+    .map((item) => item.address)
+    .sort()
+    .join()
+
 export function connectRelay(
   identity: RelayIdentity,
   status: (state: 'online' | 'connecting' | 'revoked' | 'incompatible') => void
@@ -26,10 +36,11 @@ export function connectRelay(
   const group = desktops
   if (!group) throw new Error('Machine group is unavailable')
   let socket: WebSocket | undefined
-  let alive = false
   let stopped = false
   let attempts = 0
   let retry: NodeJS.Timeout | undefined
+  let deadline: NodeJS.Timeout | undefined
+  let network = addresses()
 
   const send = (packet: FromHost) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(packet))
@@ -39,20 +50,44 @@ export function connectRelay(
     group,
     send,
     () => socket?.terminate(),
-    () => {
-      attempts = 0
-      status('online')
-    }
+    () => status('online')
   )
 
-  const heartbeat = setInterval(() => {
-    if (socket?.readyState !== WebSocket.OPEN) return
-    if (!alive) return socket.terminate()
-    alive = false
+  const settle = () => {
+    clearTimeout(deadline)
+    deadline = undefined
+  }
+  const check = (timeout: number) => {
+    if (deadline || socket?.readyState !== WebSocket.OPEN) return
+    deadline = setTimeout(() => socket?.terminate(), timeout)
     socket.send('ping')
-  }, 25000)
+  }
+  const probe = () => {
+    attempts = 0
+    if (retry) {
+      clearTimeout(retry)
+      connect()
+    } else if (socket?.readyState === WebSocket.CONNECTING) socket.terminate()
+    else check(3000)
+  }
+  const heartbeat = setInterval(() => check(5000), 10000)
+  const watch = setInterval(() => {
+    const current = addresses()
+    if (current === network) return
+    network = current
+    probe()
+  }, 2000)
+  powerMonitor.on('resume', probe)
+  const stop = () => {
+    clearInterval(heartbeat)
+    clearInterval(watch)
+    clearTimeout(retry)
+    settle()
+    powerMonitor.off('resume', probe)
+  }
 
   const connect = () => {
+    retry = undefined
     status('connecting')
     const ws = new WebSocket(base.replace(/^https:/, 'wss:') + '/host?v=' + PROTOCOL, {
       headers: { authorization: 'Bearer ' + id + '.' + secret },
@@ -67,15 +102,13 @@ export function connectRelay(
       res.destroy()
       ws.terminate()
     })
-    ws.on('open', () => {
-      alive = true
-    })
     ws.on('message', (data: Buffer, isBinary) => {
       if (stopped || socket !== ws) return
       if (isBinary) return
       const raw = data.toString()
       if (raw === 'pong') {
-        alive = true
+        settle()
+        attempts = 0
         return
       }
       let msg
@@ -89,22 +122,23 @@ export function connectRelay(
     ws.on('error', () => {})
     ws.on('close', (code) => {
       if (stopped || socket !== ws) return
+      settle()
       leave()
       if (revoked || code === 4001 || incompatible || code === 4002) {
-        clearInterval(heartbeat)
+        stop()
         if (revoked || code === 4001) group.scope('')
         status(incompatible || code === 4002 ? 'incompatible' : 'revoked')
         return
       }
       status('connecting')
-      retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** attempts++))
+      retry = setTimeout(connect, attempts ? Math.min(10000, 500 * 2 ** attempts) : 0)
+      attempts++
     })
   }
   connect()
   return () => {
     stopped = true
-    clearInterval(heartbeat)
-    clearTimeout(retry)
+    stop()
     socket?.terminate()
     leave()
     group.scope('')

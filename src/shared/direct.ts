@@ -81,11 +81,9 @@ export class Direct {
         this.reset(event.t === 'unanswered' ? { status: 'failed', reason: 'no-answer' } : { status: 'failed' })
         // Only the offerer drives recovery, so the two ends don't race.
         if (!this.offerer || this.closed || this.blocked) return
-        if (this.retries >= 2) {
-          if (this.unanswered >= 2) this.options.offersUnanswered?.()
-          return
-        }
-        this.timer = setTimeout(() => this.restart(), 2000 * 2 ** this.retries++)
+        if (this.retries >= 2 && this.unanswered >= 2) return this.options.offersUnanswered?.()
+        this.timer = setTimeout(() => this.restart(), this.retries ? Math.min(30000, 1000 * 2 ** this.retries) : 500)
+        this.retries++
         return
       case 'reset':
         return this.reset({ status: 'connecting' })
