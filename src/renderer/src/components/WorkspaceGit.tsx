@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { GitSummary, Workspace } from '../../../shared/types'
-import { useToolbarMenu } from '../store'
+import { useStore, useToolbarMenu } from '../store'
 
 export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
   const [summary, setSummary] = useState<GitSummary | null>(null)
@@ -10,8 +10,10 @@ export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
 
   const cwd = workspace.path
   const [revision, setRevision] = useState(0)
+  const visible = useStore((s) => s.windowVisible)
 
   useEffect(() => {
+    if (!visible) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout>
     async function refresh() {
@@ -19,14 +21,17 @@ export function WorkspaceGit({ workspace }: { workspace: Workspace }) {
       if (cancelled) return
       setSummary(value)
       if (!value?.branch) setBranchesOpen(false)
-      timer = setTimeout(refresh, 3000)
+      timer = setTimeout(refresh, document.hasFocus() ? 3000 : 10000)
     }
+    const wake = () => setRevision((value) => value + 1)
+    window.addEventListener('focus', wake)
     void refresh()
     return () => {
       cancelled = true
       clearTimeout(timer)
+      window.removeEventListener('focus', wake)
     }
-  }, [cwd, revision, setBranchesOpen])
+  }, [cwd, revision, visible, setBranchesOpen])
 
   useEffect(() => {
     if (!branchesOpen) return

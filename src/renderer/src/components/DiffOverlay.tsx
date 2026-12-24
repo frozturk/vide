@@ -238,13 +238,15 @@ function DiffOverlayInner({ cwd }: { cwd: string | null }): React.JSX.Element {
   const [selectedRef, setSelectedRef] = useState<string | null>(null)
   const [showNums, setShowNums] = useState(() => localStorage.getItem('diffShowNums') === '1')
   const fullFile = useStore((s) => s.diffFullFile)
+  const windowVisible = useStore((s) => s.windowVisible)
   const [allChanges, setAllChanges] = useState(() => localStorage.getItem('diffAllChanges') === '1')
   const { commits, hasMore, loadMore } = useCommits(cwd)
   const { result, selected, selectedPath, setSelectedPath, loading, move, refresh } = useDiff(
     cwd,
     selectedRef,
     fullFile,
-    allChanges
+    allChanges,
+    windowVisible
   )
   const [frac, setFrac] = useHSplit('diffSplit', DEFAULT_PANE_FRACTION, 0.2, 0.85)
   const [sidebarFrac, setSidebarFrac] = useHSplit('diffSidebarSplit', 0.25, 0.12, 0.6)

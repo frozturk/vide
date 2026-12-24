@@ -51,6 +51,16 @@ async function checkoutRoot(cwd: string): Promise<string | null> {
   return resolve(out.slice(1).replace(/\r?\n$/, ''))
 }
 
+async function hasCheckout(cwd: string): Promise<boolean> {
+  const marker = join(cwd, '.git')
+  const info = await stat(marker).catch(() => null)
+  if (!info?.isDirectory()) return !!info
+  return lstat(join(marker, 'HEAD')).then(
+    () => true,
+    () => false
+  )
+}
+
 export async function mainRepoRoot(cwd: string): Promise<string> {
   const dirs = await git(cwd, [
     'rev-parse',
@@ -299,16 +309,16 @@ export async function orphanWorktrees(cwd: string, livePaths: string[]): Promise
 }
 
 export async function statusHash(cwd: string): Promise<string> {
-  const root = await checkoutRoot(cwd)
-  if (!root) return 'no-repo'
-  const out = await git(root, [
+  if (!(await hasCheckout(cwd))) return 'no-repo'
+  const out = await git(cwd, [
     '--no-optional-locks',
     'status',
     '--porcelain=v2',
     '--branch',
     '--untracked-files=all',
     '-z'
-  ])
+  ]).catch(() => null)
+  if (out === null) return 'no-repo'
   // Porcelain includes HEAD and staged object IDs, but unstaged edits can
   // have identical flags and line counts. Include the changed files' metadata.
   const hash = createHash('sha1').update(out)
@@ -318,7 +328,7 @@ export async function statusHash(cwd: string): Promise<string> {
     const signatures = await Promise.all(
       paths.slice(i, i + 32).map(async (path) => {
         try {
-          const info = await lstat(join(root, path), { bigint: true })
+          const info = await lstat(join(cwd, path), { bigint: true })
           return `${info.mtimeNs}:${info.ctimeNs}:${info.size}`
         } catch {
           return 'gone'
@@ -578,9 +588,8 @@ async function untrackedDiff(root: string, path: string): Promise<DiffFile> {
 
 // A missing repository or failed status is unknown.
 export async function checkoutStatus(cwd: string) {
-  const root = await checkoutRoot(cwd)
-  if (!root) return null
-  const status = await git(root, [
+  if (!(await hasCheckout(cwd))) return null
+  const status = await git(cwd, [
     '--no-optional-locks',
     'status',
     '--porcelain=v2',

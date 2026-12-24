@@ -19,6 +19,7 @@ export type DialogState =
 export interface VideStore {
   machines: import('../../shared/machines').Machine[]
   machineActive: boolean
+  windowVisible: boolean
   expandedMachines: string[]
   toolbarMenu: 'branches' | 'servers' | null
   browserTabs: BrowserTab[]
@@ -67,6 +68,7 @@ export const useStore = create<VideStore>(() => ({
   machines: [],
   expandedMachines: [],
   machineActive: !runtime.remoteDesktop,
+  windowVisible: true,
   toolbarMenu: null,
   browserTabs: [],
   browserOpen: false,

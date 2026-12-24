@@ -32,6 +32,7 @@ export interface MachineApi {
   select(target: Destination): Promise<void>
   onList(cb: (machines: Machine[]) => void): () => void
   onSelect(cb: (target: Destination) => void): () => void
+  onVisible(cb: (visible: boolean) => void): () => void
   drafts(dirty: boolean): void
   ready(): void
   failed(): void

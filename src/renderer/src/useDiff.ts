@@ -41,7 +41,13 @@ export function watchDiff(
   }
 }
 
-export function useDiff(cwd: string | null, ref: string | null, fullFile: boolean, allChanges: boolean) {
+export function useDiff(
+  cwd: string | null,
+  ref: string | null,
+  fullFile: boolean,
+  allChanges: boolean,
+  visible: boolean
+) {
   const [result, setResult] = useState<DiffResult | null>(null)
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -53,6 +59,7 @@ export function useDiff(cwd: string | null, ref: string | null, fullFile: boolea
       setResult({ kind: 'no-repo' })
       return
     }
+    if (!visible) return
     setLoading(true)
     return watchDiff(window.vide, { cwd, ref, fullFile, allChanges }, (next) => {
       setResult(next)
@@ -60,7 +67,7 @@ export function useDiff(cwd: string | null, ref: string | null, fullFile: boolea
       const files = next.kind === 'ok' ? next.files : []
       setSelectedPath((prev) => (files.some((f) => f.path === prev) ? prev : (files[0]?.path ?? null)))
     })
-  }, [cwd, ref, fullFile, allChanges, revision])
+  }, [cwd, ref, fullFile, allChanges, revision, visible])
 
   function move(delta: number) {
     if (result?.kind !== 'ok' || !result.files.length) return

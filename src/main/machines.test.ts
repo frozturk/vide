@@ -41,11 +41,13 @@ vi.mock('./relay', () => ({
 }))
 vi.mock('./web', () => ({ openRemoteClient: vi.fn() }))
 
-const sender = { send: vi.fn(), on: vi.fn(), focus: vi.fn() }
+const sender = { send: vi.fn(), on: vi.fn(), focus: vi.fn(), isDestroyed: () => false }
 const close = vi.fn()
 const win = {
   webContents: sender,
   isDestroyed: () => false,
+  isVisible: () => true,
+  isMinimized: vi.fn(() => false),
   on: vi.fn(),
   once: close,
   getContentSize: () => [900, 600],
@@ -104,6 +106,20 @@ it('blocks terminal input during ICE recovery without closing the view or cancel
     arg: { agentId: 'a', data: 'new' }
   })
   expect(fixture.guest.close).not.toHaveBeenCalled()
+})
+
+it('tells every view when the window is minimized and when it returns maximized', async () => {
+  await openDraft()
+  const emit = (name: string) =>
+    vi.mocked(win.on).mock.calls.forEach(([event, fn]) => (event as string) === name && (fn as () => void)())
+  vi.mocked(win.isMinimized).mockReturnValue(true)
+  emit('minimize')
+  expect(sender.send).toHaveBeenLastCalledWith('window:visible', false)
+  expect(fixture.guest.send).toHaveBeenLastCalledWith('window:visible', false)
+  vi.mocked(win.isMinimized).mockReturnValue(false)
+  emit('maximize')
+  expect(sender.send).toHaveBeenLastCalledWith('window:visible', true)
+  expect(fixture.guest.send).toHaveBeenLastCalledWith('window:visible', true)
 })
 
 it('retains the guest and quit warning across signaling loss and peer session changes', async () => {

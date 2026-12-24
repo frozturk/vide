@@ -4,6 +4,29 @@ export const DESKTOP = 'desktop'
 
 const sinks = new Map<string, Sink>()
 
+export function batchOutput(send: Sink, delay = 16): Sink {
+  const output = new Map<string, string>()
+  let timer: NodeJS.Timeout | undefined
+  const flush = (): void => {
+    clearTimeout(timer)
+    timer = undefined
+    for (const [agentId, data] of output) send('pty:data', { agentId, data })
+    output.clear()
+  }
+  return (channel, payload) => {
+    if (channel !== 'pty:data') {
+      flush()
+      return send(channel, payload)
+    }
+    if (!timer) {
+      timer = setTimeout(flush, delay)
+      return send(channel, payload)
+    }
+    const { agentId, data } = payload as { agentId: string; data: string }
+    output.set(agentId, (output.get(agentId) ?? '') + data)
+  }
+}
+
 export function registerClient(id: string, sink: Sink): void {
   sinks.set(id, sink)
 }

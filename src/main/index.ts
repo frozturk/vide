@@ -21,7 +21,7 @@ import {
   resumeConversations
 } from './pty'
 import { installAgentHooks } from './agentHooks'
-import { DESKTOP, registerClient } from './clients'
+import { batchOutput, DESKTOP, registerClient } from './clients'
 import { cancelScripts } from './lifecycle'
 import { configureRemote } from './web'
 import { restoreEnrollment, stopRelay } from './enrollment'
@@ -90,9 +90,12 @@ async function createWindow(live: ReadonlySet<string>): Promise<void> {
     }
   })
   mainWindow = win
-  registerClient(DESKTOP, (channel, payload) => {
-    if (!win.webContents.isDestroyed()) win.webContents.send(channel, payload)
-  })
+  registerClient(
+    DESKTOP,
+    batchOutput((channel, payload) => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload)
+    })
+  )
   win.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
     if (!isMainFrame || isSameDocument) return
     cancelScripts(DESKTOP)

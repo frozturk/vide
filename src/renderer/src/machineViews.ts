@@ -122,5 +122,9 @@ export function installMachines(refreshRemote: () => void): void {
     const id = useStore.getState().selectedId
     if (id) activateVisual(id)
   })
+  api.onVisible((windowVisible) => {
+    document.documentElement.classList.toggle('window-hidden', !windowVisible)
+    useStore.setState({ windowVisible })
+  })
   api.ready()
 }

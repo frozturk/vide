@@ -21,7 +21,8 @@ const machines: MachineApi = {
   ready: () => ipcRenderer.send('machines:ready'),
   failed: () => ipcRenderer.send('machines:failed'),
   onList: (cb) => sub('machines:changed', cb),
-  onSelect: (cb) => sub('machines:selected', cb)
+  onSelect: (cb) => sub('machines:selected', cb),
+  onVisible: (cb) => sub('window:visible', cb)
 }
 contextBridge.exposeInMainWorld('machines', machines)
 

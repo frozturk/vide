@@ -20,20 +20,8 @@ export function StatusMark({
   const label = status === 'idle' && unread ? 'done' : status
   const color = STATUS_COLOR[status]
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 12 12"
-      role="img"
-      aria-label={label}
-      className={`shrink-0 ${status === 'busy' ? 'animate-spin motion-reduce:animate-none' : ''}`}
-    >
-      {status === 'busy' && (
-        <>
-          <circle cx="6" cy="6" r="4.5" fill="none" stroke={color} strokeOpacity="0.25" strokeWidth="2" />
-          <path d="M6 1.5a4.5 4.5 0 0 1 4.5 4.5" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
-        </>
-      )}
+    <svg width={size} height={size} viewBox="0 0 12 12" role="img" aria-label={label} className="shrink-0">
+      {status === 'busy' && <circle cx="6" cy="6" r="4" fill={color} />}
       {status === 'waiting' && (
         <>
           <circle cx="6" cy="6" r="6" fill={color} />

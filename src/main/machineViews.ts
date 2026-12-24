@@ -139,6 +139,18 @@ export function machineViews(win: BrowserWindow, connections: Map<string, Machin
     if (guest && !guest.wc.isDestroyed()) guest.wc.focus()
   })
   win.on('resize', () => guests.get(active)?.view.setBounds(bounds()))
+  const reportVisible = () => {
+    if (stopped || win.isDestroyed()) return
+    const visible = win.isVisible() && !win.isMinimized()
+    for (const wc of [win.webContents, ...Array.from(guests.values(), (guest) => guest.wc)])
+      if (!wc.isDestroyed()) wc.send('window:visible', visible)
+  }
+  win.on('show', reportVisible)
+  win.on('hide', reportVisible)
+  win.on('minimize', reportVisible)
+  win.on('restore', reportVisible)
+  win.on('maximize', reportVisible)
+  win.on('focus', reportVisible)
 
   function close() {
     stopped = true

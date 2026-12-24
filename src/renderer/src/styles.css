@@ -14,6 +14,11 @@ body,
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+html.window-hidden *,
+body[inert] * {
+  animation-play-state: paused !important;
+}
+
 html.web,
 html.web body {
   overscroll-behavior: none;

@@ -215,6 +215,24 @@ describe('workspace worktrees', () => {
     }
   })
 
+  it('never reports the parent repository for a folder without its own checkout', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vide-parent-'))
+    try {
+      git(root, 'init', '-b', 'main')
+      const nested = join(root, 'nested')
+      mkdirSync(join(nested, '.git'), { recursive: true })
+      expect(await checkoutStatus(nested)).toBeNull()
+      expect(await statusHash(nested)).toBe('no-repo')
+      rmSync(join(nested, '.git'), { recursive: true })
+      expect(await checkoutStatus(nested)).toBeNull()
+      writeFileSync(join(nested, '.git'), 'gitdir: ' + join(root, 'missing'))
+      expect(await checkoutStatus(nested)).toBeNull()
+      expect(await statusHash(nested)).toBe('no-repo')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('lists untracked files inside new folders', async () => {
     const root = mkdtempSync(join(tmpdir(), 'vide-untracked-test-'))
     try {

@@ -130,6 +130,7 @@ it('pauses input on a recovering desktop link until the selected terminal reatta
       update = listener
     },
     onSelect: vi.fn(),
+    onVisible: vi.fn(),
     ready: vi.fn()
   })
   installMachines(refresh)
